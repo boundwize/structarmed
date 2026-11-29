@@ -1747,6 +1747,55 @@ final class AnalyserTest extends TestCase
         );
     }
 
+    public function testMustBeUsedFunctionRuleIgnoresSelfCallOfConditionallyDeclaredFunction(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/helpers.php' => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! function_exists(__NAMESPACE__ . '\factorial')) {
+                    function factorial(int $n): int
+                    {
+                        return $n <= 1 ? 1 : $n * factorial($n - 1);
+                    }
+                }
+
+                if (! function_exists(__NAMESPACE__ . '\called_conditional')) {
+                    function called_conditional(int $n): int
+                    {
+                        return $n <= 1 ? 1 : $n * called_conditional($n - 1);
+                    }
+                }
+                PHP,
+            'src/caller.php'  => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                function caller(): int
+                {
+                    return called_conditional(3);
+                }
+
+                caller();
+                PHP,
+        ]);
+
+        $architecture = Architecture::define()
+            ->withPreset(Preset::YAGNI(sourcePaths: ['src/']));
+
+        $violations = (new Analyser($basePath))
+            ->analyse($architecture, [], null, AnalyserOptions::sequential())
+            ->forRule(YagniPreset::FUNCTION_MUST_BE_USED);
+
+        // A conditionally declared function is not known to its own file, so
+        // its self-call is a fallback marker: still no usage, while the same
+        // marker from another function is.
+        $this->assertSame(['App\factorial'], $this->violationClassNames($violations));
+    }
+
     public function testNamespacedNativeFunctionCallFallsBackToNativeFunction(): void
     {
         $basePath = $this->makeTempProject([

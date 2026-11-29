@@ -2333,8 +2333,12 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             }
 
             // Declared in another file or not at all: which function PHP
-            // calls is resolved once every function is known.
-            $this->addFunctionFallback($name, $namespacedName);
+            // calls is resolved once every function is known. The marker is
+            // recorded on the calling scope only, not as a file reference: a
+            // file reference has no caller, so a self-call could not be told
+            // apart, and a conditionally declared function calling only
+            // itself must stay unused.
+            $this->fileReferenceAnalysis->fallbackNames[$name->toLowerString()] = true;
 
             $functionName = $this->fileReferenceAnalysis->resolvedFunctionNames[$namespacedNameString]
                 = self::FUNCTION_FALLBACK_MARKER_PREFIX . $namespacedNameString;
