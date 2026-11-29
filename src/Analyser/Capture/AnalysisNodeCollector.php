@@ -1195,7 +1195,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             }
 
             $analysis->properties[] = new PropertyNode(
-                name:                  (string) $param->var->name,
+                name:                  $param->var->name,
                 visibility:            $this->resolveVisibilityName($param),
                 hasExplicitVisibility: VisibilityFlagChecker::hasExplicitVisibilityFlag($param->flags),
                 line:                  $param->getStartLine(),
