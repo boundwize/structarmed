@@ -838,16 +838,18 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $this->fileReferenceAnalysis->fallbackNames       = [];
         $this->fileReferenceAnalysis->globalFunctionCalls = [];
 
-        if ($this->withFileReferences && $this->fileReferenceAnalysis->references !== []) {
-            $this->fileReferences[$this->fileSyntaxAnalysis->file] = array_keys(
-                $this->fileReferenceAnalysis->references,
-            );
-        }
+        if ($this->withFileReferences) {
+            if ($this->fileReferenceAnalysis->references !== []) {
+                $this->fileReferences[$this->fileSyntaxAnalysis->file] = array_keys(
+                    $this->fileReferenceAnalysis->references,
+                );
+            }
 
-        if ($this->withFileReferences && $this->fileReferenceAnalysis->instantiations !== []) {
-            $this->fileInstantiations[$this->fileSyntaxAnalysis->file] = array_keys(
-                $this->fileReferenceAnalysis->instantiations,
-            );
+            if ($this->fileReferenceAnalysis->instantiations !== []) {
+                $this->fileInstantiations[$this->fileSyntaxAnalysis->file] = array_keys(
+                    $this->fileReferenceAnalysis->instantiations,
+                );
+            }
         }
 
         $this->fileReferenceAnalysis->references     = [];
