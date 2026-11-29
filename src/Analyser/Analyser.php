@@ -832,7 +832,7 @@ final readonly class Analyser
             $resolvedInheritedDependencies[$dependencyKey] = $resolvedDependencies;
         }
 
-        $cycleDetected = $cycleDetected || $hasCycle;
+        $cycleDetected = $hasCycle;
 
         return $resolvedDependencies;
     }
@@ -1453,7 +1453,7 @@ final readonly class Analyser
             $cache[$classNameKey] = $result;
         }
 
-        $cycleDetected = $cycleDetected || $hasCycle;
+        $cycleDetected = $hasCycle;
 
         return $result;
     }
