@@ -1791,10 +1791,6 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      */
     private function evaluateClassNameFetch(Expr $expr): string
     {
-        if ($expr instanceof NamespaceMagicConst) {
-            return $this->namespaceAnalysis->name;
-        }
-
         if (
             $expr instanceof ClassConstFetch
             && $expr->name instanceof Identifier
@@ -1806,6 +1802,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             if ($className !== null) {
                 return $className;
             }
+        }
+
+        if ($expr instanceof NamespaceMagicConst) {
+            return $this->namespaceAnalysis->name;
         }
 
         throw new ConstExprEvaluationException('Expression is not a resolvable class name.');
