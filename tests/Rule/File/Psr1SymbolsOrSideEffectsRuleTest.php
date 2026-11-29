@@ -12,8 +12,10 @@ use Boundwize\StructArmed\Rule\RuleViolation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
+use function basename;
 use function bin2hex;
 use function file_put_contents;
+use function ksort;
 use function mkdir;
 use function random_bytes;
 use function rmdir;
@@ -580,6 +582,69 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
             $this->assertSame(2, $violations[0]->line);
         } finally {
             unlink($basePath . '/src/Foo.php');
+            rmdir($basePath . '/src');
+            rmdir($basePath);
+        }
+    }
+
+    public function testViolatesGeneralizedExitAndDieCallInConditionNextToDeclaration(): void
+    {
+        $basePath = $this->makeTempDir();
+
+        try {
+            mkdir($basePath . '/src');
+            file_put_contents(
+                $basePath . '/src/exit.php',
+                <<<'PHP'
+                <?php
+                if ($enabled || exit(status: 1)) {
+                    function helper(): void
+                    {
+                    }
+                }
+                PHP
+            );
+            file_put_contents(
+                $basePath . '/src/die.php',
+                <<<'PHP'
+                <?php
+                if ($enabled
+                    || die(status: 1)) {
+                    function helper(): void
+                    {
+                    }
+                }
+                PHP
+            );
+            file_put_contents(
+                $basePath . '/src/callable.php',
+                <<<'PHP'
+                <?php
+                if ($enabled || exit(...)) {
+                    function helper(): void
+                    {
+                    }
+                }
+                PHP
+            );
+
+            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+                $basePath,
+                Architecture::define()
+            );
+
+            $linesByFile = [];
+            foreach ($violations as $violation) {
+                $linesByFile[basename($violation->file)] = $violation->line;
+            }
+
+            ksort($linesByFile);
+
+            $this->assertSame(['die.php' => 3, 'exit.php' => 2], $linesByFile);
+        } finally {
+            unlink($basePath . '/src/exit.php');
+            unlink($basePath . '/src/die.php');
+            unlink($basePath . '/src/callable.php');
             rmdir($basePath . '/src');
             rmdir($basePath);
         }

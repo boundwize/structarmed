@@ -592,7 +592,6 @@ final class FileAnalysisProvider
             || $expr instanceof AssignOp
             || $expr instanceof AssignRef
             || $expr instanceof Eval_
-            || $expr instanceof Exit_
             || $expr instanceof Include_
             || $expr instanceof PostDec
             || $expr instanceof PostInc
@@ -600,7 +599,11 @@ final class FileAnalysisProvider
             || $expr instanceof PreInc
             || $expr instanceof Print_
             || $expr instanceof ShellExec
-            || $expr instanceof Throw_;
+            || $expr instanceof Throw_
+            || $expr instanceof Exit_
+            // PHP 8.4 generalized exit/die (e.g. named arguments) parse as FuncCall instead of Exit_
+            || $this->isGlobalFunctionCall($expr, 'exit')
+            || $this->isGlobalFunctionCall($expr, 'die');
     }
 
     private function isSymbolDeclaration(Node $stmt): bool
