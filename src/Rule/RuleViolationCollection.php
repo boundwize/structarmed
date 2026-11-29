@@ -37,7 +37,7 @@ final class RuleViolationCollection implements Countable, IteratorAggregate
 
     public function merge(self $other): void
     {
-        foreach ($other as $violation) {
+        foreach ($other->violations as $violation) {
             $this->violations[] = $violation;
         }
     }
