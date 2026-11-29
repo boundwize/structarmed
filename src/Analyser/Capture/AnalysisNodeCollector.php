@@ -1783,14 +1783,18 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * The constant expression evaluator's fallback: `X::class` of a
-     * resolvable class name. Anything else the evaluator cannot evaluate
-     * itself is unresolvable.
+     * The constant expression evaluator's fallback: `__NAMESPACE__` and
+     * `X::class` of a resolvable class name. Anything else the evaluator
+     * cannot evaluate itself is unresolvable.
      *
      * @throws ConstExprEvaluationException
      */
     private function evaluateClassNameFetch(Expr $expr): string
     {
+        if ($expr instanceof NamespaceMagicConst) {
+            return $this->namespaceAnalysis->name;
+        }
+
         if (
             $expr instanceof ClassConstFetch
             && $expr->name instanceof Identifier
