@@ -1573,12 +1573,13 @@ PHP;
             . '    public function fromClassConstant(): object { return new (Base::class)(); }' . "\n"
             . '    public function fromString(): object { return new (\'App\\StringBase\')(); }' . "\n"
             . '    public function fromConcat(): object { return new (\'App\\\\\' . \'Joined\')(); }' . "\n"
+            . '    public function fromNamespace(): object { return new (__NAMESPACE__ . \'\Spaced\')(); }' . "\n"
             . '}';
 
         $analysisNodeCollector = $this->makeCollector($code);
 
         $this->assertSame(
-            ['/fake/path/Foo.php' => ['App\Base', 'App\StringBase', 'App\Joined']],
+            ['/fake/path/Foo.php' => ['App\Base', 'App\StringBase', 'App\Joined', 'App\Spaced']],
             $analysisNodeCollector->getFileInstantiations()
         );
     }

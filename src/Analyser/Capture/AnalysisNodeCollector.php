@@ -1783,9 +1783,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * The constant expression evaluator's fallback: `X::class` of a
-     * resolvable class name. Anything else the evaluator cannot evaluate
-     * itself is unresolvable.
+     * The constant expression evaluator's fallback: `__NAMESPACE__` and
+     * `X::class` of a resolvable class name. Anything else the evaluator
+     * cannot evaluate itself is unresolvable.
      *
      * @throws ConstExprEvaluationException
      */
@@ -1802,6 +1802,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             if ($className !== null) {
                 return $className;
             }
+        }
+
+        if ($expr instanceof NamespaceMagicConst) {
+            return $this->namespaceAnalysis->name;
         }
 
         throw new ConstExprEvaluationException('Expression is not a resolvable class name.');
