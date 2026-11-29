@@ -273,7 +273,9 @@ final readonly class AnalyseCommand
 
                 $violationCountBeforePass = $ruleViolationCollection->count();
                 if ($analysisResultCache instanceof AnalysisResultCache) {
-                    $analysisResultCache->clear();
+                    // The cached analysis nodes of the files no fix touched are
+                    // still valid, so only the in-memory state is dropped.
+                    $analysisResultCache->forgetFileState();
                 } else {
                     // With --no-cache there is no result cache to drop the composer.json
                     // memo, so a fixer that rewrote composer.json would be re-analysed
@@ -281,7 +283,24 @@ final readonly class AnalyseCommand
                     $composerJsonProvider->clear();
                 }
 
-                $files                             = $analyser->filesForAnalysis($architecture, $scanPaths);
+                $files = $analyser->filesForAnalysis($architecture, $scanPaths);
+
+                if ($analysisResultCache instanceof AnalysisResultCache) {
+                    $composerHashBeforePass = $metadata['composerHash'];
+                    $metadata               = $analysisCacheMetadataFactory->metadata(
+                        $basePath,
+                        $configFile,
+                        $scanPaths,
+                        $files
+                    );
+
+                    // The cached analysis nodes carry layers resolved from the PSR-4
+                    // mappings of composer.json, so a fix that rewrote it voids them all.
+                    if ($metadata['composerHash'] !== $composerHashBeforePass) {
+                        $analysisResultCache->clear();
+                    }
+                }
+
                 $unfilteredRuleViolationCollection = $analyser->analyse(
                     $architecture,
                     $scanPaths,
@@ -291,12 +310,6 @@ final readonly class AnalyseCommand
                 );
 
                 if ($analysisResultCache instanceof AnalysisResultCache) {
-                    $metadata = $analysisCacheMetadataFactory->metadata(
-                        $basePath,
-                        $configFile,
-                        $scanPaths,
-                        $files
-                    );
                     $analysisResultCache->store(
                         $analysisCacheMetadataFactory->key($metadata),
                         $metadata,

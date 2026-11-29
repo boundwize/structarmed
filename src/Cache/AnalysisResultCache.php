@@ -169,11 +169,22 @@ final class AnalysisResultCache
         return true;
     }
 
+    /**
+     * Drops the in-memory file hashes and composer.json contents, so files
+     * rewritten during the run are read again. The payloads on disk stay:
+     * each one is checked against the content hash of its file, so only the
+     * rewritten files miss.
+     */
+    public function forgetFileState(): void
+    {
+        $this->fileHashProvider->clear();
+        $this->composerJsonProvider->clear();
+    }
+
     public function clear(): void
     {
         $this->isCacheInitialised = false;
-        $this->fileHashProvider->clear();
-        $this->composerJsonProvider->clear();
+        $this->forgetFileState();
 
         if (! is_dir($this->cacheDirectory)) {
             return;

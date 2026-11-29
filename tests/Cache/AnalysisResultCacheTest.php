@@ -2115,6 +2115,34 @@ final class AnalysisResultCacheTest extends TestCase
         }
     }
 
+    public function testForgetFileStateResetsSharedFileHashesAndKeepsCacheFiles(): void
+    {
+        $cacheDirectory      = $this->createTempDirectory();
+        $sourceDirectory     = $this->createTempDirectory();
+        $sourceFile          = $sourceDirectory . '/Foo.php';
+        $fileHashProvider    = new FileHashProvider();
+        $analysisResultCache = new AnalysisResultCache(__DIR__, $fileHashProvider, $cacheDirectory);
+
+        file_put_contents($sourceFile, '<?php class Foo {}');
+
+        try {
+            $analysisResultCache->store('0123456789abcdef0123456789abcdef', [], new RuleViolationCollection());
+            $cacheFiles   = glob($cacheDirectory . '/*');
+            $originalHash = $fileHashProvider->hash($sourceFile);
+            file_put_contents($sourceFile, '<?php final class Foo {}');
+
+            $analysisResultCache->forgetFileState();
+
+            $this->assertNotSame($originalHash, $fileHashProvider->hash($sourceFile));
+            $this->assertCount(2, (array) $cacheFiles);
+            $this->assertSame($cacheFiles, glob($cacheDirectory . '/*'));
+        } finally {
+            unlink($sourceFile);
+            $this->removeTempDirectory($sourceDirectory);
+            $this->removeTempDirectory($cacheDirectory);
+        }
+    }
+
     public function testClassNodesHitWhenOnlyFileMtimeChanges(): void
     {
         $cacheDirectory      = $this->createTempDirectory();

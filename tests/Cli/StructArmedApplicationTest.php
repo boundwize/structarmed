@@ -22,6 +22,7 @@ use PHPUnit\Framework\TestCase;
 use function basename;
 use function bin2hex;
 use function chdir;
+use function count;
 use function dirname;
 use function file_exists;
 use function file_get_contents;
@@ -43,6 +44,7 @@ use function rename;
 use function rmdir;
 use function serialize;
 use function sprintf;
+use function str_ends_with;
 use function str_replace;
 use function sys_get_temp_dir;
 use function tempnam;
@@ -1355,6 +1357,127 @@ JSON);
         } finally {
             $this->removeTempDirectory($basePath);
         }
+    }
+
+    public function testAnalyseCommandFixKeepsCachedAnalysisNodesOfUntouchedFiles(): void
+    {
+        $basePath       = $this->createProjectDirectoryWithImplicitMethodVisibilityViolation();
+        $cacheDirectory = $basePath . '/var/cache/structarmed';
+        $arguments      = ['structarmed', 'analyse', '--config=' . $basePath . '/structarmed.php', '--no-progress'];
+
+        file_put_contents($basePath . '/src/Bar.php', <<<'PHP'
+<?php
+
+namespace App;
+
+class Bar
+{
+    public function handle(): void
+    {
+    }
+}
+PHP);
+        file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Rule\Rules\Class_\MustDeclareMethodVisibilityRule;
+
+return Architecture::define()
+    ->cacheDirectory('var/cache/structarmed')
+    ->layer('Source', 'src/')
+    ->rule('source.must_declare_method_visibility', new MustDeclareMethodVisibilityRule('Source'));
+PHP);
+
+        try {
+            $this->runApplication($arguments, $basePath);
+            $this->assertSame(2, $this->markAnalysisNodePayloads($cacheDirectory));
+
+            [$exitCode, $output] = $this->runApplication([...$arguments, '--fix'], $basePath);
+
+            $this->assertSame(0, $exitCode, $output);
+            $this->assertStringContainsString('1 violation has been fixed.', $this->withoutAnsi($output));
+            $this->assertStringContainsString('No violations found', $output);
+            // Only the payload of the fixed file is written anew.
+            $this->assertSame(1, $this->countMarkedAnalysisNodePayloads($cacheDirectory));
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
+    public function testAnalyseCommandFixClearsCachedAnalysisNodesWhenComposerJsonChanges(): void
+    {
+        $basePath       = $this->createProjectDirectoryWithMissingComposerPsr4PathInList();
+        $cacheDirectory = $basePath . '/var/cache/structarmed';
+        $arguments      = ['structarmed', 'analyse', '--config=' . $basePath . '/structarmed.php', '--no-progress'];
+
+        file_put_contents($basePath . '/src/Foo.php', <<<'PHP'
+<?php
+
+namespace App;
+
+final class Foo
+{
+}
+PHP);
+        file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Preset\Preset;
+
+return Architecture::define()
+    ->cacheDirectory('var/cache/structarmed')
+    ->withPreset(Preset::PSR4(sourcePaths: ['src/']));
+PHP);
+
+        try {
+            $this->runApplication($arguments, $basePath);
+            // src/Foo.php and composer.json
+            $this->assertSame(2, $this->markAnalysisNodePayloads($cacheDirectory));
+
+            [$exitCode, $output] = $this->runApplication([...$arguments, '--fix'], $basePath);
+
+            $this->assertSame(0, $exitCode, $output);
+            $this->assertStringContainsString('1 violation has been fixed.', $this->withoutAnsi($output));
+            $this->assertStringContainsString('No violations found', $output);
+            // The layers of every cached file depend on composer.json.
+            $this->assertSame(0, $this->countMarkedAnalysisNodePayloads($cacheDirectory));
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
+    /**
+     * Appends a line break to every analysis-node payload: it still decodes,
+     * and a payload written anew no longer ends with it.
+     */
+    private function markAnalysisNodePayloads(string $cacheDirectory): int
+    {
+        $payloads = glob($cacheDirectory . '/analysis-nodes-*.json') ?: [];
+
+        foreach ($payloads as $payload) {
+            file_put_contents($payload, file_get_contents($payload) . "\n");
+        }
+
+        return count($payloads);
+    }
+
+    private function countMarkedAnalysisNodePayloads(string $cacheDirectory): int
+    {
+        $marked = 0;
+
+        foreach (glob($cacheDirectory . '/analysis-nodes-*.json') ?: [] as $payload) {
+            if (str_ends_with((string) file_get_contents($payload), "\n")) {
+                ++$marked;
+            }
+        }
+
+        return $marked;
     }
 
     public function testAnalyseCommandCountsEveryViolationResolvedByOneFix(): void
