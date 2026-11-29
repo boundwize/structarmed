@@ -1052,7 +1052,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      */
     private function createEnumConstantEvaluator(array $constants): ConstExprEvaluator
     {
-        $enumName = $this->declaringClassLikeAnalysis()?->name;
+        $enumName = (string) $this->declaringClassLikeAnalysis()?->name;
         $values   = [];
 
         $evaluator = new ConstExprEvaluator(function (Expr $expr) use (
@@ -1065,7 +1065,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 $expr instanceof ClassConstFetch
                 && $expr->class instanceof Name
                 && $expr->name instanceof Identifier
-                && strcasecmp((string) $this->resolveClassLikeName($expr->class), (string) $enumName) === 0
+                && strcasecmp((string) $this->resolveClassLikeName($expr->class), $enumName) === 0
             ) {
                 $name = $expr->name->toString();
 
