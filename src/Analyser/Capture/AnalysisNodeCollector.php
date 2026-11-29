@@ -103,7 +103,6 @@ use PhpParser\NodeVisitorAbstract;
 use PhpParser\Token;
 
 use function array_change_key_case;
-use function array_intersect_key;
 use function array_key_exists;
 use function array_keys;
 use function array_pop;
@@ -116,7 +115,6 @@ use function is_int;
 use function is_string;
 use function preg_match;
 use function sprintf;
-use function str_contains;
 use function str_starts_with;
 use function strcasecmp;
 use function strlen;
@@ -823,21 +821,6 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $this->collectFunctionLike($fileFunctionLikeAnalysis);
         }
 
-        // A fallback marker stands for this file's calls of its short name, so
-        // a global function also called by resolved name here is referenced
-        // by name.
-        $globalFunctionCalls = array_intersect_key(
-            $this->fileReferenceAnalysis->globalFunctionCalls,
-            $this->fileReferenceAnalysis->fallbackNames
-        );
-
-        foreach ($globalFunctionCalls as $globalFunctionCall) {
-            $this->fileReferenceAnalysis->references[self::FUNCTION_REFERENCE_PREFIX . $globalFunctionCall] = true;
-        }
-
-        $this->fileReferenceAnalysis->fallbackNames       = [];
-        $this->fileReferenceAnalysis->globalFunctionCalls = [];
-
         if ($this->withFileReferences) {
             if ($this->fileReferenceAnalysis->references !== []) {
                 $this->fileReferences[$this->fileSyntaxAnalysis->file] = array_keys(
@@ -1468,7 +1451,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 $namespacedName = $name->getAttribute('namespacedName');
 
                 if ($namespacedName instanceof Name) {
-                    $this->addFunctionFallback($name, $namespacedName);
+                    $this->fileReferenceAnalysis->references[
+                        self::FUNCTION_FALLBACK_MARKER_PREFIX . $namespacedName->toString()
+                    ] = true;
                 }
 
                 return;
@@ -2313,10 +2298,6 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $functionName = $name->toString();
 
         if ($name instanceof FullyQualified) {
-            if (! str_contains($functionName, '\\')) {
-                $this->fileReferenceAnalysis->globalFunctionCalls[$name->toLowerString()] = $functionName;
-            }
-
             return $functionName;
         }
 
@@ -2342,21 +2323,11 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             // file reference has no caller, so a self-call could not be told
             // apart, and a conditionally declared function calling only
             // itself must stay unused.
-            $this->fileReferenceAnalysis->fallbackNames[$name->toLowerString()] = true;
-
             $functionName = $this->fileReferenceAnalysis->resolvedFunctionNames[$namespacedNameString]
                 = self::FUNCTION_FALLBACK_MARKER_PREFIX . $namespacedNameString;
         }
 
         return $functionName;
-    }
-
-    private function addFunctionFallback(Name $name, Name $namespacedName): void
-    {
-        $reference = self::FUNCTION_FALLBACK_MARKER_PREFIX . $namespacedName->toString();
-
-        $this->fileReferenceAnalysis->references[$reference]                = true;
-        $this->fileReferenceAnalysis->fallbackNames[$name->toLowerString()] = true;
     }
 
     /**

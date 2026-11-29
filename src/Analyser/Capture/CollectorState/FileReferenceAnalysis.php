@@ -19,12 +19,6 @@ final class FileReferenceAnalysis
     /** @var array<string, true> */
     public array $instantiations = [];
 
-    /** @var array<string, true> Lower-cased short names of fallback markers */
-    public array $fallbackNames = [];
-
-    /** @var array<string, string> Resolved global calls, keyed by lower-cased name */
-    public array $globalFunctionCalls = [];
-
     /** @var array<string, string> Resolved unqualified calls, keyed by namespaced spelling */
     public array $resolvedFunctionNames = [];
 

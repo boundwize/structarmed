@@ -1208,13 +1208,9 @@ PHP);
 
         // helper() is not declared in this file, so it is a fallback marker
         // on the call itself, not a file reference, until every function is
-        // known; the same-file and fully-qualified calls resolve exactly. The
-        // marker stands for this file's helper() calls, so the fully-qualified
-        // \helper() is also referenced by name.
-        $this->assertSame(
-            ['/fake/path/Foo.php' => ['!helper']],
-            $analysisNodeCollector->getFileReferences()
-        );
+        // known; the same-file and fully-qualified calls resolve exactly, and
+        // the fully-qualified \helper() stays on its calling scope as well.
+        $this->assertSame([], $analysisNodeCollector->getFileReferences());
         $this->assertSame(
             ['App\local_helper', '?App\helper', 'Other\qualified'],
             $analysisNodeCollector->getClassNodes()[0]->functionCalls
@@ -1291,7 +1287,7 @@ PHP);
         $nodeTraverser         = new NodeTraverser(new NameResolver(), $analysisNodeCollector);
 
         // A local declaration resolves directly; the following files need
-        // their own fallback markers and global references for the same call.
+        // their own fallback markers for the same call.
         foreach (['function helper(): void {}', '', ''] as $index => $declaration) {
             $ast = $parser->parse('<?php namespace App; ' . $declaration . <<<'PHP'
                 final class Caller
@@ -1314,10 +1310,7 @@ PHP);
         $this->assertSame(['App\helper', 'helper'], $nodes[0]->functionCalls);
         $this->assertSame(['?App\helper', 'helper'], $nodes[1]->functionCalls);
         $this->assertSame(['?App\helper', 'helper'], $nodes[2]->functionCalls);
-        $this->assertSame([
-            '/fake/path/Caller1.php' => ['!helper'],
-            '/fake/path/Caller2.php' => ['!helper'],
-        ], $analysisNodeCollector->getFileReferences());
+        $this->assertSame([], $analysisNodeCollector->getFileReferences());
     }
 
     public function testDoesNotCollectNonClassNameShapedStringValues(): void

@@ -1796,6 +1796,52 @@ final class AnalyserTest extends TestCase
         $this->assertSame(['App\factorial'], $this->violationClassNames($violations));
     }
 
+    public function testMustBeUsedFunctionRuleIgnoresGlobalSelfCallBesideNamespacedCallOfSameName(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/helpers.php'   => <<<'PHP'
+                <?php
+
+                namespace {
+                    function normalize(int $value): int
+                    {
+                        return $value > 0 ? \normalize($value - 1) : 0;
+                    }
+                }
+
+                namespace App {
+                    function run(): int
+                    {
+                        return normalize(10);
+                    }
+
+                    run();
+                }
+                PHP,
+            'src/normalize.php' => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                function normalize(int $value): int
+                {
+                    return abs($value);
+                }
+                PHP,
+        ]);
+
+        $architecture = Architecture::define()
+            ->withPreset(Preset::YAGNI(sourcePaths: ['src/']));
+
+        $violations = (new Analyser($basePath))
+            ->analyse($architecture, [], null, AnalyserOptions::sequential())
+            ->forRule(YagniPreset::FUNCTION_MUST_BE_USED);
+
+        // App\run() reaches App\normalize(), declared in another file, so the
+        // global normalize() is only called by itself.
+        $this->assertSame(['normalize'], $this->violationClassNames($violations));
+    }
+
     public function testNamespacedNativeFunctionCallFallsBackToNativeFunction(): void
     {
         $basePath = $this->makeTempProject([
