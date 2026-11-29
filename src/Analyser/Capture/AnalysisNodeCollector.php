@@ -1043,10 +1043,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
     /**
      * An evaluator that also resolves the enum's own constants, fetched as
-     * `self::X` or by the enum's own name. Each is evaluated at most once; a
-     * constant is dropped from the list before its evaluation, so a reference
-     * cycle back to it, or a fetch after its evaluation failed, stays
-     * unresolved like any unknown constant.
+     * `self::X` or by the enum's own name, in any casing. Each is evaluated at
+     * most once; a constant is dropped from the list before its evaluation, so
+     * a reference cycle back to it, or a fetch after its evaluation failed,
+     * stays unresolved like any unknown constant.
      *
      * @param array<string, Expr> $constants The enum's constant expressions, by name
      */
@@ -1065,7 +1065,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 $expr instanceof ClassConstFetch
                 && $expr->class instanceof Name
                 && $expr->name instanceof Identifier
-                && $this->resolveClassLikeName($expr->class) === $enumName
+                && strcasecmp((string) $this->resolveClassLikeName($expr->class), (string) $enumName) === 0
             ) {
                 $name = $expr->name->toString();
 
