@@ -413,10 +413,7 @@ final class FileAnalysisProvider
             return preg_match('/^<\?php(?:\s|$)/', $text) === 1 ? null : $tokenLine;
         }
 
-        if (
-            $id !== T_INLINE_HTML
-            || ($tagOffset = InlineHtmlOpeningTagMatcher::invalidInlineHtmlTagOffset($text)) === null
-        ) {
+        if (($tagOffset = InlineHtmlOpeningTagMatcher::invalidInlineHtmlTagOffset($text)) === null) {
             return null;
         }
 
