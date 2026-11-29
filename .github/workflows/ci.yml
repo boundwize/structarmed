@@ -10,8 +10,6 @@ jobs:
   build:
     name: PHP ${{ matrix.php-versions }} on ${{ matrix.operating-system }}
     runs-on: ${{ matrix.operating-system }}
-    # the windows job needs close to 3 minutes on its own (setup ~40s, phpcs
-    # ~50s, phpstan ~20s, rector ~20s, tests ~45s), so 3 cancelled it at random
     timeout-minutes: 5
 
     strategy:
