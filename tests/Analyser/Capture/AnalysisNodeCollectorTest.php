@@ -2879,13 +2879,14 @@ PHP;
                 case Pending   = self::NEXT;
                 case Completed = Status::NEXT + 1;
                 case Zero      = self::BASE - 100;
+                case Upper     = STATUS::BASE + 3;
 
                 private const NEXT = self::BASE + 1;
                 private const BASE = 100;
             }
             PHP);
 
-        $this->assertSame([100, 101, 102, 0], array_column($classNode->enumCases, 'value'));
+        $this->assertSame([100, 101, 102, 0, 103], array_column($classNode->enumCases, 'value'));
         $this->assertTrue($classNode->enumCases[3]->hasResolvedValue());
     }
 
