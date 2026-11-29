@@ -76,6 +76,7 @@ final readonly class AnalysisNodeExtractor
         $nodeTraverser         = new NodeTraverser(new AnalysisNodeVisitor($analysisNodeCollector));
         $fileAnalyses          = [];
         $storedCounts          = [0, 0, 0, 0];
+        $isCacheEnabled        = $this->analysisResultCache instanceof AnalysisResultCache;
 
         foreach ($filesToParse as $fileToParse) {
             try {
@@ -125,7 +126,7 @@ final readonly class AnalysisNodeExtractor
             // Stored as soon as the file is done: a worker that writes its
             // whole bucket at the end collides with the others on the file
             // system, since file creation hardly runs in parallel.
-            if ($this->analysisResultCache instanceof AnalysisResultCache) {
+            if ($isCacheEnabled) {
                 $storedCounts = $this->storeFileNodes(
                     $analysisNodeCollector,
                     $fileToParse,
