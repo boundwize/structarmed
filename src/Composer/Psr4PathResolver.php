@@ -49,7 +49,7 @@ final readonly class Psr4PathResolver
         foreach ($this->psr4Mappings($composer) as $namespace => $pathConfig) {
             $paths = [];
 
-            foreach ((array) $pathConfig as $path) {
+            foreach ($pathConfig as $path) {
                 if (is_string($path)) {
                     $paths[] = $path;
                 }
@@ -84,7 +84,7 @@ final readonly class Psr4PathResolver
         $paths = [];
 
         foreach ($this->psr4Mappings($composer) as $pathConfig) {
-            foreach ((array) $pathConfig as $path) {
+            foreach ($pathConfig as $path) {
                 if (is_string($path)) {
                     $paths[] = $path;
                 }
@@ -96,7 +96,7 @@ final readonly class Psr4PathResolver
 
     /**
      * @param array<string, mixed> $composer
-     * @return array<string, mixed>
+     * @return array<string, array<mixed>>
      */
     private function psr4Mappings(array $composer): array
     {
