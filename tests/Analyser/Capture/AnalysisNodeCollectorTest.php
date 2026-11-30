@@ -2060,7 +2060,7 @@ PHP;
 
                     public const string BUILT_IN = 'value';
 
-                    public const self SELF_TYPED = self::UNTYPED;
+                    public const ?self SELF_TYPED = null;
                 }
                 CODE_SAMPLE)
         );
