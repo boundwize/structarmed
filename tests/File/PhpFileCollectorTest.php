@@ -15,6 +15,7 @@ use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
+use UnexpectedValueException;
 
 use function dirname;
 use function escapeshellarg;
@@ -155,6 +156,16 @@ final class PhpFileCollectorTest extends TestCase
             ],
             $collected
         );
+    }
+
+    public function testThrowsOnMissingDirectory(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-collector-missing');
+
+        $this->expectException(UnexpectedValueException::class);
+        $this->expectExceptionMessage('Failed to open directory "' . $basePath . '/missing"');
+
+        (new PhpFileCollector())->collect($basePath . '/missing', SkipPathMatcher::compile($basePath, []));
     }
 
     /**
