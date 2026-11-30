@@ -1839,6 +1839,20 @@ final class AnalysisResultCacheTest extends TestCase
         yield 'all omitted' => [[], [], []];
         yield 'only keyword constants' => [[[3, 'TRUE'], [5, '\\NULL']], [], []];
         yield 'only numeric literals' => [[], [[7, '10000', 10000], [8, '1.25', 1.25]], []];
+        yield 'numeric literal types' => [
+            [],
+            [
+                [1, '0', 0],
+                [2, '10000', 10000],
+                [3, '0.0', 0.0],
+                [4, '1.0', 1.0],
+                [5, '1.25', 1.25],
+                [6, '1e10', 1e10],
+                [7, '2.5e-3', 2.5e-3],
+                [8, '1e25', 1e25],
+            ],
+            [],
+        ];
         yield 'only attributes' => [[], [], [[9, 'App\\Attr'], [9, 'Override']]];
         yield 'all present' => [[[3, 'TRUE']], [[7, '10000', 10000]], [[9, 'Override']]];
     }
