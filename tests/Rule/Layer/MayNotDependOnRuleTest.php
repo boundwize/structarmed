@@ -18,6 +18,7 @@ final class MayNotDependOnRuleTest extends TestCase
     /**
      * @param list<string> $dependencies
      * @param list<string> $layers
+     * @param list<string> $nonClassDependencies
      */
     private function makeNode(
         ?string $layer,
@@ -27,6 +28,7 @@ final class MayNotDependOnRuleTest extends TestCase
         bool $isInterface = false,
         bool $isTrait = false,
         bool $isEnum = false,
+        array $nonClassDependencies = [],
     ): ClassNode {
         return new ClassNode(
             className:    $className,
@@ -42,6 +44,7 @@ final class MayNotDependOnRuleTest extends TestCase
             dependencies: $dependencies,
             layers:       $layers,
             isEnum:       $isEnum,
+            nonClassDependencies: $nonClassDependencies,
         );
     }
 
@@ -252,6 +255,28 @@ final class MayNotDependOnRuleTest extends TestCase
         $this->assertCount(2, $violations);
         $this->assertStringContainsString('[App\infrastructure\Repository]', $violations[0]->message);
         $this->assertStringContainsString('[INFRASTRUCTURE\Repository]', $violations[1]->message);
+    }
+
+    public function testFunctionOrConstantIsMatchedByItsNamespaceOnly(): void
+    {
+        $mayNotDependOnRule = new MayNotDependOnRule(from: 'Domain', to: 'Config');
+        $configNode         = $this->makeNode(layer: 'Config', className: 'Config');
+        $mayNotDependOnRule->injectClassNodeMap([$configNode->className => $configNode]);
+
+        // `\config()`, `\CONFIG`, and `App\Domain\config()` only share the layer's
+        // name; `App\Config\load()` is declared in the layer's namespace.
+        $nonClassDependencies = ['config', 'CONFIG', 'App\Domain\config', 'App\Config\load'];
+        $classNode            = $this->makeNode(
+            'Domain',
+            [...$nonClassDependencies, 'App\Config\Settings'],
+            nonClassDependencies: $nonClassDependencies,
+        );
+
+        $violations = $mayNotDependOnRule->evaluateAll($classNode);
+
+        $this->assertCount(2, $violations);
+        $this->assertStringContainsString('[App\Config\load]', $violations[0]->message);
+        $this->assertStringContainsString('[App\Config\Settings]', $violations[1]->message);
     }
 
     public function testFallsBackToPathWhenScannedDependencyHasNoLayer(): void

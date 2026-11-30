@@ -161,6 +161,8 @@ Namespace: `Boundwize\StructArmed\Rule\Rules\Layer`.
 
 `toPath` is optional. It is only needed when the forbidden layer name differs from the namespace or path segment that should be matched.
 
+A function or constant is matched by the namespace that declares it, never by its own name: `\config()` is not a dependency on a `Config` layer, while `App\Config\load()` is.
+
 ## Method Rules
 
 Namespace: `Boundwize\StructArmed\Rule\Rules\Method`.

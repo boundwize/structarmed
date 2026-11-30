@@ -14,7 +14,9 @@ use function in_array;
 use function sprintf;
 use function str_contains;
 use function str_starts_with;
+use function strrpos;
 use function strtolower;
+use function substr;
 
 final class MayNotDependOnRule extends AbstractLayerAwareRule implements MultipleRuleViolationInterface
 {
@@ -52,6 +54,17 @@ final class MayNotDependOnRule extends AbstractLayerAwareRule implements Multipl
                 continue;
             }
 
+            // A function or constant is no class-like of the layer, so its own
+            // name never places it there: `\config()` is not in layer [Config].
+            // Only the namespace declaring it can. Checked on a match only,
+            // which keeps the common non-matching dependency free of the lookup.
+            if (
+                in_array($dependency, $classNode->nonClassDependencies, true)
+                && ! $this->isForbiddenNamespace(substr($dependency, 0, (int) strrpos($dependency, '\\')))
+            ) {
+                continue;
+            }
+
             $violations[] = new RuleViolation(
                 message:   sprintf(
                     '%s [%s] in layer [%s] must not depend on [%s] which belongs to layer [%s]',
@@ -85,5 +98,18 @@ final class MayNotDependOnRule extends AbstractLayerAwareRule implements Multipl
 
         return str_contains($depPath . '/', '/' . $this->normalisedToPath . '/')
             || str_starts_with($depPath . '/', $this->normalisedToPath . '/');
+    }
+
+    /**
+     * The path match of {@see isInForbiddenLayer()} for the namespace of a
+     * function or constant. Kept apart from it, so the per-dependency path
+     * gains no call.
+     */
+    private function isForbiddenNamespace(string $namespace): bool
+    {
+        $namespacePath = strtolower(Path::normalise($namespace));
+
+        return str_contains($namespacePath . '/', '/' . $this->normalisedToPath . '/')
+            || str_starts_with($namespacePath . '/', $this->normalisedToPath . '/');
     }
 }
