@@ -958,6 +958,16 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $hasExplicitVisibility = VisibilityFlagChecker::hasExplicitVisibilityFlag($stmt->flags);
 
             foreach ($stmt->consts as $const) {
+                if ($this->withSignatures) {
+                    $this->collectSignatures(
+                        $analysis,
+                        $stmt->type,
+                        (string) $const->name,
+                        ClassSignature::CONSTANT,
+                        $visibility
+                    );
+                }
+
                 $analysis->constants[] = new ConstantNode(
                     name:                 (string) $const->name,
                     visibility:           $visibility,

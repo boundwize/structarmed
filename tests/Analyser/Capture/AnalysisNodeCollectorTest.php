@@ -2034,6 +2034,38 @@ PHP;
         );
     }
 
+    public function testCollectsTypedConstantSignatures(): void
+    {
+        $this->assertSame(
+            [
+                ['App\Status', 'FIRST', ClassSignature::CONSTANT, 'public', 7, false],
+                ['App\Status', 'SECOND', ClassSignature::CONSTANT, 'public', 7, false],
+                ['App\Status', 'NULLABLE', ClassSignature::CONSTANT, 'protected', 9, false],
+                ['App\Status', 'HIDDEN', ClassSignature::CONSTANT, 'private', 11, false],
+            ],
+            $this->collectSignatures(<<<'CODE_SAMPLE'
+                <?php
+
+                namespace App;
+
+                class Foo
+                {
+                    const Status FIRST = Status::Pending, SECOND = Status::Done;
+
+                    protected const ?Status NULLABLE = null;
+
+                    private const Status HIDDEN = Status::Pending;
+
+                    public const UNTYPED = Status::Pending;
+
+                    public const string BUILT_IN = 'value';
+
+                    public const self SELF_TYPED = self::UNTYPED;
+                }
+                CODE_SAMPLE)
+        );
+    }
+
     public function testKeepsOnlyThePropertySignatureForGetHookAndUntypedSetHook(): void
     {
         $this->assertSame(
