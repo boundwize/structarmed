@@ -6,6 +6,7 @@ namespace Boundwize\StructArmed\Tests\Rule\Composer;
 
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Composer\ComposerJsonProvider;
 use Boundwize\StructArmed\Rule\Rules\Composer\Psr4NamespaceRule;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
@@ -323,6 +324,52 @@ final class Psr4NamespaceRuleTest extends TestCase
             RuleViolation::class,
             $psr4NamespaceRule->evaluate($this->makeNode('App\\Tests\\Sub\\Bar', $basePath . '/tests/Sub/Bar.php'))
         );
+    }
+
+    public function testDropsCachedMappingsWhenNewAnalysisRunStarts(): void
+    {
+        $basePath          = $this->makeTempProject();
+        $file              = $basePath . '/tests/Foo.php';
+        $nestedFile        = $basePath . '/tests/Package/src/Bar.php';
+        $psr4NamespaceRule = new Psr4NamespaceRule('Source');
+
+        mkdir($basePath . '/tests/Package/src', 0777, true);
+        file_put_contents($file, '<?php namespace App\Tests; class Foo {}');
+        file_put_contents($nestedFile, '<?php namespace App\Tests\Package\src; class Bar {}');
+
+        $psr4NamespaceRule->evaluateProject($basePath, Architecture::define());
+
+        $this->assertNotInstanceOf(
+            RuleViolation::class,
+            $psr4NamespaceRule->evaluate($this->makeNode('App\\Tests\\Foo', $file))
+        );
+        $this->assertNotInstanceOf(
+            RuleViolation::class,
+            $psr4NamespaceRule->evaluate($this->makeNode('App\\Tests\\Package\\src\\Bar', $nestedFile))
+        );
+
+        // What a fix pass may do between two runs: rewrite a mapping, add a nested composer.json.
+        file_put_contents(
+            $basePath . '/composer.json',
+            '{"autoload-dev":{"psr-4":{"Application\\\\Tests\\\\":"tests/"}}}'
+        );
+        file_put_contents($basePath . '/tests/Package/composer.json', '{"autoload":{"psr-4":{"Package\\\\":"src/"}}}');
+        (new ComposerJsonProvider())->clear();
+
+        $psr4NamespaceRule->evaluateProject($basePath, Architecture::define());
+
+        $violation = $psr4NamespaceRule->evaluate($this->makeNode('App\\Tests\\Foo', $file));
+
+        $this->assertInstanceOf(RuleViolation::class, $violation);
+        $this->assertSame(
+            'Class [App\\Tests\\Foo] must match PSR-4 class [Application\\Tests\\Foo]',
+            $violation->message
+        );
+
+        $nestedViolation = $psr4NamespaceRule->evaluate($this->makeNode('App\\Tests\\Package\\src\\Bar', $nestedFile));
+
+        $this->assertInstanceOf(RuleViolation::class, $nestedViolation);
+        $this->assertStringContainsString('[Package\\Bar]', $nestedViolation->message);
     }
 
     public function testSelectsLongestPrefixMatchNotFirstDeclared(): void
