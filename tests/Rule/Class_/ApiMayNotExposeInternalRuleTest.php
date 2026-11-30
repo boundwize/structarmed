@@ -62,6 +62,8 @@ final class ApiMayNotExposeInternalRuleTest extends TestCase
                 new ClassSignature('Vendor\Unscanned', 'value', ClassSignature::PARAM, 'public', 9),
                 new ClassSignature('App\Contract', 'value', ClassSignature::PROPERTY, 'protected', 11),
                 new ClassSignature('App\Pool', 'value', ClassSignature::PARAM, 'protected', 13),
+                new ClassSignature('App\Pool', 'DEFAULT_POOL', ClassSignature::CONSTANT, 'public', 15),
+                new ClassSignature('App\Pool', 'HIDDEN_POOL', ClassSignature::CONSTANT, 'private', 17),
             ],
             isApi: true,
         );
@@ -79,6 +81,11 @@ final class ApiMayNotExposeInternalRuleTest extends TestCase
                     . 'through property [value]',
                 ],
                 [13, '@api Class [App\Facade] must not expose @internal Class [App\Pool] through param [value]'],
+                [
+                    15,
+                    '@api Class [App\Facade] must not expose @internal Class [App\Pool] '
+                    . 'through constant [DEFAULT_POOL]',
+                ],
             ],
             array_map(
                 static fn (RuleViolation $ruleViolation): array => [$ruleViolation->line, $ruleViolation->message],

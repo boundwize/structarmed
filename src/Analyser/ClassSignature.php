@@ -8,7 +8,8 @@ use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
 
 /**
  * One class-like type named by a member's signature. Its name and kind tell
- * which member: the type of a property or parameter, or a method's return type.
+ * which member: the type of a property, parameter, or typed constant, or a
+ * method's return type.
  * A property declared by constructor promotion, and the parameter a private one
  * is also recorded as, are flagged as promoted.
  */
@@ -21,6 +22,8 @@ final readonly class ClassSignature
     public const PARAM = 'param';
 
     public const METHOD = 'method';
+
+    public const CONSTANT = 'constant';
 
     public function __construct(
         public string $type,

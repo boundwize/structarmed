@@ -178,11 +178,11 @@ Signatures are opt-in because collecting them costs extra analysis time and cach
 | Property | Meaning |
 | --- | --- |
 | `$signature->type` | The fully-qualified type name |
-| `$signature->name` | The name of the property, parameter (without `$`), or method |
-| `$signature->kind` | `ClassSignature::PROPERTY`, `ClassSignature::PARAM`, or `ClassSignature::METHOD`; a `METHOD` signature is the method's return type |
+| `$signature->name` | The name of the property, parameter (without `$`), method, or constant |
+| `$signature->kind` | `ClassSignature::PROPERTY`, `ClassSignature::PARAM`, `ClassSignature::METHOD`, or `ClassSignature::CONSTANT`; a `METHOD` signature is the method's return type, a `CONSTANT` signature the type of a typed class constant |
 | `$signature->visibility` | `public`, `protected`, or `private`; a parameter has its method's visibility |
 | `$signature->line` | The line the type name is written on |
-| `$signature->isPromoted` | `true` for a signature declared by constructor promotion: the `PROPERTY`, and the `PARAM` a private one is also recorded as; `false` for a property declaration, plain parameter, or method |
+| `$signature->isPromoted` | `true` for a signature declared by constructor promotion: the `PROPERTY`, and the `PARAM` a private one is also recorded as; `false` for a property declaration, plain parameter, method, or constant |
 
 `$signature->isExposed()` is true for a public or protected signature. Members of every visibility are recorded, so a rule decides which ones matter by reading these properties:
 
@@ -209,7 +209,7 @@ For `public function find(Criteria $criteria): Result`, the signatures read as f
 
 A parameter's signature holds the parameter's name, not its method's; use `$signature->line` to point at where it is written.
 
-Nullable, union, intersection, and DNF types are flattened into one `ClassSignature` per type name, and the same type is recorded again in every signature that names it, including each property of `public Pool $a, $b;`. A promoted constructor parameter is recorded as a property with its own visibility and `isPromoted` set to `true`. A private one is also recorded as a parameter with the constructor's visibility and `isPromoted` set to `true`, so `public function __construct(private Pool $pool)` is exposed through the parameter, as callers must pass a `Pool`. `parent` is recorded as the direct parent class it names. Built-in types, `self`, and `static` are left out, as are the bodies of methods, inherited members, and members coming from a used trait. Docblock types are not read.
+Nullable, union, intersection, and DNF types are flattened into one `ClassSignature` per type name, and the same type is recorded again in every signature that names it, including each property of `public Pool $a, $b;` and each constant of `public const Status A = Status::On, B = Status::Off;`. A promoted constructor parameter is recorded as a property with its own visibility and `isPromoted` set to `true`. A private one is also recorded as a parameter with the constructor's visibility and `isPromoted` set to `true`, so `public function __construct(private Pool $pool)` is exposed through the parameter, as callers must pass a `Pool`. `parent` is recorded as the direct parent class it names. Built-in types, `self`, and `static` are left out, as are the bodies of methods, inherited members, and members coming from a used trait. Docblock types are not read.
 
 The example below keeps database details inside repositories. A repository may build queries with Doctrine's `QueryBuilder`, but no public or protected method may return one, or callers could keep changing the query outside the repository:
 
