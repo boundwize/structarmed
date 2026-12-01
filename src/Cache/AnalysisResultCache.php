@@ -323,12 +323,8 @@ final class AnalysisResultCache
 
         $classNodes             = $this->classNodesFromPayload($payload, $file, $withSignatures);
         $anonymousClassNodes    = $this->anonymousClassNodesFromPayload($payload);
-        $fileReferences         = $withFileReferences
-            ? $this->stringListFromPayload($payload, 'fileReferences')
-            : [];
-        $fileInstantiations     = $withFileReferences
-            ? $this->stringListFromPayload($payload, 'fileInstantiations')
-            : [];
+        $fileReferences         = $withFileReferences ? $this->stringsFromPayload($payload, 'fileReferences') : [];
+        $fileInstantiations     = $withFileReferences ? $this->stringsFromPayload($payload, 'fileInstantiations') : [];
         $functionNodes          = $this->functionNodesFromPayload($payload, $file);
         $anonymousFunctionNodes = $this->anonymousFunctionNodesFromPayload($payload, $file);
 
@@ -541,7 +537,7 @@ final class AnalysisResultCache
      * @param array<string, mixed> $payload
      * @return list<string>|null
      */
-    private function stringListFromPayload(array $payload, string $key): ?array
+    private function stringsFromPayload(array $payload, string $key): ?array
     {
         $strings = $payload[$key] ?? [];
 
