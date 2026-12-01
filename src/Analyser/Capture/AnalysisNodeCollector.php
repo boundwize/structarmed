@@ -2061,7 +2061,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     private function collectClassLike(ClassLike $classLike, ClassLikeAnalysis $classLikeAnalysis): void
     {
         $analysis             = $this->collectClassLikeAnalysis($classLikeAnalysis);
-        $className            = (string) $classLikeAnalysis->name;
+        $className            = $this->resolveClassName($classLike);
         [$layer, $layers]     = $this->resolveLayerData($className);
         $implements           = $this->collectImplements($classLike);
         $interfaceExtends     = $this->collectInterfaceExtends($classLike);
