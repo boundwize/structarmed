@@ -323,8 +323,12 @@ final class AnalysisResultCache
 
         $classNodes             = $this->classNodesFromPayload($payload, $file, $withSignatures);
         $anonymousClassNodes    = $this->anonymousClassNodesFromPayload($payload);
-        $fileReferences         = $withFileReferences ? $this->fileReferencesFromPayload($payload) : [];
-        $fileInstantiations     = $withFileReferences ? $this->fileInstantiationsFromPayload($payload) : [];
+        $fileReferences         = $withFileReferences
+            ? $this->stringListFromPayload($payload, 'fileReferences')
+            : [];
+        $fileInstantiations     = $withFileReferences
+            ? $this->stringListFromPayload($payload, 'fileInstantiations')
+            : [];
         $functionNodes          = $this->functionNodesFromPayload($payload, $file);
         $anonymousFunctionNodes = $this->anonymousFunctionNodesFromPayload($payload, $file);
 
@@ -537,22 +541,11 @@ final class AnalysisResultCache
      * @param array<string, mixed> $payload
      * @return list<string>|null
      */
-    private function fileReferencesFromPayload(array $payload): ?array
+    private function stringListFromPayload(array $payload, string $key): ?array
     {
-        $fileReferences = $payload['fileReferences'] ?? [];
+        $strings = $payload[$key] ?? [];
 
-        return $this->isStringArray($fileReferences) ? array_values($fileReferences) : null;
-    }
-
-    /**
-     * @param array<string, mixed> $payload
-     * @return list<string>|null
-     */
-    private function fileInstantiationsFromPayload(array $payload): ?array
-    {
-        $fileInstantiations = $payload['fileInstantiations'] ?? [];
-
-        return $this->isStringArray($fileInstantiations) ? array_values($fileInstantiations) : null;
+        return $this->isStringArray($strings) ? array_values($strings) : null;
     }
 
     /**
