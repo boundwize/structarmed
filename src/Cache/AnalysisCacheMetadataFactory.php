@@ -7,7 +7,6 @@ namespace Boundwize\StructArmed\Cache;
 use Boundwize\StructArmed\Version;
 use Composer\InstalledVersions;
 
-use function file_exists;
 use function hash;
 use function hash_final;
 use function hash_init;
@@ -107,7 +106,7 @@ final readonly class AnalysisCacheMetadataFactory
     {
         $composerFile = rtrim($basePath, '/') . '/composer.json';
 
-        return file_exists($composerFile) ? $this->fileHash($composerFile) : '';
+        return $this->fileHash($composerFile);
     }
 
     public function composerGeneratedVersionHash(): string
