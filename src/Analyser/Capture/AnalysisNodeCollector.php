@@ -885,15 +885,17 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             ? $this->resolveClassName($classLike)
             : null;
 
+        $parent = $classLike instanceof Class_ && $classLike->extends instanceof Name
+            ? $classLike->extends->toString()
+            : null;
+
         $classLikeAnalysis = new ClassLikeAnalysis(
             $classLike instanceof Interface_,
             $classLikeName,
-            $this->createClassLikeScope($classLike, $classLikeName),
+            $this->createClassLikeScope($classLike, $classLikeName, $parent),
             $methodStaticFlags,
             count($this->activeFunctionLikeAnalyses),
-            $classLike instanceof Class_ && $classLike->extends instanceof Name
-                ? $classLike->extends->toString()
-                : null,
+            $parent,
         );
 
         if ($classLike->name instanceof Identifier) {
@@ -1678,12 +1680,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      *
      * @return array{self: string|null, static: string|null, parent: string|null}
      */
-    private function createClassLikeScope(ClassLike $classLike, ?string $classLikeName): array
+    private function createClassLikeScope(ClassLike $classLike, ?string $classLikeName, ?string $parent): array
     {
-        $parent = $classLike instanceof Class_ && $classLike->extends instanceof Name
-            ? $classLike->extends->toString()
-            : null;
-
         if ($classLikeName === null) {
             return ['self' => null, 'static' => null, 'parent' => $parent];
         }
@@ -2074,10 +2072,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             file:               $this->fileSyntaxAnalysis->file,
             line:               $classLike->getStartLine(),
             layer:              $layer,
-            extends:            $classLike instanceof Class_ && $classLike->extends instanceof Name
-                                    ? $classLike->extends->toString()
-                                    : null,
-            isAbstract:         $classLike instanceof Class_ && $classLike->isAbstract(),
+            extends:            $classLikeAnalysis->parent,
+            isAbstract:        $classLike instanceof Class_ && $classLike->isAbstract(),
             isFinal:            $classLike instanceof Class_ && $classLike->isFinal(),
             isInterface:        $classLike instanceof Interface_,
             isReadonly:         $classLike instanceof Class_ && $classLike->isReadonly(),
@@ -2118,7 +2114,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $this->anonymousClassNodes[] = new AnonymousClassNode(
             file:                  $this->fileSyntaxAnalysis->file,
             line:                  $class->getStartLine(),
-            extends:               $class->extends instanceof Name ? $class->extends->toString() : null,
+            extends:               $classLikeAnalysis->parent,
             implements:            $this->collectImplements($class),
             traits:                $analysis['traits'],
             layer:                 $layer,
