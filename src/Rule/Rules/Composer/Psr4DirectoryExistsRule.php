@@ -27,12 +27,6 @@ final readonly class Psr4DirectoryExistsRule extends AbstractJsonRecastFixableRu
 
     public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
     {
-        $composer = $this->psr4PathResolver->composerConfig($basePath);
-
-        if ($composer === null) {
-            return null;
-        }
-
         $nonExistentPaths = [];
 
         foreach ($this->psr4PathResolver->paths($basePath) as $autoloadPath) {
