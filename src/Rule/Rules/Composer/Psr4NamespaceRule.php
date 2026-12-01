@@ -18,7 +18,6 @@ use function array_unique;
 use function arsort;
 use function dirname;
 use function file_exists;
-use function ltrim;
 use function max;
 use function preg_match;
 use function sprintf;
@@ -120,7 +119,7 @@ final class Psr4NamespaceRule implements RuleInterface, ProjectRuleInterface
                     $relativeClass = substr($relativeClass, 0, -4);
                     $relativeClass = str_replace('/', '\\', $relativeClass);
 
-                    $className = $namespace . ltrim($relativeClass, '\\');
+                    $className = $namespace . $relativeClass;
 
                     $candidates[$className] = max($candidates[$className] ?? 0, strlen($prefix));
                 }
