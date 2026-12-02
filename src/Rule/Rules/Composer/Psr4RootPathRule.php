@@ -19,8 +19,12 @@ use function trim;
 
 final readonly class Psr4RootPathRule implements MultipleProjectRuleViolationInterface, ComposerJsonRuleInterface
 {
+    /**
+     * @param list<string> $sourcePaths Source paths whose nearest nested composer.json is checked too
+     */
     public function __construct(
         private Psr4PathResolver $psr4PathResolver = new Psr4PathResolver(),
+        private array $sourcePaths = [],
     ) {
     }
 
@@ -34,6 +38,20 @@ final readonly class Psr4RootPathRule implements MultipleProjectRuleViolationInt
      * @param list<string> $skipPaths
      */
     public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
+    {
+        $violations = [];
+
+        foreach ($this->psr4PathResolver->basePaths($basePath, $this->sourcePaths) as $composerBasePath) {
+            $violations = [...$violations, ...$this->evaluateComposerJson($composerBasePath)];
+        }
+
+        return $violations;
+    }
+
+    /**
+     * @return list<RuleViolation>
+     */
+    private function evaluateComposerJson(string $basePath): array
     {
         $composer = $this->psr4PathResolver->composerConfig($basePath);
 

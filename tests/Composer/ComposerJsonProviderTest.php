@@ -11,6 +11,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 use function file_put_contents;
+use function mkdir;
+use function unlink;
 
 #[CoversClass(ComposerJsonProvider::class)]
 final class ComposerJsonProviderTest extends TestCase
@@ -65,6 +67,48 @@ final class ComposerJsonProviderTest extends TestCase
         $composerJsonProvider->clear();
 
         $this->assertSame([], $composerJsonProvider->files());
+    }
+
+    public function testFindsNearestComposerJsonDirectoryAndMemoisesUntilCleared(): void
+    {
+        $basePath = $this->makeTempProject('{"name": "app/first"}');
+        mkdir($basePath . '/modules/Billing/src/Domain', 0777, true);
+        file_put_contents($basePath . '/modules/Billing/composer.json', '{"name": "app/billing"}');
+
+        $composerJsonProvider = new ComposerJsonProvider();
+        $composerJsonProvider->clear();
+
+        $this->assertSame(
+            $basePath . '/modules/Billing',
+            $composerJsonProvider->nearestBasePath($basePath . '/modules/Billing/src/Domain')
+        );
+        $this->assertSame($basePath, $composerJsonProvider->nearestBasePath($basePath . '/modules'));
+
+        // Directories walked on the way up are served from the memo until cleared.
+        unlink($basePath . '/modules/Billing/composer.json');
+
+        $this->assertSame(
+            $basePath . '/modules/Billing',
+            (new ComposerJsonProvider())->nearestBasePath($basePath . '/modules/Billing/src')
+        );
+        $this->assertSame(
+            $basePath . '/modules/Billing',
+            $composerJsonProvider->nearestBasePath($basePath . '/modules/Billing/src/Other/Deep')
+        );
+
+        $composerJsonProvider->clear();
+
+        $this->assertSame($basePath, $composerJsonProvider->nearestBasePath($basePath . '/modules/Billing/src'));
+    }
+
+    public function testReturnsNullWhenNoComposerJsonIsFoundUpToFilesystemRoot(): void
+    {
+        $composerJsonProvider = new ComposerJsonProvider();
+        $composerJsonProvider->clear();
+
+        $this->assertNull($composerJsonProvider->nearestBasePath($this->makeTempDir() . '/src'));
+        $this->assertNull($composerJsonProvider->nearestBasePath('.'));
+        $this->assertNull($composerJsonProvider->nearestBasePath(''));
     }
 
     private function makeTempProject(string $composerJson): string

@@ -12,12 +12,10 @@ use Boundwize\StructArmed\Rule\RuleInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Util\Path;
 
-use function array_key_exists;
 use function array_key_first;
 use function array_unique;
 use function arsort;
 use function dirname;
-use function file_exists;
 use function ltrim;
 use function max;
 use function preg_match;
@@ -39,9 +37,6 @@ final class Psr4NamespaceRule implements RuleInterface, ProjectRuleInterface
     /** @var array<string, array<string, list<string>>> Base path => namespace => canonical directory prefixes */
     private array $mappingsByBasePath = [];
 
-    /** @var array<string, string|null> */
-    private array $basePathByDirectory = [];
-
     public function __construct(
         private readonly string $layer,
         private readonly Psr4PathResolver $psr4PathResolver = new Psr4PathResolver(),
@@ -61,9 +56,8 @@ final class Psr4NamespaceRule implements RuleInterface, ProjectRuleInterface
      */
     public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
     {
-        $this->projectBasePath     = Path::normalise($basePath, canonicalise: true);
-        $this->mappingsByBasePath  = [];
-        $this->basePathByDirectory = [];
+        $this->projectBasePath    = Path::normalise($basePath, canonicalise: true);
+        $this->mappingsByBasePath = [];
 
         return null;
     }
@@ -96,7 +90,7 @@ final class Psr4NamespaceRule implements RuleInterface, ProjectRuleInterface
     private function expectedClassNames(string $file): array
     {
         $file      = Path::normalise($file, canonicalise: true);
-        $basePaths = array_unique([$this->projectBasePath, $this->basePathFor($file)]);
+        $basePaths = array_unique([$this->projectBasePath, $this->psr4PathResolver->nearestBasePath(dirname($file))]);
 
         $candidates = [];
 
@@ -130,46 +124,6 @@ final class Psr4NamespaceRule implements RuleInterface, ProjectRuleInterface
         arsort($candidates);
 
         return $candidates;
-    }
-
-    private function basePathFor(string $normalisedFile): ?string
-    {
-        $directory = dirname($normalisedFile);
-
-        if (array_key_exists($directory, $this->basePathByDirectory)) {
-            return $this->basePathByDirectory[$directory];
-        }
-
-        $visited  = [];
-        $basePath = null;
-
-        while ($directory !== '' && $directory !== '.') {
-            if (array_key_exists($directory, $this->basePathByDirectory)) {
-                $basePath = $this->basePathByDirectory[$directory];
-                break;
-            }
-
-            $visited[] = $directory;
-
-            if (file_exists($directory . '/composer.json')) {
-                $basePath = $directory;
-                break;
-            }
-
-            $parent = dirname($directory);
-
-            if ($parent === $directory) {
-                break;
-            }
-
-            $directory = $parent;
-        }
-
-        foreach ($visited as $visitedDirectory) {
-            $this->basePathByDirectory[$visitedDirectory] = $basePath;
-        }
-
-        return $basePath;
     }
 
     /**

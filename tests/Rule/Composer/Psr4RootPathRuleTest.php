@@ -317,6 +317,24 @@ JSON);
         );
     }
 
+    public function testChecksNearestNestedComposerJsonOfSourcePaths(): void
+    {
+        $basePath = $this->makeTempProject('{"autoload": {"psr-4": {"App\\\\": "src/"}}}');
+        mkdir($basePath . '/modules/Billing/src', 0777, true);
+        file_put_contents(
+            $basePath . '/modules/Billing/composer.json',
+            '{"autoload": {"psr-4": {"Billing\\\\": "./"}}}'
+        );
+
+        $violations = (new Psr4RootPathRule(sourcePaths: ['modules/Billing/src/']))
+            ->evaluateProjectAll($basePath, Architecture::define());
+
+        $this->assertCount(1, $violations);
+        $this->assertStringContainsString('Billing', $violations[0]->message);
+        $this->assertStringEndsWith('/modules/Billing/composer.json', $violations[0]->file);
+        $this->assertSame([], (new Psr4RootPathRule())->evaluateProjectAll($basePath, Architecture::define()));
+    }
+
     private function makeTempProject(string $composerJson): string
     {
         $basePath = $this->makeTempDir();

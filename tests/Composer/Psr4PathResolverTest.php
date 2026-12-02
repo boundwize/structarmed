@@ -6,10 +6,12 @@ namespace Boundwize\StructArmed\Tests\Composer;
 
 use Boundwize\StructArmed\Composer\Psr4PathResolver;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
+use Boundwize\StructArmed\Util\Path;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 use function file_put_contents;
+use function mkdir;
 
 #[CoversClass(Psr4PathResolver::class)]
 final class Psr4PathResolverTest extends TestCase
@@ -113,6 +115,37 @@ JSON);
 
         $this->assertSame([], $psr4PathResolver->paths($basePath));
         $this->assertSame([], $psr4PathResolver->namespacePaths($basePath));
+    }
+
+    public function testResolvesCanonicalPathsAgainstNearestComposerJsonDirectory(): void
+    {
+        $basePath = $this->makeTempProject('{"autoload": {"psr-4": {"App\\\\": "src/"}}}');
+        mkdir($basePath . '/modules/Billing/src', 0777, true);
+        file_put_contents(
+            $basePath . '/modules/Billing/composer.json',
+            '{"autoload": {"psr-4": {"Billing\\\\": ["src/", "lib"]}}}'
+        );
+
+        $psr4PathResolver = new Psr4PathResolver();
+        $nestedBasePath   = $psr4PathResolver->nearestBasePath(
+            Path::normalise($basePath . '/modules/Billing/src', canonicalise: true)
+        );
+
+        $this->assertSame(Path::normalise($basePath . '/modules/Billing', canonicalise: true), $nestedBasePath);
+        $this->assertSame(
+            [
+                Path::normalise($basePath . '/modules/Billing/src', canonicalise: true),
+                $nestedBasePath . '/lib',
+            ],
+            $psr4PathResolver->canonicalPaths($nestedBasePath)
+        );
+        $this->assertSame($nestedBasePath, $psr4PathResolver->nestedBasePath('modules/Billing/src/', $basePath));
+        $this->assertNull($psr4PathResolver->nestedBasePath('src/', $basePath));
+        $this->assertNull($psr4PathResolver->nestedBasePath('../outside/src', $basePath));
+        $this->assertSame(
+            [$basePath, $nestedBasePath],
+            $psr4PathResolver->basePaths($basePath, ['src/', 'modules/Billing/src/', 'modules/Billing/lib'])
+        );
     }
 
     private function makeTempProject(string $composerJson): string
