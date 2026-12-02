@@ -14,7 +14,6 @@ use Boundwize\StructArmed\Rule\RuleInterface;
 use Boundwize\StructArmed\Util\SourceLayerName;
 use InvalidArgumentException;
 
-use function array_filter;
 use function array_key_exists;
 use function array_merge;
 use function array_unique;
@@ -534,13 +533,7 @@ final class Architecture
     /** @return list<string> */
     public function getSkipPaths(): array
     {
-        return array_merge(
-            $this->skipPaths,
-            array_filter(
-                $this->pendingSkips,
-                fn(string $skip): bool => ! isset($this->rules[$skip])
-            )
-        );
+        return array_merge($this->skipPaths, $this->pendingSkips);
     }
 
     /** @return array<string, list<string>> */
