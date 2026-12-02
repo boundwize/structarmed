@@ -43,6 +43,13 @@ final class PhpParserFixerProcessor
     public static bool $lastFixChangedLineCount = false;
 
     /**
+     * The composer.json, by canonical path, the last process() call removed
+     * its deleted file from, null when it removed none. Reset by every call,
+     * like $lastFixChangedLineCount.
+     */
+    public static ?string $lastFixChangedComposerFile = null;
+
+    /**
      * Every composer.json, by canonical path, a process() call removed a deleted file from, each
      * with the removed files, relative to it, and the lists they were in, such
      * as "autoload-dev files". Never reset here: the caller that reports them
@@ -55,7 +62,8 @@ final class PhpParserFixerProcessor
     /** @param NodeVisitor|non-empty-list<NodeVisitor> $nodeVisitors */
     public function process(string $file, NodeVisitor|array $nodeVisitors, bool $removeFileWhenEmpty = false): bool
     {
-        self::$lastFixChangedLineCount = false;
+        self::$lastFixChangedLineCount    = false;
+        self::$lastFixChangedComposerFile = null;
 
         if (! is_file($file)) {
             return false;
@@ -166,6 +174,8 @@ final class PhpParserFixerProcessor
             // Canonical, the form a composer.json violation names its file in.
             $composerFile = Path::normalise($composerFile, canonicalise: true);
             $relativeFile = substr($file, strlen($basePath) + 1);
+
+            self::$lastFixChangedComposerFile = $composerFile;
 
             self::$autoloadChangedComposerFiles[$composerFile][$relativeFile]
                 = $removeAutoloadFilePathVisitor->changedLists();

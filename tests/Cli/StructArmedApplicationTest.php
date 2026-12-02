@@ -1394,6 +1394,18 @@ namespace App;
 
 function unused(): void
 {
+    helper();
+}
+
+PHP);
+        // Only called by unused(), so it becomes unused in the second pass.
+        file_put_contents($basePath . '/src/helper.php', <<<'PHP'
+<?php
+
+namespace App;
+
+function helper(): void
+{
 }
 
 PHP);
@@ -1464,12 +1476,15 @@ PHP);
                 $basePath
             );
 
-            $this->assertStringContainsString('1 violation has been fixed.', $this->withoutAnsi($output));
+            $this->assertStringContainsString('2 violations have been fixed.', $this->withoutAnsi($output));
             $this->assertFileDoesNotExist($basePath . '/src/functions.php');
+            $this->assertFileDoesNotExist($basePath . '/src/helper.php');
             // Pass one deletes functions.php and takes its three lines out of
-            // composer.json, so the fixer is not handed the stale line 8 there:
-            // pass two hands out the refreshed one.
-            $this->assertSame("line 5\n", (string) file_get_contents($basePath . '/fix.log'));
+            // composer.json, so the fixer is not handed the stale line 8 there.
+            // Pass two deletes helper.php, which leaves composer.json alone, so
+            // the fixer is handed the refreshed line right away, and once more
+            // in the pass that finds nothing left to fix.
+            $this->assertSame("line 5\nline 5\n", (string) file_get_contents($basePath . '/fix.log'));
         } finally {
             if (file_exists($basePath . '/fix.log')) {
                 unlink($basePath . '/fix.log');
