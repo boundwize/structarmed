@@ -32,10 +32,14 @@ use PhpParser\ParserFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use WeakReference;
 
 use function array_column;
 use function array_combine;
 use function array_map;
+use function gc_disable;
+use function gc_enable;
+use function gc_enabled;
 
 #[CoversClass(AnonymousClassNode::class)]
 #[CoversClass(AnalysisNodeCollector::class)]
@@ -1282,6 +1286,43 @@ PHP);
 
         $this->assertSame(['App\helper', 'App\HELPER', 'helper'], $nodes[0]->functionCalls);
         $this->assertSame(['?Other\helper', '?Other\HELPER', 'helper'], $nodes[1]->functionCalls);
+    }
+
+    public function testIsReleasedWithoutTheCycleCollector(): void
+    {
+        $isGcEnabled = gc_enabled();
+        gc_disable();
+
+        try {
+            // The enum evaluates a constant of its own and a class name, so
+            // both the enum evaluator and the collector's own one have run.
+            $analysisNodeCollector = $this->makeCollector(<<<'PHP'
+<?php
+
+namespace Acme;
+
+enum Suit: string
+{
+    private const PREFIX = self::class . ':';
+
+    case Hearts = self::PREFIX . 'hearts';
+}
+
+enum Rank: string
+{
+    case Ace = Suit::class;
+}
+PHP);
+
+            $weakReference = WeakReference::create($analysisNodeCollector);
+            unset($analysisNodeCollector);
+
+            $this->assertNull($weakReference->get());
+        } finally {
+            if ($isGcEnabled) {
+                gc_enable();
+            }
+        }
     }
 
     public function testFunctionCallResolutionDoesNotLeakBetweenFiles(): void
