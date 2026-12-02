@@ -40,6 +40,10 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 use function array_map;
+use function file_get_contents;
+use function sprintf;
+use function strrchr;
+use function substr;
 
 #[CoversClass(Preset::class)]
 #[CoversClass(CodeQualityPreset::class)]
@@ -708,6 +712,37 @@ final class PresetTest extends TestCase
             '/(?:^|\\\\)Models?(?:\\\\|$)/',
             $architecture->getLayerPatterns()['Model']['pattern']
         );
+    }
+
+    public function testEveryBuiltInPresetRuleKeyIsALinkTargetInAvailableRulesDocs(): void
+    {
+        $architecture = Architecture::define()->withPresets(
+            Preset::PER(),
+            Preset::PSR15(),
+            Preset::MVC(),
+            Preset::DDD(),
+            Preset::YAGNI(),
+            Preset::CODEQUALITY(),
+            Preset::STABILITY(),
+            Preset::ENUM(),
+        );
+
+        $docs = (string) file_get_contents(__DIR__ . '/../../docs/available-rules.md');
+
+        foreach ($architecture->getRules() as $ruleKey => $rule) {
+            $ruleClass = substr((string) strrchr($rule::class, '\\'), 1);
+
+            $this->assertStringContainsString(
+                sprintf('| <a id="%1$s"></a>`%1$s` |', $ruleKey),
+                $docs,
+                sprintf('Rule key "%s" must be a link target in docs/available-rules.md', $ruleKey)
+            );
+            $this->assertStringContainsString(
+                sprintf('| <a id="%1$s"></a>`%1$s` | `new %1$s(', $ruleClass),
+                $docs,
+                sprintf('Rule class "%s" must be a link target in docs/available-rules.md', $ruleClass)
+            );
+        }
     }
 
     private function makeStringBackedEnum(string $layer): ClassNode

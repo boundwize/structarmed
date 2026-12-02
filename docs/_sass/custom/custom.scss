@@ -535,3 +535,8 @@ div.language-diff pre.highlight {
   background: var(--sa-diff-hunk-bg);
   color: var(--sa-diff-hunk-fg);
 }
+
+tr:has(> td > a[id]:target) {
+  outline: 2px solid var(--sa-link);
+  outline-offset: -1px;
+}
