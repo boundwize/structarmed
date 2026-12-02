@@ -1372,6 +1372,113 @@ JSON, file_get_contents($basePath . '/composer.json'));
         }
     }
 
+    public function testAnalyseCommandFixDefersRemainingViolationsOfComposerJsonChangedByADeletedFile(): void
+    {
+        $basePath = $this->createProjectDirectory();
+
+        file_put_contents($basePath . '/composer.json', <<<'JSON'
+{
+    "autoload": {
+        "psr-4": { "App\\": "src/" },
+        "files": [
+            "src/functions.php"
+        ]
+    }
+}
+
+JSON);
+        file_put_contents($basePath . '/src/functions.php', <<<'PHP'
+<?php
+
+namespace App;
+
+function unused(): void
+{
+}
+
+PHP);
+        file_put_contents($basePath . '/src/Kept.php', <<<'PHP'
+<?php
+
+namespace App;
+
+final class Kept
+{
+}
+
+PHP);
+        // The recording fixer changes nothing and reports so: each call logs
+        // the composer.json violation it was handed.
+        file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Rule\FixableInterface;
+use Boundwize\StructArmed\Rule\RuleInterface;
+use Boundwize\StructArmed\Rule\Rules\Function_\MustBeUsedFunctionRule;
+use Boundwize\StructArmed\Rule\RuleViolation;
+
+return Architecture::define()
+    ->layer('Source', 'src/')
+    ->rule('source.function_must_be_used', new MustBeUsedFunctionRule('Source'))
+    ->rule('source.composer_line', new class implements RuleInterface, FixableInterface {
+        public function appliesTo(ClassNode $classNode): bool
+        {
+            return true;
+        }
+
+        public function evaluate(ClassNode $classNode): RuleViolation
+        {
+            $lines = file(__DIR__ . '/composer.json', FILE_IGNORE_NEW_LINES);
+
+            return new RuleViolation(
+                message:   'Recorded',
+                file:      (string) realpath(__DIR__ . '/composer.json'),
+                line:      count($lines),
+                className: $classNode->className,
+                layer:     $classNode->layer,
+            );
+        }
+
+        public function fix(RuleViolation $ruleViolation): bool
+        {
+            file_put_contents(__DIR__ . '/fix.log', sprintf("line %d\n", $ruleViolation->line), FILE_APPEND);
+
+            return false;
+        }
+    });
+PHP);
+
+        try {
+            [, $output] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyze',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--fix',
+                    '--no-progress',
+                ],
+                $basePath
+            );
+
+            $this->assertStringContainsString('1 violation has been fixed.', $this->withoutAnsi($output));
+            $this->assertFileDoesNotExist($basePath . '/src/functions.php');
+            // Pass one deletes functions.php and takes its three lines out of
+            // composer.json, so the fixer is not handed the stale line 8 there:
+            // pass two hands out the refreshed one.
+            $this->assertSame("line 5\n", (string) file_get_contents($basePath . '/fix.log'));
+        } finally {
+            if (file_exists($basePath . '/fix.log')) {
+                unlink($basePath . '/fix.log');
+            }
+
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
     public function testAnalyseCommandFixReadsUpdatedComposerJson(): void
     {
         $basePath = $this->createProjectDirectoryWithMissingComposerPsr4PathInList();

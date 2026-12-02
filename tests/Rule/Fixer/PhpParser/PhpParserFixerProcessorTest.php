@@ -17,6 +17,7 @@ use PHPUnit\Framework\TestCase;
 use function file_get_contents;
 use function file_put_contents;
 use function mkdir;
+use function realpath;
 use function rmdir;
 use function sys_get_temp_dir;
 use function tempnam;
@@ -191,7 +192,7 @@ PHP);
             $this->assertTrue(PhpParserFixerProcessor::$lastFixChangedLineCount);
             $this->assertFileDoesNotExist($file);
             $this->assertSame(
-                [$composerFile => ['src/functions.php' => ['autoload classmap', 'autoload files']]],
+                [(string) realpath($composerFile) => ['src/functions.php' => ['autoload classmap', 'autoload files']]],
                 PhpParserFixerProcessor::$autoloadChangedComposerFiles
             );
             $this->assertSame(<<<'JSON'

@@ -534,6 +534,11 @@ final readonly class AnalyseCommand
                     if ($lineCountChanged) {
                         $lineShiftedFiles[$file] = true;
                     }
+
+                    // A fix that deleted its file may have rewritten a
+                    // composer.json too, whose remaining violations are
+                    // then as stale as those of a line-shifted file.
+                    $lineShiftedFiles += PhpParserFixerProcessor::$autoloadChangedComposerFiles;
                 }
             }
         }
