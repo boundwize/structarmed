@@ -31,7 +31,7 @@
         "php": "^8.2",
         "composer-runtime-api": "^2.0",
         "boundwize/jsonrecast": "^1.0",
-        "fidry/cpu-core-counter": "^1.4",
+        "fidry/cpu-core-counter": "^1.5",
         "nikic/php-parser": "^5.10"
     },
     "require-dev": {
