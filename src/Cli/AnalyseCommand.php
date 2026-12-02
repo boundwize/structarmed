@@ -261,14 +261,14 @@ final readonly class AnalyseCommand
             // To clear the in-memory Composer configuration between fix passes
             // when the persistent analysis cache is disabled.
             $composerJsonProvider = new ComposerJsonProvider();
-            // Removal fixers can cascade: deleting an unused child abstraction
-            // may leave its parent unused, so fix and re-analyse until a pass
-            // fixes nothing. The pass cap only guards against a fixer that
-            // reports success without resolving its violation.
             // A fix that deletes a file drops it from the project composer.json
             // too, which only this command can point the processor at.
             PhpParserFixerProcessor::$projectBasePath = $basePath;
 
+            // Removal fixers can cascade: deleting an unused child abstraction
+            // may leave its parent unused, so fix and re-analyse until a pass
+            // fixes nothing. The pass cap only guards against a fixer that
+            // reports success without resolving its violation.
             for ($fixPass = 0; $fixPass < self::MAX_FIX_PASSES; $fixPass++) {
                 $passFixedCount = $this->fixViolations($architecture, $ruleViolationCollection);
 
@@ -337,9 +337,11 @@ final readonly class AnalyseCommand
         }
 
         // Taken and emptied in one go, so a later run in the same process
-        // does not report the composer.json files of this one.
+        // does not report the composer.json files of this one, nor clean
+        // the project composer.json of this one.
         $autoloadChangedComposerFiles                          = PhpParserFixerProcessor::$autoloadChangedComposerFiles;
         PhpParserFixerProcessor::$autoloadChangedComposerFiles = [];
+        PhpParserFixerProcessor::$projectBasePath              = null;
 
         if ($reportType !== 'json' && $fixedCount > 0) {
             echo PHP_EOL . $this->fixedViolationMessage($fixedCount) . PHP_EOL;
