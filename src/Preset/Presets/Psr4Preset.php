@@ -48,8 +48,17 @@ final readonly class Psr4Preset implements PresetInterface
             self::SOURCE_PATHS_MUST_BE_IN_COMPOSER,
             new Psr4SourcePathsRule($sourcePaths)
         );
-        $architecture->rule(self::SOURCE_PATHS_MUST_EXIST_ON_DISK, new Psr4DirectoryExistsRule());
-        $architecture->rule(self::SOURCE_PATHS_MUST_NOT_BE_ROOT, new Psr4RootPathRule());
-        $architecture->rule(self::NAMESPACE_PREFIX_MUST_NOT_BE_EMPTY, new Psr4EmptyNamespacePrefixRule());
+        $architecture->rule(
+            self::SOURCE_PATHS_MUST_EXIST_ON_DISK,
+            new Psr4DirectoryExistsRule(sourcePaths: $sourcePaths ?? [])
+        );
+        $architecture->rule(
+            self::SOURCE_PATHS_MUST_NOT_BE_ROOT,
+            new Psr4RootPathRule(sourcePaths: $sourcePaths ?? [])
+        );
+        $architecture->rule(
+            self::NAMESPACE_PREFIX_MUST_NOT_BE_EMPTY,
+            new Psr4EmptyNamespacePrefixRule(sourcePaths: $sourcePaths ?? [])
+        );
     }
 }
