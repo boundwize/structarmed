@@ -265,6 +265,10 @@ final readonly class AnalyseCommand
             // may leave its parent unused, so fix and re-analyse until a pass
             // fixes nothing. The pass cap only guards against a fixer that
             // reports success without resolving its violation.
+            // A fix that deletes a file drops it from the project composer.json
+            // too, which only this command can point the processor at.
+            PhpParserFixerProcessor::$projectBasePath = $basePath;
+
             for ($fixPass = 0; $fixPass < self::MAX_FIX_PASSES; $fixPass++) {
                 $passFixedCount = $this->fixViolations($architecture, $ruleViolationCollection);
 
@@ -538,11 +542,10 @@ final readonly class AnalyseCommand
                     // A fix that deleted its file may have rewritten a
                     // composer.json too, whose remaining violations are
                     // then as stale as those of a line-shifted file.
-                    if (
-                        $rule instanceof AbstractPhpParserFixableRule
-                        && PhpParserFixerProcessor::$lastFixChangedComposerFile !== null
-                    ) {
-                        $lineShiftedFiles[PhpParserFixerProcessor::$lastFixChangedComposerFile] = true;
+                    if ($rule instanceof AbstractPhpParserFixableRule) {
+                        foreach (PhpParserFixerProcessor::$lastFixChangedComposerFiles as $composerFile) {
+                            $lineShiftedFiles[$composerFile] = true;
+                        }
                     }
                 }
             }

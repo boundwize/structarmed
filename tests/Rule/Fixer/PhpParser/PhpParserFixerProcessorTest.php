@@ -216,6 +216,113 @@ JSON, file_get_contents($composerFile));
         }
     }
 
+    public function testProcessRemovesDeletedFileFromProjectComposerAutoloadAboveNestedComposerJson(): void
+    {
+        $directory = sys_get_temp_dir() . '/structarmed-php-fixer-' . uniqid();
+        mkdir($directory . '/modules/Blog/src', recursive: true);
+
+        $projectComposerFile = $directory . '/composer.json';
+        $modulesComposerFile = $directory . '/modules/composer.json';
+        $nestedComposerFile  = $directory . '/modules/Blog/composer.json';
+        $file                = $directory . '/modules/Blog/src/helpers.php';
+
+        file_put_contents($projectComposerFile, <<<'JSON'
+{
+    "autoload": {
+        "files": ["modules/Blog/src/helpers.php"]
+    }
+}
+
+JSON);
+        // Neither the nearest nor the project one: left alone.
+        file_put_contents($modulesComposerFile, <<<'JSON'
+{
+    "autoload": {
+        "files": ["Blog/src/helpers.php"]
+    }
+}
+
+JSON);
+        file_put_contents($nestedComposerFile, <<<'JSON'
+{
+    "autoload": {
+        "psr-4": { "Blog\\": "src/" },
+        "files": ["src/helpers.php"]
+    }
+}
+
+JSON);
+        file_put_contents($file, <<<'PHP'
+<?php
+
+namespace Blog;
+
+function unused(): void
+{
+}
+
+PHP);
+
+        PhpParserFixerProcessor::$autoloadChangedComposerFiles = [];
+        PhpParserFixerProcessor::$projectBasePath              = $directory;
+
+        try {
+            $this->assertTrue((new PhpParserFixerProcessor())->process(
+                $file,
+                $this->removeFunctionVisitor('unused'),
+                true,
+            ));
+            $this->assertFileDoesNotExist($file);
+            $this->assertSame(
+                [
+                    Path::normalise($nestedComposerFile, canonicalise: true),
+                    Path::normalise($projectComposerFile, canonicalise: true),
+                ],
+                PhpParserFixerProcessor::$lastFixChangedComposerFiles
+            );
+            $this->assertSame(
+                [
+                    Path::normalise($nestedComposerFile, canonicalise: true)  => [
+                        'src/helpers.php' => ['autoload files'],
+                    ],
+                    Path::normalise($projectComposerFile, canonicalise: true) => [
+                        'modules/Blog/src/helpers.php' => ['autoload files'],
+                    ],
+                ],
+                PhpParserFixerProcessor::$autoloadChangedComposerFiles
+            );
+            $this->assertSame("{\n}\n", file_get_contents($projectComposerFile));
+            $this->assertStringContainsString('Blog/src/helpers.php', (string) file_get_contents($modulesComposerFile));
+            $this->assertStringNotContainsString('helpers.php', (string) file_get_contents($nestedComposerFile));
+
+            // A file outside the project root leaves the project composer.json alone.
+            PhpParserFixerProcessor::$projectBasePath = $directory . '/modules/Blog/src';
+            file_put_contents($file, "<?php\n\nfunction unused(): void\n{\n}\n");
+            file_put_contents($nestedComposerFile, '{"autoload": {"files": ["src/helpers.php", "src/other.php"]}}');
+
+            $this->assertTrue((new PhpParserFixerProcessor())->process(
+                $file,
+                $this->removeFunctionVisitor('unused'),
+                true,
+            ));
+            $this->assertSame(
+                [Path::normalise($nestedComposerFile, canonicalise: true)],
+                PhpParserFixerProcessor::$lastFixChangedComposerFiles
+            );
+        } finally {
+            PhpParserFixerProcessor::$projectBasePath              = null;
+            PhpParserFixerProcessor::$autoloadChangedComposerFiles = [];
+
+            unlink($projectComposerFile);
+            unlink($modulesComposerFile);
+            unlink($nestedComposerFile);
+            rmdir($directory . '/modules/Blog/src');
+            rmdir($directory . '/modules/Blog');
+            rmdir($directory . '/modules');
+            rmdir($directory);
+        }
+    }
+
     private function removeFunctionVisitor(string $functionName): NodeVisitor
     {
         return new class ($functionName) extends NodeVisitorAbstract {
