@@ -99,13 +99,8 @@ final class ComposerJsonProviderTest extends TestCase
         $composerJsonProvider->clear();
 
         $this->assertSame($basePath, $composerJsonProvider->nearestBasePath($basePath . '/modules/Billing/src'));
-    }
 
-    public function testReturnsNullWhenNoComposerJsonIsFoundUpToFilesystemRoot(): void
-    {
-        $composerJsonProvider = new ComposerJsonProvider();
-        $composerJsonProvider->clear();
-
+        // No composer.json up to the filesystem root, and paths without a directory.
         $this->assertNull($composerJsonProvider->nearestBasePath($this->makeTempDir() . '/src'));
         $this->assertNull($composerJsonProvider->nearestBasePath('.'));
         $this->assertNull($composerJsonProvider->nearestBasePath(''));
