@@ -42,7 +42,7 @@ abstract readonly class AbstractPhpParserFixableRule implements FixableInterface
      * behind — only declare/namespace/use boilerplate. Rules whose fix removes
      * whole declarations opt in by returning true. A deleted file is also
      * dropped from the "classmap" and "files" autoload lists of the nearest
-     * composer.json.
+     * composer.json and of the project one.
      */
     protected function shouldRemoveFileWhenEmpty(): bool
     {

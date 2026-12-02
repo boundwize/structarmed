@@ -23,11 +23,13 @@ use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
 use PhpParser\PrettyPrinter\Standard;
 
+use function array_keys;
 use function dirname;
 use function file_get_contents;
 use function file_put_contents;
 use function is_file;
 use function is_string;
+use function str_starts_with;
 use function strlen;
 use function substr;
 use function substr_count;
@@ -43,11 +45,20 @@ final class PhpParserFixerProcessor
     public static bool $lastFixChangedLineCount = false;
 
     /**
-     * The composer.json, by canonical path, the last process() call removed
-     * its deleted file from, null when it removed none. Reset by every call,
+     * Every composer.json, by canonical path, the last process() call removed
+     * its deleted file from, empty when it removed none. Reset by every call,
      * like $lastFixChangedLineCount.
+     *
+     * @var list<string>
      */
-    public static ?string $lastFixChangedComposerFile = null;
+    public static array $lastFixChangedComposerFiles = [];
+
+    /**
+     * The project root, set by the caller that knows it. Its composer.json
+     * may list a file that lives under a nested composer.json, so a deleted
+     * file is dropped from both. No composer.json in between is touched.
+     */
+    public static ?string $projectBasePath = null;
 
     /**
      * Every composer.json, by canonical path, a process() call removed a deleted file from, each
@@ -62,8 +73,8 @@ final class PhpParserFixerProcessor
     /** @param NodeVisitor|non-empty-list<NodeVisitor> $nodeVisitors */
     public function process(string $file, NodeVisitor|array $nodeVisitors, bool $removeFileWhenEmpty = false): bool
     {
-        self::$lastFixChangedLineCount    = false;
-        self::$lastFixChangedComposerFile = null;
+        self::$lastFixChangedLineCount     = false;
+        self::$lastFixChangedComposerFiles = [];
 
         if (! is_file($file)) {
             return false;
@@ -155,30 +166,42 @@ final class PhpParserFixerProcessor
 
     /**
      * A deleted file still listed under "classmap" or "files" of the nearest
-     * composer.json would break the next autoload dump, or every request for
-     * a "files" entry, so the entry goes with the file.
+     * composer.json, or of the project one, would break the next autoload
+     * dump, or every request for a "files" entry, so the entry goes with the
+     * file.
      */
     private function removeFromComposerAutoload(string $file): void
     {
-        $file     = Path::normalise($file);
-        $basePath = (new ComposerJsonProvider())->nearestBasePath(dirname($file));
+        $file      = Path::normalise($file);
+        $basePaths = [];
+        $basePath  = (new ComposerJsonProvider())->nearestBasePath(dirname($file));
 
-        if ($basePath === null) {
-            return;
+        if ($basePath !== null) {
+            $basePaths[$basePath] = true;
         }
 
-        $composerFile                  = $basePath . '/composer.json';
-        $removeAutoloadFilePathVisitor = new RemoveAutoloadFilePathVisitor($basePath, $file);
+        if (self::$projectBasePath !== null) {
+            $projectBasePath = Path::normalise(self::$projectBasePath);
 
-        if ((new JsonRecastFixerProcessor())->process($composerFile, $removeAutoloadFilePathVisitor)) {
-            // Canonical, the form a composer.json violation names its file in.
-            $composerFile = Path::normalise($composerFile, canonicalise: true);
-            $relativeFile = substr($file, strlen($basePath) + 1);
+            if (str_starts_with($file, $projectBasePath . '/')) {
+                $basePaths[$projectBasePath] = true;
+            }
+        }
 
-            self::$lastFixChangedComposerFile = $composerFile;
+        foreach (array_keys($basePaths) as $basePath) {
+            $composerFile                  = $basePath . '/composer.json';
+            $removeAutoloadFilePathVisitor = new RemoveAutoloadFilePathVisitor($basePath, $file);
 
-            self::$autoloadChangedComposerFiles[$composerFile][$relativeFile]
-                = $removeAutoloadFilePathVisitor->changedLists();
+            if ((new JsonRecastFixerProcessor())->process($composerFile, $removeAutoloadFilePathVisitor)) {
+                // Canonical, the form a composer.json violation names its file in.
+                $composerFile = Path::normalise($composerFile, canonicalise: true);
+                $relativeFile = substr($file, strlen($basePath) + 1);
+
+                self::$lastFixChangedComposerFiles[] = $composerFile;
+
+                self::$autoloadChangedComposerFiles[$composerFile][$relativeFile]
+                    = $removeAutoloadFilePathVisitor->changedLists();
+            }
         }
     }
 
