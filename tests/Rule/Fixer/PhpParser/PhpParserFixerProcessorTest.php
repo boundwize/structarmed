@@ -7,6 +7,7 @@ namespace Boundwize\StructArmed\Tests\Rule\Fixer\PhpParser;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\EnumCase\MoveEnumCaseToOwnLineVisitor;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\FunctionLike\AddStaticAnonymousFunctionVisitor;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\PhpParserFixerProcessor;
+use Boundwize\StructArmed\Util\Path;
 use PhpParser\Node;
 use PhpParser\Node\Stmt\Function_;
 use PhpParser\NodeVisitor;
@@ -16,8 +17,11 @@ use PHPUnit\Framework\TestCase;
 
 use function file_get_contents;
 use function file_put_contents;
+use function mkdir;
+use function rmdir;
 use function sys_get_temp_dir;
 use function tempnam;
+use function uniqid;
 use function unlink;
 
 #[CoversClass(PhpParserFixerProcessor::class)]
@@ -143,6 +147,73 @@ PHP);
         ));
         $this->assertTrue(PhpParserFixerProcessor::$lastFixChangedLineCount);
         $this->assertFileDoesNotExist($file);
+    }
+
+    public function testProcessRemovesDeletedFileFromComposerAutoload(): void
+    {
+        $directory = sys_get_temp_dir() . '/structarmed-php-fixer-' . uniqid();
+        mkdir($directory . '/src', recursive: true);
+
+        $composerFile = $directory . '/composer.json';
+        $file         = $directory . '/src/functions.php';
+
+        file_put_contents($composerFile, <<<'JSON'
+{
+    "name": "acme/app",
+    "autoload": {
+        "psr-4": { "App\\": "src/" },
+        "classmap": ["src/functions.php", "lib/"],
+        "files": [
+            "./src/functions.php"
+        ]
+    }
+}
+
+JSON);
+        file_put_contents($file, <<<'PHP'
+<?php
+
+namespace App;
+
+function unused(): void
+{
+}
+
+PHP);
+
+        PhpParserFixerProcessor::$autoloadChangedComposerFiles = [];
+
+        try {
+            $this->assertTrue((new PhpParserFixerProcessor())->process(
+                $file,
+                $this->removeFunctionVisitor('unused'),
+                true,
+            ));
+            $this->assertTrue(PhpParserFixerProcessor::$lastFixChangedLineCount);
+            $this->assertFileDoesNotExist($file);
+            $this->assertSame(
+                [
+                    Path::normalise($composerFile, canonicalise: true) => [
+                        'src/functions.php' => ['autoload classmap', 'autoload files'],
+                    ],
+                ],
+                PhpParserFixerProcessor::$autoloadChangedComposerFiles
+            );
+            $this->assertSame(<<<'JSON'
+{
+    "name": "acme/app",
+    "autoload": {
+        "psr-4": { "App\\": "src/" },
+        "classmap": ["lib/"]
+    }
+}
+
+JSON, file_get_contents($composerFile));
+        } finally {
+            unlink($composerFile);
+            rmdir($directory . '/src');
+            rmdir($directory);
+        }
     }
 
     private function removeFunctionVisitor(string $functionName): NodeVisitor
