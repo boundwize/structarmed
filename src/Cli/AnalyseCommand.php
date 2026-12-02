@@ -34,6 +34,7 @@ use RuntimeException;
 use function count;
 use function explode;
 use function getenv;
+use function implode;
 use function in_array;
 use function is_dir;
 use function is_file;
@@ -331,8 +332,26 @@ final readonly class AnalyseCommand
             }
         }
 
+        // Taken and emptied in one go, so a later run in the same process
+        // does not report the composer.json files of this one.
+        $autoloadChangedComposerFiles                          = PhpParserFixerProcessor::$autoloadChangedComposerFiles;
+        PhpParserFixerProcessor::$autoloadChangedComposerFiles = [];
+
         if ($reportType !== 'json' && $fixedCount > 0) {
             echo PHP_EOL . $this->fixedViolationMessage($fixedCount) . PHP_EOL;
+
+            // The generated autoloader still lists a file a fix deleted, and
+            // fails on a "files" entry, until it is dumped again.
+            foreach ($autoloadChangedComposerFiles as $composerFile => $removedFiles) {
+                echo PHP_EOL . WarningLine::render(sprintf(
+                    '%s autoload changed: run "composer dump-autoload"',
+                    Path::relativeTo($composerFile, Path::normalise($basePath, canonicalise: true))
+                )) . PHP_EOL;
+
+                foreach ($removedFiles as $removedFile => $lists) {
+                    echo sprintf('  - %s removed from %s', $removedFile, implode(', ', $lists)) . PHP_EOL;
+                }
+            }
         }
 
         if ($shouldGenerateBaseline) {

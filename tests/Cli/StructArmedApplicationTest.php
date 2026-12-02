@@ -1298,6 +1298,80 @@ JSON);
         }
     }
 
+    public function testAnalyseCommandFixWarnsToDumpAutoloadAfterRemovingDeletedFileFromComposerJson(): void
+    {
+        $basePath = $this->createProjectDirectory();
+
+        file_put_contents($basePath . '/composer.json', <<<'JSON'
+{
+    "autoload": {
+        "psr-4": { "App\\": "src/" },
+        "files": ["src/functions.php"]
+    },
+    "autoload-dev": {
+        "files": ["src/functions.php"]
+    }
+}
+
+JSON);
+        file_put_contents($basePath . '/src/functions.php', <<<'PHP'
+<?php
+
+namespace App;
+
+function unused(): void
+{
+}
+
+PHP);
+        file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Rule\Rules\Function_\MustBeUsedFunctionRule;
+
+return Architecture::define()
+    ->layer('Source', 'src/')
+    ->rule('source.function_must_be_used', new MustBeUsedFunctionRule('Source'));
+PHP);
+
+        try {
+            [$exitCode, $output] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyze',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--fix',
+                    '--no-progress',
+                ],
+                $basePath
+            );
+
+            $this->assertSame(0, $exitCode, $output);
+            $this->assertFileDoesNotExist($basePath . '/src/functions.php');
+            $this->assertStringContainsString(
+                <<<'TEXT'
+Warning: composer.json autoload changed: run "composer dump-autoload"
+  - src/functions.php removed from autoload files, autoload-dev files
+
+TEXT,
+                $this->withoutAnsi($output)
+            );
+            $this->assertSame(<<<'JSON'
+{
+    "autoload": {
+        "psr-4": { "App\\": "src/" }
+    }
+}
+
+JSON, file_get_contents($basePath . '/composer.json'));
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
     public function testAnalyseCommandFixReadsUpdatedComposerJson(): void
     {
         $basePath = $this->createProjectDirectoryWithMissingComposerPsr4PathInList();

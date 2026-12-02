@@ -4,6 +4,10 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Rule\Fixer\PhpParser;
 
+use Boundwize\StructArmed\Composer\ComposerJsonProvider;
+use Boundwize\StructArmed\Rule\Fixer\JsonRecast\ArrayItemNode\RemoveAutoloadFilePathVisitor;
+use Boundwize\StructArmed\Rule\Fixer\JsonRecast\JsonRecastFixerProcessor;
+use Boundwize\StructArmed\Util\Path;
 use PhpParser\Error;
 use PhpParser\Node;
 use PhpParser\Node\Scalar\Float_;
@@ -19,10 +23,13 @@ use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
 use PhpParser\PrettyPrinter\Standard;
 
+use function dirname;
 use function file_get_contents;
 use function file_put_contents;
 use function is_file;
 use function is_string;
+use function strlen;
+use function substr;
 use function substr_count;
 use function unlink;
 
@@ -34,6 +41,16 @@ final class PhpParserFixerProcessor
      * returned true: every call resets it first.
      */
     public static bool $lastFixChangedLineCount = false;
+
+    /**
+     * Every composer.json a process() call removed a deleted file from, each
+     * with the removed files, relative to it, and the lists they were in, such
+     * as "autoload-dev files". Never reset here: the caller that reports them
+     * empties it.
+     *
+     * @var array<string, array<string, list<string>>>
+     */
+    public static array $autoloadChangedComposerFiles = [];
 
     /** @param NodeVisitor|non-empty-list<NodeVisitor> $nodeVisitors */
     public function process(string $file, NodeVisitor|array $nodeVisitors, bool $removeFileWhenEmpty = false): bool
@@ -80,7 +97,13 @@ final class PhpParserFixerProcessor
         // A fix that removes the last declaration leaves only boilerplate
         // (declare/namespace/use); the whole file is dead weight at that point.
         if ($removeFileWhenEmpty && $this->hasOnlyDeclarations($statements)) {
-            return self::$lastFixChangedLineCount = unlink($file);
+            self::$lastFixChangedLineCount = unlink($file);
+
+            if (self::$lastFixChangedLineCount) {
+                $this->removeFromComposerAutoload($file);
+            }
+
+            return self::$lastFixChangedLineCount;
         }
 
         $prettyPrinter = new class extends Standard {
@@ -120,6 +143,31 @@ final class PhpParserFixerProcessor
         self::$lastFixChangedLineCount = substr_count($code, "\n") !== substr_count($fixedCode, "\n");
 
         return true;
+    }
+
+    /**
+     * A deleted file still listed under "classmap" or "files" of the nearest
+     * composer.json would break the next autoload dump, or every request for
+     * a "files" entry, so the entry goes with the file.
+     */
+    private function removeFromComposerAutoload(string $file): void
+    {
+        $file     = Path::normalise($file);
+        $basePath = (new ComposerJsonProvider())->nearestBasePath(dirname($file));
+
+        if ($basePath === null) {
+            return;
+        }
+
+        $composerFile                  = $basePath . '/composer.json';
+        $removeAutoloadFilePathVisitor = new RemoveAutoloadFilePathVisitor($basePath, $file);
+
+        if ((new JsonRecastFixerProcessor())->process($composerFile, $removeAutoloadFilePathVisitor)) {
+            $relativeFile = substr($file, strlen($basePath) + 1);
+
+            self::$autoloadChangedComposerFiles[$composerFile][$relativeFile]
+                = $removeAutoloadFilePathVisitor->changedLists();
+        }
     }
 
     /**
