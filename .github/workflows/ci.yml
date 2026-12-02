@@ -15,16 +15,18 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # every PHP version runs on ubuntu only, macos and windows run the
-        # lowest supported version to keep the number of jobs low
+        # every PHP version runs on ubuntu only, macos and windows run a
+        # single version to keep the number of jobs low
         operating-system: [ubuntu-latest]
         php-versions: ["8.2", "8.3", "8.4", "8.5", "8.6"]
         include:
           - operating-system: ubuntu-latest
             php-versions: "8.2"
             coverage: pcov
+          # 8.3 on macos to cover the CPU core finder added in
+          # https://github.com/theofidry/cpu-core-counter/pull/218
           - operating-system: macos-latest
-            php-versions: "8.2"
+            php-versions: "8.3"
           - operating-system: windows-latest
             php-versions: "8.2"
 
