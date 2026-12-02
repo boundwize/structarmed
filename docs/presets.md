@@ -92,4 +92,6 @@ return Architecture::define()
 
 `DddPreset::ENTITY_MUST_BE_FINAL` is the string `'ddd.entity.must_be_final'`. Referencing the constant alone does not load the preset or register a rule. `replaceRule()` requires an existing key and throws `RuleNotFoundException` if it is missing; `rule()` registers a rule and overwrites any existing rule with the same key.
 
+Every key a built-in preset registers is listed under [Preset Rule Keys](../available-rules/#preset-rule-keys), where each key is also a link target, such as `available-rules/#ddd.entity.must_be_final`.
+
 When [using built-in rules directly](../available-rules/#using-built-in-rules-directly) without a preset, choose your own stable keys, such as `'domain.entities_must_be_final'`. String keys are valid for these registrations. If you package them in a [custom preset](../custom-rules-and-presets/#custom-presets), expose your own public constants and use those when skipping or replacing its rules.
