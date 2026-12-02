@@ -101,6 +101,7 @@ use PhpParser\Node\UnionType;
 use PhpParser\NodeVisitor;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\Token;
+use WeakReference;
 
 use function array_change_key_case;
 use function array_intersect_key;
@@ -414,7 +415,14 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         private readonly bool $withSignatures = false,
         private readonly bool $withFileReferences = true,
     ) {
-        $this->constExprEvaluator = new ConstExprEvaluator($this->evaluateClassNameFetch(...));
+        // The fallback reaches the collector weakly: a bound callable would tie
+        // the collector and its evaluator into a cycle, which is never freed
+        // while the cycle collector is disabled during analysis.
+        $collector = WeakReference::create($this);
+
+        $this->constExprEvaluator = new ConstExprEvaluator(
+            static fn (Expr $expr): ?string => $collector->get()?->evaluateClassNameFetch($expr)
+        );
         $this->initGroupedAnalysis();
     }
 
@@ -1067,8 +1075,13 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $enumName = (string) $this->declaringClassLikeAnalysis()?->name;
         $values   = [];
 
+        // The evaluator's own fallback reaches it weakly, for the same reason
+        // as the collector's evaluator. The reference is re-pointed at the new
+        // evaluator once it exists.
+        $evaluatorReference = WeakReference::create($this->constExprEvaluator);
+
         $evaluator = new ConstExprEvaluator(function (Expr $expr) use (
-            &$evaluator,
+            &$evaluatorReference,
             &$constants,
             &$values,
             $enumName,
@@ -1089,12 +1102,14 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                     $constant = $constants[$name];
                     unset($constants[$name]);
 
-                    return $values[$name] = $evaluator?->evaluateDirectly($constant);
+                    return $values[$name] = $evaluatorReference->get()?->evaluateDirectly($constant);
                 }
             }
 
             return $this->evaluateClassNameFetch($expr);
         });
+
+        $evaluatorReference = WeakReference::create($evaluator);
 
         return $evaluator;
     }
