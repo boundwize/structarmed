@@ -1352,11 +1352,8 @@ PHP);
             $this->assertSame(0, $exitCode, $output);
             $this->assertFileDoesNotExist($basePath . '/src/functions.php');
             $this->assertStringContainsString(
-                <<<'TEXT'
-Warning: composer.json autoload changed: run "composer dump-autoload"
-  - src/functions.php removed from autoload files, autoload-dev files
-
-TEXT,
+                'Warning: composer.json autoload changed: run "composer dump-autoload"' . PHP_EOL
+                . '  - src/functions.php removed from autoload files, autoload-dev files' . PHP_EOL,
                 $this->withoutAnsi($output)
             );
             $this->assertSame(<<<'JSON'
@@ -1432,6 +1429,7 @@ use Boundwize\StructArmed\Rule\FixableInterface;
 use Boundwize\StructArmed\Rule\RuleInterface;
 use Boundwize\StructArmed\Rule\Rules\Function_\MustBeUsedFunctionRule;
 use Boundwize\StructArmed\Rule\RuleViolation;
+use Boundwize\StructArmed\Util\Path;
 
 return Architecture::define()
     ->layer('Source', 'src/')
@@ -1448,7 +1446,7 @@ return Architecture::define()
 
             return new RuleViolation(
                 message:   'Recorded',
-                file:      (string) realpath(__DIR__ . '/composer.json'),
+                file:      Path::normalise(__DIR__ . '/composer.json', canonicalise: true),
                 line:      count($lines),
                 className: $classNode->className,
                 layer:     $classNode->layer,

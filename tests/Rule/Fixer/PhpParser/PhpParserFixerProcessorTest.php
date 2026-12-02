@@ -7,6 +7,7 @@ namespace Boundwize\StructArmed\Tests\Rule\Fixer\PhpParser;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\EnumCase\MoveEnumCaseToOwnLineVisitor;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\FunctionLike\AddStaticAnonymousFunctionVisitor;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\PhpParserFixerProcessor;
+use Boundwize\StructArmed\Util\Path;
 use PhpParser\Node;
 use PhpParser\Node\Stmt\Function_;
 use PhpParser\NodeVisitor;
@@ -17,7 +18,6 @@ use PHPUnit\Framework\TestCase;
 use function file_get_contents;
 use function file_put_contents;
 use function mkdir;
-use function realpath;
 use function rmdir;
 use function sys_get_temp_dir;
 use function tempnam;
@@ -192,7 +192,11 @@ PHP);
             $this->assertTrue(PhpParserFixerProcessor::$lastFixChangedLineCount);
             $this->assertFileDoesNotExist($file);
             $this->assertSame(
-                [(string) realpath($composerFile) => ['src/functions.php' => ['autoload classmap', 'autoload files']]],
+                [
+                    Path::normalise($composerFile, canonicalise: true) => [
+                        'src/functions.php' => ['autoload classmap', 'autoload files'],
+                    ],
+                ],
                 PhpParserFixerProcessor::$autoloadChangedComposerFiles
             );
             $this->assertSame(<<<'JSON'
