@@ -56,6 +56,10 @@ Explore community projects built around StructArmed.
     <td nowrap><a href="https://github.com/Crustum/structarmed-cakephp">StructArmed CakePHP</a></td>
     <td nowrap>CakePHP 5 presets for MVC and commands, with plugin namespace support.</td>
   </tr>
+  <tr>
+    <td nowrap><a href="https://llaville.github.io/sarif-php-converters/1.9/converter/structarmed/">SARIF PHP Converters for StructArmed</a></td>
+    <td nowrap>Convert the StructArmed JSON report to SARIF for code scanning tools and SARIF viewers.</td>
+  </tr>
 </table>
 
 ## Contributing
