@@ -38,6 +38,8 @@ use Boundwize\StructArmed\Rule\Rules\Class_\ApiMayNotExtendInternalRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MayNotExtendClassRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MayNotImplementInterfaceRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MustBeFinalRule;
+use Boundwize\StructArmed\Rule\Rules\Composer\Psr4DirectoryExistsRule;
+use Boundwize\StructArmed\Rule\Rules\Composer\Psr4RootPathRule;
 use Boundwize\StructArmed\Rule\Rules\Composer\Psr4SourcePathsRule;
 use Boundwize\StructArmed\Rule\Rules\File\Psr1PhpTagsRule;
 use Boundwize\StructArmed\Rule\Rules\File\Psr1SymbolsOrSideEffectsRule;
@@ -52,6 +54,7 @@ use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Rule\RuleViolationCollection;
 use Boundwize\StructArmed\Rule\SignatureTypesAwareRuleInterface;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
+use Boundwize\StructArmed\Util\Path;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -4467,6 +4470,88 @@ PHP;
         $this->assertStringEndsWith('/src/Foo.php', $files[0]);
     }
 
+    public function testFilesForAnalysisCountsNestedComposerJsonOnceAndOnlyExplicitlyRequestedFiles(): void
+    {
+        $basePath     = $this->makeModularComposerProject();
+        $architecture = $this->modularComposerArchitecture();
+        $analyser     = new Analyser($basePath);
+
+        $this->assertSame(
+            ['composer.json', 'modules/Billing/composer.json', 'modules/Billing/src/Invoice.php', 'src/Foo.php'],
+            $this->relativeFilesForAnalysis($analyser, $architecture, $basePath)
+        );
+
+        foreach (['src/Foo.php', 'modules/Billing/src/Invoice.php', 'composer.json'] as $scanPath) {
+            $this->assertSame(
+                [$scanPath],
+                $this->relativeFilesForAnalysis($analyser, $architecture, $basePath, [$scanPath])
+            );
+        }
+
+        $progress = new class implements ProgressHandlerInterface {
+            public int $total = 0;
+
+            public function start(int $total): void
+            {
+                $this->total = $total;
+            }
+
+            public function advance(string $file): void
+            {
+            }
+
+            public function finish(): void
+            {
+            }
+        };
+
+        foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
+            $progress->total = 0;
+            $analyser->analyse($architecture, [], $progress, $analyserOptions);
+
+            $this->assertSame(4, $progress->total);
+        }
+
+        // Composer rules are evaluated even though the explicit scan path leaves their files uncounted.
+        $ruleViolationCollection = $analyser->analyse($architecture, ['src/Foo.php'], $progress);
+
+        $this->assertSame(1, $progress->total);
+        $this->assertCount(2, $ruleViolationCollection->forRule('composer.directory_exists'));
+    }
+
+    public function testFilesForAnalysisRespectsSkipPathsPerComposerJson(): void
+    {
+        $basePath = $this->makeModularComposerProject();
+        $analyser = new Analyser($basePath);
+
+        $architecture = $this->modularComposerArchitecture()
+            ->skip(['composer.root_path' => ['modules/Billing/composer.json']]);
+
+        // Another rule still reads the nested composer.json.
+        $this->assertCount(4, $analyser->filesForAnalysis($architecture));
+
+        $architecture->skip(['composer.directory_exists' => ['modules/Billing/composer.json']]);
+
+        $this->assertSame(
+            ['composer.json', 'modules/Billing/src/Invoice.php', 'src/Foo.php'],
+            $this->relativeFilesForAnalysis($analyser, $architecture, $basePath)
+        );
+
+        $architecture = $this->modularComposerArchitecture()->skip(['modules/Billing/composer.json']);
+
+        $this->assertSame(
+            ['composer.json', 'modules/Billing/src/Invoice.php', 'src/Foo.php'],
+            $this->relativeFilesForAnalysis($analyser, $architecture, $basePath)
+        );
+
+        unlink($basePath . '/composer.json');
+
+        $this->assertSame(
+            ['modules/Billing/composer.json', 'modules/Billing/src/Invoice.php', 'src/Foo.php'],
+            $this->relativeFilesForAnalysis($analyser, $this->modularComposerArchitecture(), $basePath)
+        );
+    }
+
     public function testAnalyserUsesComposerPsr4PathsForDefaultPsr4Preset(): void
     {
         $basePath = $this->makeTempProject([
@@ -8481,6 +8566,50 @@ class Order {
         }
 
         return $basePath;
+    }
+
+    private function makeModularComposerProject(): string
+    {
+        return $this->makeTempProject([
+            'composer.json'                   => '{"autoload":{"psr-4":{"App\\\\":"src/","Gone\\\\":"gone/"}}}',
+            'src/Foo.php'                     => '<?php namespace App; final class Foo {}',
+            'modules/Billing/composer.json'   => '{"autoload":{"psr-4":{"Billing\\\\":"src/","Gone\\\\":"gone/"}}}',
+            'modules/Billing/src/Invoice.php' => '<?php namespace Billing; final class Invoice {}',
+            'unrelated/composer.json'         => '{}',
+        ]);
+    }
+
+    private function modularComposerArchitecture(): Architecture
+    {
+        $sourcePaths = ['src/', 'modules/Billing/src/', 'modules/Billing/src/'];
+
+        return Architecture::define()
+            ->layer('Source', $sourcePaths)
+            ->rule('composer.source_paths', new Psr4SourcePathsRule($sourcePaths))
+            ->rule('composer.root_path', new Psr4RootPathRule(sourcePaths: $sourcePaths))
+            ->rule('composer.directory_exists', new Psr4DirectoryExistsRule(sourcePaths: $sourcePaths));
+    }
+
+    /**
+     * @param list<string> $scanPaths
+     * @return list<string>
+     */
+    private function relativeFilesForAnalysis(
+        Analyser $analyser,
+        Architecture $architecture,
+        string $basePath,
+        array $scanPaths = []
+    ): array {
+        $canonicalBasePath = Path::normalise($basePath, canonicalise: true);
+        $files             = [];
+
+        foreach ($analyser->filesForAnalysis($architecture, $scanPaths) as $file) {
+            $files[] = Path::relativeTo($file, $canonicalBasePath);
+        }
+
+        sort($files);
+
+        return $files;
     }
 
     private function normalisePath(string $path): string

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Rector\CodingStyle\Rector\ClassMethod\NewlineBeforeNewAssignSetRector;
 use Rector\Config\RectorConfig;
 use Rector\TypeDeclarationDocblocks\Rector\Property\MergePhpstanDocTagIntoNativeRector;
 
@@ -23,4 +24,7 @@ return RectorConfig::configure()
     ->withImportNames(removeUnusedImports: true)
     ->withSkip([
         MergePhpstanDocTagIntoNativeRector::class,
+        NewlineBeforeNewAssignSetRector::class => [
+            __DIR__ . '/src/Cli/AnalyseCommand.php',
+        ],
     ]);
