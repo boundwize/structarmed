@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-    Configurable PHP architecture guards: define your layers and rules, then keep them enforced.
+    Ultra-fast configurable PHP architecture guards: define your layers and rules, then keep them enforced.
 </p>
 
 [![Latest Version](https://img.shields.io/github/release/boundwize/structarmed.svg?style=flat-square)](https://github.com/boundwize/structarmed/releases)
@@ -19,6 +19,8 @@
 ![Linux](https://img.shields.io/badge/Linux-supported-FCC624?logo=linux&logoColor=black&labelColor=555555)
 
 StructArmed turns architecture decisions into executable checks. Start with presets for PSR, MVC, or DDD projects, then tune or extend the rules in native PHP.
+
+It is ultra-fast, even on large codebases: see the [PHP toolchain benchmarks](https://github.com/carthage-software/php-toolchain-benchmarks/pull/6).
 
 <p align="center">
     <img src="./docs/assets/structarmed-showoff.svg" alt="StructArmed violation">
