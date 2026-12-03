@@ -323,6 +323,101 @@ PHP);
         }
     }
 
+    public function testProcessOnlyRewritesComposerJsonThatCanListTheDeletedFile(): void
+    {
+        $directory = sys_get_temp_dir() . '/structarmed-php-fixer-' . uniqid();
+        mkdir($directory . '/src', recursive: true);
+
+        $composerFile = $directory . '/composer.json';
+        $file         = $directory . '/src/functions.php';
+
+        // Composer JSON => expected result, null when it must be left untouched.
+        $cases = [
+            // Not listed: nothing to parse, nothing rewritten.
+            <<<'JSON'
+{
+    "autoload": {
+        "psr-4": { "App\\": "src/" },
+        "files": ["src/helpers.php", "lib/Functions.php"]
+    }
+}
+
+JSON => null,
+            // Same file name elsewhere: parsed, still left alone.
+            <<<'JSON'
+{
+    "autoload-dev": {
+        "files": ["lib/functions.php"]
+    }
+}
+
+JSON => null,
+            // Escaped key, slash and file name.
+            <<<'JSON'
+{
+    "autoload-dev": {
+        "classmap": ["src\/functions.php", "lib/"]
+    }
+}
+
+JSON => <<<'JSON'
+{
+    "autoload-dev": {
+        "classmap": ["lib/"]
+    }
+}
+
+JSON,
+            // Duplicate key, Windows separators.
+            <<<'JSON'
+{
+    "autoload": {
+        "files": [".\\src\\functions.php", "src/other.php"]
+    },
+    "autoload": {
+        "files": ["src/other.php"]
+    }
+}
+
+JSON => <<<'JSON'
+{
+    "autoload": {
+        "files": ["src/other.php"]
+    },
+    "autoload": {
+        "files": ["src/other.php"]
+    }
+}
+
+JSON,
+        ];
+
+        try {
+            foreach ($cases as $json => $expectedJson) {
+                file_put_contents($composerFile, $json);
+                file_put_contents($file, "<?php\n\nfunction unused(): void\n{\n}\n");
+
+                $this->assertTrue((new PhpParserFixerProcessor())->process(
+                    $file,
+                    $this->removeFunctionVisitor('unused'),
+                    true,
+                ));
+                $this->assertFileDoesNotExist($file);
+                $this->assertSame($expectedJson ?? $json, file_get_contents($composerFile));
+                $this->assertSame(
+                    $expectedJson === null ? [] : [Path::normalise($composerFile, canonicalise: true)],
+                    PhpParserFixerProcessor::$lastFixChangedComposerFiles
+                );
+            }
+        } finally {
+            PhpParserFixerProcessor::$autoloadChangedComposerFiles = [];
+
+            unlink($composerFile);
+            rmdir($directory . '/src');
+            rmdir($directory);
+        }
+    }
+
     private function removeFunctionVisitor(string $functionName): NodeVisitor
     {
         return new class ($functionName) extends NodeVisitorAbstract {
