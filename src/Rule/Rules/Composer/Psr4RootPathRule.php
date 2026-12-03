@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Rule\Rules\Composer;
 
-use Boundwize\StructArmed\Architecture;
-use Boundwize\StructArmed\Composer\Psr4PathResolver;
-use Boundwize\StructArmed\Rule\ComposerBasePathsAwareRuleInterface;
-use Boundwize\StructArmed\Rule\MultipleProjectRuleViolationInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Util\Path;
 
@@ -17,48 +13,12 @@ use function rtrim;
 use function sprintf;
 use function trim;
 
-final readonly class Psr4RootPathRule implements
-    MultipleProjectRuleViolationInterface,
-    ComposerBasePathsAwareRuleInterface
+final readonly class Psr4RootPathRule extends AbstractComposerBasePathsRule
 {
     /**
-     * @param list<string> $sourcePaths Source paths whose nearest nested composer.json is checked too
-     */
-    public function __construct(
-        private Psr4PathResolver $psr4PathResolver = new Psr4PathResolver(),
-        private array $sourcePaths = [],
-    ) {
-    }
-
-    public function composerBasePaths(string $basePath): array
-    {
-        return $this->psr4PathResolver->basePaths($basePath, $this->sourcePaths);
-    }
-
-    public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
-    {
-        return $this->evaluateProjectAll($basePath, $architecture, $skipPaths)[0] ?? null;
-    }
-
-    /**
-     * @return list<RuleViolation>
-     * @param list<string> $skipPaths
-     */
-    public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
-    {
-        $violations = [];
-
-        foreach ($this->composerBasePaths($basePath) as $composerBasePath) {
-            $violations = [...$violations, ...$this->evaluateComposerJson($composerBasePath)];
-        }
-
-        return $violations;
-    }
-
-    /**
      * @return list<RuleViolation>
      */
-    private function evaluateComposerJson(string $basePath): array
+    protected function evaluateComposerJson(string $basePath): array
     {
         $composer = $this->psr4PathResolver->composerConfig($basePath);
 

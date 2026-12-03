@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Rule\Rules\Composer;
 
 use Boundwize\StructArmed\Architecture;
-use Boundwize\StructArmed\Composer\Psr4PathResolver;
 use Boundwize\StructArmed\Rule\ComposerBasePathsAwareRuleInterface;
 use Boundwize\StructArmed\Rule\Fixer\JsonRecast\AbstractJsonRecastFixableRule;
 use Boundwize\StructArmed\Rule\Fixer\JsonRecast\ObjectItemNode\RemoveMissingPsr4PathVisitor;
@@ -23,19 +22,7 @@ final readonly class Psr4DirectoryExistsRule extends AbstractJsonRecastFixableRu
     MultipleProjectRuleViolationInterface,
     ComposerBasePathsAwareRuleInterface
 {
-    /**
-     * @param list<string> $sourcePaths Source paths whose nearest nested composer.json is checked too
-     */
-    public function __construct(
-        private Psr4PathResolver $psr4PathResolver = new Psr4PathResolver(),
-        private array $sourcePaths = [],
-    ) {
-    }
-
-    public function composerBasePaths(string $basePath): array
-    {
-        return $this->psr4PathResolver->basePaths($basePath, $this->sourcePaths);
-    }
+    use ComposerBasePathsTrait;
 
     public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
     {
