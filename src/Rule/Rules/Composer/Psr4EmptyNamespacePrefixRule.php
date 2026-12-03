@@ -6,7 +6,7 @@ namespace Boundwize\StructArmed\Rule\Rules\Composer;
 
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Composer\Psr4PathResolver;
-use Boundwize\StructArmed\Rule\ComposerJsonRuleInterface;
+use Boundwize\StructArmed\Rule\ComposerBasePathsAwareRuleInterface;
 use Boundwize\StructArmed\Rule\MultipleProjectRuleViolationInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Util\Path;
@@ -20,7 +20,7 @@ use function trim;
 
 final readonly class Psr4EmptyNamespacePrefixRule implements
     MultipleProjectRuleViolationInterface,
-    ComposerJsonRuleInterface
+    ComposerBasePathsAwareRuleInterface
 {
     /**
      * @param list<string> $sourcePaths Source paths whose nearest nested composer.json is checked too
@@ -29,6 +29,11 @@ final readonly class Psr4EmptyNamespacePrefixRule implements
         private Psr4PathResolver $psr4PathResolver = new Psr4PathResolver(),
         private array $sourcePaths = [],
     ) {
+    }
+
+    public function composerBasePaths(string $basePath): array
+    {
+        return $this->psr4PathResolver->basePaths($basePath, $this->sourcePaths);
     }
 
     public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
@@ -44,7 +49,7 @@ final readonly class Psr4EmptyNamespacePrefixRule implements
     {
         $violations = [];
 
-        foreach ($this->psr4PathResolver->basePaths($basePath, $this->sourcePaths) as $composerBasePath) {
+        foreach ($this->composerBasePaths($basePath) as $composerBasePath) {
             $violations = [...$violations, ...$this->evaluateComposerJson($composerBasePath)];
         }
 
