@@ -24,16 +24,22 @@ use PhpParser\ParserFactory;
 use PhpParser\PrettyPrinter\Standard;
 
 use function array_keys;
+use function basename;
 use function dirname;
 use function file_get_contents;
 use function file_put_contents;
 use function is_file;
 use function is_string;
+use function json_encode;
+use function str_contains;
 use function str_starts_with;
 use function strlen;
 use function substr;
 use function substr_count;
 use function unlink;
+
+use const JSON_UNESCAPED_SLASHES;
+use const JSON_UNESCAPED_UNICODE;
 
 final class PhpParserFixerProcessor
 {
@@ -189,7 +195,12 @@ final class PhpParserFixerProcessor
         }
 
         foreach (array_keys($basePaths) as $basePath) {
-            $composerFile                  = $basePath . '/composer.json';
+            $composerFile = $basePath . '/composer.json';
+
+            if (! $this->mayListFile($composerFile, $file)) {
+                continue;
+            }
+
             $removeAutoloadFilePathVisitor = new RemoveAutoloadFilePathVisitor($basePath, $file);
 
             if ((new JsonRecastFixerProcessor())->process($composerFile, $removeAutoloadFilePathVisitor)) {
@@ -203,6 +214,26 @@ final class PhpParserFixerProcessor
                     = $removeAutoloadFilePathVisitor->changedLists();
             }
         }
+    }
+
+    /**
+     * A cheap look at the composer.json as it is on disk right now, so that
+     * one that cannot list the file is not parsed, traversed and printed: a
+     * listed path ends in the file name, which JSON may only write differently
+     * with an escape. Neither the keys nor the rest of the path are looked at.
+     */
+    private function mayListFile(string $composerFile, string $file): bool
+    {
+        if (! is_file($composerFile)) {
+            return false;
+        }
+
+        $json     = (string) file_get_contents($composerFile);
+        $fileName = basename($file);
+
+        return str_contains($json, $fileName)
+            || str_contains($json, '\\u')
+            || json_encode($fileName, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !== '"' . $fileName . '"';
     }
 
     /**
