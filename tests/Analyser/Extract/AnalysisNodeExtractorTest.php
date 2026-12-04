@@ -280,7 +280,6 @@ PHP);
             $progressHandler = new class ($totals) implements ProgressHandlerInterface {
                 /** @param list<int> $totals */
                 public function __construct(
-                    /** @phpstan-ignore property.onlyWritten */
                     private array &$totals
                 ) {
                 }
@@ -377,7 +376,6 @@ PHP);
         $progressHandler = new class ($advanced) implements ProgressHandlerInterface {
             /** @param list<string> $advanced */
             public function __construct(
-                /** @phpstan-ignore property.onlyWritten */
                 private array &$advanced
             ) {
             }

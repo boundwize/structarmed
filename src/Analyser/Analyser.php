@@ -1660,7 +1660,11 @@ final readonly class Analyser
             }
         }
 
-        return array_values(array_unique([...$files, ...$composerFiles]));
+        foreach ($composerFiles as $composerFile) {
+            $files[] = $composerFile;
+        }
+
+        return array_values(array_unique($files));
     }
 
     /**
