@@ -220,6 +220,8 @@ final class AppendCommand
                 $staticCall->class instanceof Name
                 && $staticCall->name instanceof Identifier
                 && $staticCall->class->toLowerString() === strtolower(self::PRESET_CLASS)
+                // Preset::ENUM(...) only names the factory, it does not create the preset
+                && ! $staticCall->isFirstClassCallable()
             ) {
                 $applied[$staticCall->name->toLowerString()] = true;
             }

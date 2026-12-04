@@ -349,6 +349,21 @@ final class AppendCommandTest extends TestCase
             return $config;
 
             PHP;
+
+        yield 'a first-class callable of the factory of the appended preset' => <<<'PHP'
+            <?php
+
+            use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\Preset\Preset;
+
+            $enumFactory = Preset::ENUM(...);
+
+            $presets = [Preset::PSR4()];
+
+            return Architecture::define()
+                ->withPresets(...$presets);
+
+            PHP;
     }
 
     /**
@@ -712,6 +727,75 @@ final class AppendCommandTest extends TestCase
 
                 return Architecture::define()
                     ->withPresets(Preset::PSR4(), Preset::DDD());
+
+                PHP,
+        ];
+
+        yield 'appends a preset that only a first-class callable of its factory names' => [
+            'structarmed.php',
+            'enum',
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $enumFactory = Preset::ENUM(...);
+
+                $presets = [Preset::PSR4()];
+
+                return Architecture::define()
+                    ->withPresets(...$presets);
+
+                PHP,
+            "Appended Preset::ENUM() to structarmed.php\n",
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $enumFactory = Preset::ENUM(...);
+
+                $presets = [Preset::PSR4()];
+
+                return Architecture::define()
+                    ->withPresets(...$presets)
+                    ->withPreset(Preset::ENUM());
+
+                PHP,
+        ];
+
+        yield 'keeps a preset that a factory call next to a first-class callable creates' => [
+            'structarmed.php',
+            'psr4',
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $enumFactory = Preset::ENUM(...);
+
+                $presets = [Preset::PSR4()];
+
+                return Architecture::define()
+                    ->withPresets(...$presets);
+
+                PHP,
+            "structarmed.php already has the psr4 preset.\n",
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $enumFactory = Preset::ENUM(...);
+
+                $presets = [Preset::PSR4()];
+
+                return Architecture::define()
+                    ->withPresets(...$presets);
 
                 PHP,
         ];
