@@ -264,6 +264,7 @@ final readonly class AnalyseCommand
             // A fix that deletes a file drops it from the project composer.json
             // too, which only this command can point the processor at.
             PhpParserFixerProcessor::$projectBasePath = $basePath;
+            $isCacheEnabled                           = $analysisResultCache instanceof AnalysisResultCache;
 
             // Removal fixers can cascade: deleting an unused child abstraction
             // may leave its parent unused, so fix and re-analyse until a pass
@@ -277,8 +278,22 @@ final readonly class AnalyseCommand
                 }
 
                 $violationCountBeforePass = $ruleViolationCollection->count();
-                if ($analysisResultCache instanceof AnalysisResultCache) {
-                    $analysisResultCache->clear();
+                if ($isCacheEnabled) {
+                    // Node payloads are validated by content hash, so the files
+                    // no fix touched are read back instead of parsed again.
+                    $analysisResultCache->forgetFileState();
+
+                    // The payloads store layers resolved from the config and the
+                    // project composer.json: once a fix changed one of those,
+                    // none of them can be reused.
+                    $passNodeCacheNamespace = $analysisCacheMetadataFactory->analysisNodeCacheNamespace(
+                        $basePath,
+                        $analysisCacheMetadataFactory->configHash($configFile, $architecture->getImportedFiles())
+                    );
+
+                    if ($passNodeCacheNamespace !== $analysisNodeCacheNamespace) {
+                        $analysisResultCache->clear();
+                    }
                 } else {
                     // With --no-cache there is no result cache to drop the composer.json
                     // memo, so a fixer that rewrote composer.json would be re-analysed
@@ -295,7 +310,7 @@ final readonly class AnalyseCommand
                     $files
                 );
 
-                if ($analysisResultCache instanceof AnalysisResultCache) {
+                if ($isCacheEnabled) {
                     $metadata = $analysisCacheMetadataFactory->metadata(
                         $basePath,
                         $configFile,
