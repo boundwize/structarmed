@@ -278,7 +278,21 @@ final readonly class AnalyseCommand
 
                 $violationCountBeforePass = $ruleViolationCollection->count();
                 if ($analysisResultCache instanceof AnalysisResultCache) {
-                    $analysisResultCache->clear();
+                    // Node payloads are validated by content hash, so the files
+                    // no fix touched are read back instead of parsed again.
+                    $analysisResultCache->forgetFileState();
+
+                    // The payloads store layers resolved from the config and the
+                    // project composer.json: once a fix changed one of those,
+                    // none of them can be reused.
+                    $passNodeCacheNamespace = $analysisCacheMetadataFactory->analysisNodeCacheNamespace(
+                        $basePath,
+                        $analysisCacheMetadataFactory->configHash($configFile, $architecture->getImportedFiles())
+                    );
+
+                    if ($passNodeCacheNamespace !== $analysisNodeCacheNamespace) {
+                        $analysisResultCache->clear();
+                    }
                 } else {
                     // With --no-cache there is no result cache to drop the composer.json
                     // memo, so a fixer that rewrote composer.json would be re-analysed

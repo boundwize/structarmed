@@ -170,11 +170,21 @@ final class AnalysisResultCache
         return true;
     }
 
+    /**
+     * Forgets the memoised file hashes and composer.json contents and keeps
+     * every payload: files changed on disk during the run, e.g. by a fixer,
+     * then miss their payload by content hash, while the others still hit.
+     */
+    public function forgetFileState(): void
+    {
+        $this->fileHashProvider->clear();
+        $this->composerJsonProvider->clear();
+    }
+
     public function clear(): void
     {
         $this->isCacheInitialised = false;
-        $this->fileHashProvider->clear();
-        $this->composerJsonProvider->clear();
+        $this->forgetFileState();
 
         if (! is_dir($this->cacheDirectory)) {
             return;

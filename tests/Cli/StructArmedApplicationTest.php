@@ -19,13 +19,16 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function array_filter;
 use function basename;
 use function bin2hex;
 use function chdir;
+use function clearstatcache;
 use function dirname;
 use function file_exists;
 use function file_get_contents;
 use function file_put_contents;
+use function filemtime;
 use function getcwd;
 use function getenv;
 use function glob;
@@ -46,6 +49,8 @@ use function sprintf;
 use function str_replace;
 use function sys_get_temp_dir;
 use function tempnam;
+use function time;
+use function touch;
 use function unlink;
 
 use const PHP_EOL;
@@ -1194,6 +1199,81 @@ PHP);
                 '    public function handle(): void',
                 (string) file_get_contents($basePath . '/src/Foo.php')
             );
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
+    public function testAnalyseCommandFixKeepsCachedNodesOfFilesNoFixTouched(): void
+    {
+        $basePath = $this->createProjectDirectoryWithImplicitMethodVisibilityViolation();
+
+        file_put_contents($basePath . '/src/Bar.php', <<<'PHP'
+<?php
+
+namespace App;
+
+class Bar
+{
+    public function handle(): void
+    {
+    }
+}
+
+PHP);
+        file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Rule\Rules\Class_\MustDeclareMethodVisibilityRule;
+
+return Architecture::define()
+    ->cacheDirectory(__DIR__ . '/var/cache/structarmed')
+    ->layer('Source', 'src/')
+    ->rule('source.must_declare_method_visibility', new MustDeclareMethodVisibilityRule('Source'));
+
+PHP);
+
+        $arguments = ['structarmed', 'analyze', '--config=' . $basePath . '/structarmed.php', '--no-progress'];
+
+        try {
+            [$exitCode, $output] = $this->runApplication($arguments, $basePath);
+
+            $this->assertSame(1, $exitCode, $output);
+
+            $nodePayloads = glob($basePath . '/var/cache/structarmed/analysis-nodes-*.json') ?: [];
+            $this->assertCount(2, $nodePayloads);
+
+            // Aged, so a payload written again by the fix run is told apart
+            // from one that was kept.
+            $agedTime = time() - 3600;
+
+            foreach ($nodePayloads as $nodePayload) {
+                touch($nodePayload, $agedTime);
+            }
+
+            [$exitCode, $output] = $this->runApplication([...$arguments, '--fix'], $basePath);
+
+            $this->assertSame(0, $exitCode, $output);
+            $this->assertStringContainsString('1 violation has been fixed.', $this->withoutAnsi($output));
+            $this->assertStringContainsString('No violations found', $output);
+
+            clearstatcache();
+            $keptNodePayloads = array_filter(
+                glob($basePath . '/var/cache/structarmed/analysis-nodes-*.json') ?: [],
+                static fn (string $nodePayload): bool => filemtime($nodePayload) === $agedTime
+            );
+
+            // Bar.php is read back from its payload, only the fixed Foo.php is parsed again.
+            $this->assertCount(1, $keptNodePayloads);
+
+            // The result stored after the fix is the one a later run loads.
+            [$exitCode, $output] = $this->runApplication($arguments, $basePath);
+
+            $this->assertSame(0, $exitCode, $output);
+            $this->assertStringContainsString('No violations found', $output);
         } finally {
             $this->removeTempDirectory($basePath);
         }
