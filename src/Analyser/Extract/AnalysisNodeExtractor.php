@@ -128,6 +128,7 @@ final readonly class AnalysisNodeExtractor
             // system, since file creation hardly runs in parallel.
             if ($isCacheEnabled) {
                 $storedCounts = $this->storeFileNodes(
+                    $this->analysisResultCache,
                     $analysisNodeCollector,
                     $fileToParse,
                     $fileAnalyses[$fileToParse] ?? null,
@@ -164,6 +165,7 @@ final readonly class AnalysisNodeExtractor
      * @return array{int, int, int, int}
      */
     private function storeFileNodes(
+        AnalysisResultCache $analysisResultCache,
         AnalysisNodeCollector $analysisNodeCollector,
         string $file,
         ?FileAnalysis $fileAnalysis,
@@ -178,7 +180,7 @@ final readonly class AnalysisNodeExtractor
         $functionNodes          = $analysisNodeCollector->getFunctionNodes();
         $anonymousFunctionNodes = $analysisNodeCollector->getAnonymousFunctionNodes();
 
-        $this->analysisResultCache?->storeAnalysisNodes(
+        $analysisResultCache->storeAnalysisNodes(
             $file,
             $this->analysisNodeCacheNamespace,
             array_slice($classNodes, $classNodeCount),
