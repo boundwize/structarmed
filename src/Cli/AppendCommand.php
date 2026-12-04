@@ -11,13 +11,22 @@ use PhpParser\Error;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\Assign;
+use PhpParser\Node\Expr\BinaryOp\Coalesce;
+use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
+use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\MagicConst\Dir;
+use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\Expression;
 use PhpParser\Node\Stmt\Namespace_;
 use PhpParser\Node\Stmt\Return_;
@@ -28,6 +37,7 @@ use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
 use RuntimeException;
 
+use function array_filter;
 use function basename;
 use function count;
 use function dirname;
@@ -134,21 +144,19 @@ final class AppendCommand
             return 0;
         }
 
-        $target = $this->appendTarget($stmts);
-
-        if ($target === null) {
-            echo sprintf("Error: could not find a statement to append to in %s.\n", basename($configFile));
+        try {
+            [$node, $variable] = $this->appendTarget($stmts);
+        } catch (RuntimeException $runtimeException) {
+            echo sprintf("Error: %s in %s.\n", $runtimeException->getMessage(), basename($configFile));
 
             return 1;
         }
 
-        [$node, $variable] = $target;
-
         // The new code goes after the last token before the `;` of the statement or the `}` of the
         // closure, so a trailing comment keeps its line, and inserting into the source keeps the
-        // rest of the file byte-for-byte.
+        // rest of the file byte-for-byte. The body of an arrow function ends with its own last token.
         $tokens = $parser->getTokens();
-        $index  = $node->getEndTokenPos();
+        $index  = $node->getEndTokenPos() + ($node instanceof Stmt || $node instanceof Closure ? 0 : 1);
 
         do {
             $index--;
@@ -157,9 +165,26 @@ final class AppendCommand
         $line   = explode("\n", $content)[$node->getStartLine() - 1] ?? '';
         $indent = substr($line, 0, strspn($line, " \t")) . '    ';
         $calls  = [];
+        $expr   = $node instanceof Return_ ? $node->expr : null;
+        $wrap   = null;
 
         foreach ($appended as $call) {
             $calls[] = sprintf('->withPreset(%s)', $call);
+        }
+
+        // A chain added to a conditional belongs to its last branch only, so parentheses make the
+        // conditional the receiver, unless it has them already.
+        if ($expr instanceof Ternary || $expr instanceof Coalesce) {
+            $indent .= '    ';
+            $next    = $expr->getEndTokenPos();
+
+            do {
+                $next++;
+            } while ($tokens[$next]->isIgnorable());
+
+            if ($tokens[$next]->text !== ')') {
+                $wrap = [$tokens[$expr->getStartTokenPos()]->pos, $tokens[$expr->getEndTokenPos()]->getEndPos()];
+            }
         }
 
         // A statement continues its fluent chain one level deeper. A closure gets a statement of
@@ -168,7 +193,14 @@ final class AppendCommand
             ? ($node->stmts === [] ? "\n" : "\n\n") . $indent . $variable . implode("\n    " . $indent, $calls) . ';'
             : "\n" . $indent . implode("\n" . $indent, $calls);
 
-        file_put_contents($configFile, substr_replace($content, $code, $tokens[$index]->getEndPos(), 0));
+        $content = substr_replace($content, $code, $tokens[$index]->getEndPos(), 0);
+
+        // from the end of the file to its start, as each insertion moves what follows it
+        if ($wrap !== null) {
+            $content = substr_replace(substr_replace($content, ')', $wrap[1], 0), '(', $wrap[0], 0);
+        }
+
+        file_put_contents($configFile, $content);
 
         echo sprintf("Appended %s to %s\n", implode(', ', $appended), basename($configFile));
 
@@ -214,6 +246,8 @@ final class AppendCommand
                 $staticCall->class instanceof Name
                 && $staticCall->name instanceof Identifier
                 && $staticCall->class->toLowerString() === strtolower(self::PRESET_CLASS)
+                // Preset::ENUM(...) only names the factory, it does not create the preset
+                && ! $staticCall->isFirstClassCallable()
             ) {
                 $applied[$staticCall->name->toLowerString()] = true;
             }
@@ -260,12 +294,13 @@ final class AppendCommand
      * Where the new calls go: the statement whose fluent chain configures the Architecture, which
      * is the returned one or the last one of a returned closure, the way files written for
      * Architecture::import() configure it. A closure that ends otherwise is the target itself,
-     * along with the parameter that a statement added to it calls.
+     * along with the parameter that a statement added to it calls. An arrow function has its body
+     * as the target, and a returned variable stands for the closure or arrow function assigned to it.
      *
      * @param Node[] $stmts
-     * @return array{Return_|Expression|Closure, string}|null
+     * @return array{Stmt|Expr, string}
      */
-    private function appendTarget(array $stmts): ?array
+    private function appendTarget(array $stmts): array
     {
         $return = null;
 
@@ -278,25 +313,58 @@ final class AppendCommand
             }
         }
 
-        if (! $return instanceof Return_) {
-            return null;
+        if (! $return instanceof Return_ || ! $return->expr instanceof Expr) {
+            throw new RuntimeException('could not find a statement to append to');
         }
 
-        if (! $return->expr instanceof Closure) {
-            return [$return, ''];
+        $expr = $return->expr;
+
+        if ($expr instanceof Variable) {
+            $nodeFinder = new NodeFinder();
+            $values     = [];
+
+            // a function, a closure or a method has variables of its own
+            $scoped = $nodeFinder->findInstanceOf(
+                $nodeFinder->findInstanceOf($stmts, FunctionLike::class),
+                Assign::class
+            );
+
+            foreach ($nodeFinder->findInstanceOf($stmts, Assign::class) as $assign) {
+                if (
+                    $assign->var instanceof Variable
+                    && $assign->var->name === $expr->name
+                    && ! in_array($assign, $scoped, true)
+                ) {
+                    $values[] = $assign->expr;
+                }
+            }
+
+            // Which of several values is returned is only known when the config runs.
+            if (count($values) > 1 && array_filter($values, $this->isCallable(...)) !== []) {
+                throw new RuntimeException('could not tell which value of the returned variable to append to');
+            }
+
+            $expr = count($values) === 1 ? $values[0] : $expr;
         }
 
-        $closure  = $return->expr;
-        $variable = ($closure->params[0] ?? null)?->var;
+        if (! $expr instanceof Closure && ! $expr instanceof ArrowFunction) {
+            // a chain added to another kind of callable would call a method on the callable
+            return $this->isCallable($expr)
+                ? throw new RuntimeException('could not append to a callable other than a closure or an arrow function')
+                : [$return, ''];
+        }
+
+        $variable = ($expr->params[0] ?? null)?->var;
 
         if (! $variable instanceof Variable || ! is_string($variable->name)) {
-            return null;
+            throw new RuntimeException('could not find a statement to append to');
         }
 
-        $last = end($closure->stmts);
+        $stmts = $expr instanceof Closure ? $expr->stmts : [];
+        $last  = $expr instanceof Closure ? end($stmts) : $expr->expr;
 
-        if ($last instanceof Expression || $last instanceof Return_) {
-            $receiver = $last->expr;
+        if ($last instanceof Expression || $last instanceof Return_ || $last instanceof Expr) {
+            $receiver = $last instanceof Expr ? $last : $last->expr;
 
             while ($receiver instanceof MethodCall) {
                 $receiver = $receiver->var;
@@ -308,7 +376,22 @@ final class AppendCommand
             }
         }
 
-        // nothing added after a `return` would run
-        return $last instanceof Return_ ? null : [$closure, '$' . $variable->name];
+        // nothing added after a `return` or to another kind of arrow function body would run
+        return $last instanceof Return_ || $last instanceof Expr
+            ? throw new RuntimeException('could not find a statement to append to')
+            : [$expr, '$' . $variable->name];
+    }
+
+    /**
+     * Whether an expression is a callable for sure, which leaves out what only running the config
+     * tells, like an invokable object.
+     */
+    private function isCallable(Expr $expr): bool
+    {
+        return $expr instanceof Closure
+            || $expr instanceof ArrowFunction
+            || $expr instanceof String_
+            || $expr instanceof Array_
+            || ($expr instanceof CallLike && $expr->isFirstClassCallable());
     }
 }
