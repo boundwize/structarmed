@@ -19,6 +19,7 @@ use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Variable;
+use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\MagicConst\Dir;
@@ -291,10 +292,21 @@ final class AppendCommand
         $expr = $return->expr;
 
         if ($expr instanceof Variable) {
-            $values = [];
+            $nodeFinder = new NodeFinder();
+            $values     = [];
 
-            foreach ((new NodeFinder())->findInstanceOf($stmts, Assign::class) as $assign) {
-                if ($assign->var instanceof Variable && $assign->var->name === $expr->name) {
+            // a function, a closure or a method has variables of its own
+            $scoped = $nodeFinder->findInstanceOf(
+                $nodeFinder->findInstanceOf($stmts, FunctionLike::class),
+                Assign::class
+            );
+
+            foreach ($nodeFinder->findInstanceOf($stmts, Assign::class) as $assign) {
+                if (
+                    $assign->var instanceof Variable
+                    && $assign->var->name === $expr->name
+                    && ! in_array($assign, $scoped, true)
+                ) {
                     $values[] = $assign->expr;
                 }
             }

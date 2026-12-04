@@ -1160,6 +1160,51 @@ final class AppendCommandTest extends TestCase
                 PHP,
         ];
 
+        yield 'leaves out a callable assigned to the same name in another scope' => [
+            'structarmed.php',
+            'enum',
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $architecture = Architecture::define();
+
+                function createConfigurator(): Closure
+                {
+                    $architecture = static fn (Architecture $config): Architecture =>
+                        $config->withPreset(Preset::PSR4());
+
+                    return $architecture;
+                }
+
+                return $architecture;
+
+                PHP,
+            "Appended Preset::ENUM() to structarmed.php\n",
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $architecture = Architecture::define();
+
+                function createConfigurator(): Closure
+                {
+                    $architecture = static fn (Architecture $config): Architecture =>
+                        $config->withPreset(Preset::PSR4());
+
+                    return $architecture;
+                }
+
+                return $architecture
+                    ->withPreset(Preset::ENUM());
+
+                PHP,
+        ];
+
         yield 'appends to a returned variable that holds the Architecture' => [
             'structarmed.php',
             'enum',
