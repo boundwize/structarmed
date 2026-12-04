@@ -23,6 +23,7 @@ use function mkdir;
 use function ob_end_clean;
 use function ob_get_contents;
 use function ob_start;
+use function putenv;
 use function random_bytes;
 use function rmdir;
 use function sys_get_temp_dir;
@@ -160,13 +161,13 @@ final class AppendCommandTest extends TestCase
         }
     }
 
-    public function testAppendCommandKeepsCallableConfigLoadableAndIsIdempotent(): void
+    public function testAppendCommandKeepsConfigLoadableAndIsIdempotent(): void
     {
         $expectedRules = array_keys(
             Architecture::define()->withPreset(Preset::PSR4())->withPreset(Preset::ENUM())->getRules()
         );
 
-        foreach ($this->callableConfigs() as $description => $source) {
+        foreach ($this->loadableConfigs() as $description => $source) {
             $basePath   = sys_get_temp_dir() . '/structarmed-append-' . bin2hex(random_bytes(6));
             $configFile = $basePath . '/structarmed.php';
 
@@ -179,11 +180,17 @@ final class AppendCommandTest extends TestCase
 
                 $this->assertSame(0, $exitCode, $description);
                 $this->assertSame("Appended Preset::ENUM() to structarmed.php\n", $output, $description);
-                $this->assertSame(
-                    $expectedRules,
-                    array_keys(ConfigLoader::load($configFile)->getRules()),
-                    $description
-                );
+
+                // a conditional config takes either of its branches
+                foreach (['', '1'] as $branch) {
+                    putenv('STRUCTARMED_APPEND_BRANCH=' . $branch);
+
+                    $this->assertSame(
+                        $expectedRules,
+                        array_keys(ConfigLoader::load($configFile)->getRules()),
+                        $description . ' ' . $branch
+                    );
+                }
 
                 [$exitCode, $output] = $this->runApplication(['structarmed', 'append', '--preset=enum'], $basePath);
 
@@ -191,6 +198,7 @@ final class AppendCommandTest extends TestCase
                 $this->assertSame("structarmed.php already has the enum preset.\n", $output, $description);
                 $this->assertSame($appended, file_get_contents($configFile), $description);
             } finally {
+                putenv('STRUCTARMED_APPEND_BRANCH');
                 unlink($configFile);
                 rmdir($basePath);
             }
@@ -310,7 +318,7 @@ final class AppendCommandTest extends TestCase
     /**
      * @return iterable<string, string>
      */
-    private function callableConfigs(): iterable
+    private function loadableConfigs(): iterable
     {
         yield 'a returned arrow function' => <<<'PHP'
             <?php
@@ -362,6 +370,60 @@ final class AppendCommandTest extends TestCase
 
             return Architecture::define()
                 ->withPresets(...$presets);
+
+            PHP;
+
+        yield 'a returned ternary' => <<<'PHP'
+            <?php
+
+            use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\Preset\Preset;
+
+            return getenv('STRUCTARMED_APPEND_BRANCH')
+                ? Architecture::define()->withPreset(Preset::PSR4())
+                : Architecture::define()->withPreset(Preset::PSR4());
+
+            PHP;
+
+        yield 'a returned shorthand ternary' => <<<'PHP'
+            <?php
+
+            use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\Preset\Preset;
+
+            $custom = getenv('STRUCTARMED_APPEND_BRANCH')
+                ? Architecture::define()->withPreset(Preset::PSR4())
+                : null;
+
+            return $custom ?: Architecture::define()->withPreset(Preset::PSR4());
+
+            PHP;
+
+        yield 'a returned null coalescing expression' => <<<'PHP'
+            <?php
+
+            use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\Preset\Preset;
+
+            $custom = getenv('STRUCTARMED_APPEND_BRANCH')
+                ? Architecture::define()->withPreset(Preset::PSR4())
+                : null;
+
+            return $custom ?? Architecture::define()->withPreset(Preset::PSR4());
+
+            PHP;
+
+        yield 'a returned conditional in parentheses' => <<<'PHP'
+            <?php
+
+            use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\Preset\Preset;
+
+            $custom = getenv('STRUCTARMED_APPEND_BRANCH')
+                ? Architecture::define()->withPreset(Preset::PSR4())
+                : null;
+
+            return ($custom ?? Architecture::define()->withPreset(Preset::PSR4()));
 
             PHP;
     }
@@ -796,6 +858,161 @@ final class AppendCommandTest extends TestCase
 
                 return Architecture::define()
                     ->withPresets(...$presets);
+
+                PHP,
+        ];
+
+        yield 'wraps a returned ternary to append to both of its branches' => [
+            'structarmed.php',
+            'enum',
+            <<<'PHP_WRAP'
+            <?php
+            
+            use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\Preset\Preset;
+            
+            $condition = PHP_OS_FAMILY === 'Windows';
+            
+            return $condition
+                ? Architecture::define()
+                : Architecture::define();
+            
+            PHP_WRAP,
+            "Appended Preset::ENUM() to structarmed.php\n",
+            <<<'PHP_WRAP'
+            <?php
+            
+            use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\Preset\Preset;
+            
+            $condition = PHP_OS_FAMILY === 'Windows';
+            
+            return ($condition
+                ? Architecture::define()
+                : Architecture::define())
+                    ->withPreset(Preset::ENUM());
+            
+            PHP_WRAP,
+        ];
+
+        yield 'wraps a returned shorthand ternary and keeps its trailing comment' => [
+            'structarmed.php',
+            'enum',
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $custom = null;
+
+                return $custom ?: Architecture::define() /* default */ ; // done
+
+                PHP,
+            "Appended Preset::ENUM() to structarmed.php\n",
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $custom = null;
+
+                return ($custom ?: Architecture::define()) /* default */
+                        ->withPreset(Preset::ENUM()) ; // done
+
+                PHP,
+        ];
+
+        yield 'wraps a returned null coalescing expression' => [
+            'structarmed.php',
+            'enum',
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $custom = null;
+
+                return $custom ?? (Architecture::define());
+
+                PHP,
+            "Appended Preset::ENUM() to structarmed.php\n",
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $custom = null;
+
+                return ($custom ?? (Architecture::define()))
+                        ->withPreset(Preset::ENUM());
+
+                PHP,
+        ];
+
+        yield 'keeps the parentheses a returned conditional already has' => [
+            'structarmed.php',
+            'enum',
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $custom = null;
+
+                return (
+                    $custom ?? Architecture::define() // default
+                );
+
+                PHP,
+            "Appended Preset::ENUM() to structarmed.php\n",
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $custom = null;
+
+                return (
+                    $custom ?? Architecture::define() // default
+                )
+                        ->withPreset(Preset::ENUM());
+
+                PHP,
+        ];
+
+        yield 'continues a chain on a parenthesized conditional as any other chain' => [
+            'structarmed.php',
+            'enum',
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $custom = null;
+
+                return ($custom ?? Architecture::define())
+                    ->skipPath('src/Legacy/');
+
+                PHP,
+            "Appended Preset::ENUM() to structarmed.php\n",
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                $custom = null;
+
+                return ($custom ?? Architecture::define())
+                    ->skipPath('src/Legacy/')
+                    ->withPreset(Preset::ENUM());
 
                 PHP,
         ];
