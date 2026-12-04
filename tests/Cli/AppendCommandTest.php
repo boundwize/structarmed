@@ -426,6 +426,26 @@ final class AppendCommandTest extends TestCase
             return ($custom ?? Architecture::define()->withPreset(Preset::PSR4()));
 
             PHP;
+
+        yield 'a closing tag that ends the returned statement without a semicolon' => <<<'PHP'
+            <?php
+
+            use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\Preset\Preset;
+
+            return Architecture::define()->withPreset(Preset::PSR4()) ?>
+
+            PHP;
+
+        yield 'a closing tag after the semicolon of the returned statement' => <<<'PHP'
+            <?php
+
+            use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\Preset\Preset;
+
+            return Architecture::define()->withPreset(Preset::PSR4()); ?>
+
+            PHP;
     }
 
     /**
@@ -1013,6 +1033,83 @@ final class AppendCommandTest extends TestCase
                 return ($custom ?? Architecture::define())
                     ->skipPath('src/Legacy/')
                     ->withPreset(Preset::ENUM());
+
+                PHP,
+        ];
+
+        yield 'appends before a closing tag that ends the statement without a semicolon' => [
+            'structarmed.php',
+            'enum',
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                return Architecture::define() ?>
+
+                PHP,
+            "Appended Preset::ENUM() to structarmed.php\n",
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                return Architecture::define()
+                    ->withPreset(Preset::ENUM()) ?>
+
+                PHP,
+        ];
+
+        yield 'appends before a semicolon that a closing tag follows' => [
+            'structarmed.php',
+            'enum',
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                return Architecture::define(); ?>
+
+                PHP,
+            "Appended Preset::ENUM() to structarmed.php\n",
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                return Architecture::define()
+                    ->withPreset(Preset::ENUM()); ?>
+
+                PHP,
+        ];
+
+        yield 'keeps a comment before a closing tag and the content after it' => [
+            'structarmed.php',
+            'enum',
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                return Architecture::define() /* base */ ?>
+                <!-- trailing content -->
+
+                PHP,
+            "Appended Preset::ENUM() to structarmed.php\n",
+            <<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+                use Boundwize\StructArmed\Preset\Preset;
+
+                return Architecture::define() /* base */
+                    ->withPreset(Preset::ENUM()) ?>
+                <!-- trailing content -->
 
                 PHP,
         ];
