@@ -10,11 +10,9 @@ use IteratorAggregate;
 use Traversable;
 
 use function array_column;
-use function array_filter;
 use function array_keys;
 use function array_map;
 use function array_multisort;
-use function array_values;
 use function arsort;
 use function count;
 use function ksort;
@@ -101,12 +99,15 @@ final class RuleViolationCollection implements Countable, IteratorAggregate
     /** @return RuleViolation[] */
     public function forRule(string $ruleKey): array
     {
-        return array_values(
-            array_filter(
-                $this->violations,
-                static fn(RuleViolation $ruleViolation): bool => $ruleViolation->ruleKey === $ruleKey
-            )
-        );
+        $violations = [];
+
+        foreach ($this->violations as $violation) {
+            if ($violation->ruleKey === $ruleKey) {
+                $violations[] = $violation;
+            }
+        }
+
+        return $violations;
     }
 
     /** @return array<int, array<string, mixed>> */
