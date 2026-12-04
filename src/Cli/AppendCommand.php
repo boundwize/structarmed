@@ -14,10 +14,12 @@ use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrowFunction;
 use PhpParser\Node\Expr\Assign;
+use PhpParser\Node\Expr\BinaryOp\Coalesce;
 use PhpParser\Node\Expr\CallLike;
 use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\StaticCall;
+use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\FunctionLike;
 use PhpParser\Node\Identifier;
@@ -163,9 +165,26 @@ final class AppendCommand
         $line   = explode("\n", $content)[$node->getStartLine() - 1] ?? '';
         $indent = substr($line, 0, strspn($line, " \t")) . '    ';
         $calls  = [];
+        $expr   = $node instanceof Return_ ? $node->expr : null;
+        $wrap   = null;
 
         foreach ($appended as $call) {
             $calls[] = sprintf('->withPreset(%s)', $call);
+        }
+
+        // A chain added to a conditional belongs to its last branch only, so parentheses make the
+        // conditional the receiver, unless it has them already.
+        if ($expr instanceof Ternary || $expr instanceof Coalesce) {
+            $indent .= '    ';
+            $next    = $expr->getEndTokenPos();
+
+            do {
+                $next++;
+            } while ($tokens[$next]->isIgnorable());
+
+            if ($tokens[$next]->text !== ')') {
+                $wrap = [$tokens[$expr->getStartTokenPos()]->pos, $tokens[$expr->getEndTokenPos()]->getEndPos()];
+            }
         }
 
         // A statement continues its fluent chain one level deeper. A closure gets a statement of
@@ -174,7 +193,14 @@ final class AppendCommand
             ? ($node->stmts === [] ? "\n" : "\n\n") . $indent . $variable . implode("\n    " . $indent, $calls) . ';'
             : "\n" . $indent . implode("\n" . $indent, $calls);
 
-        file_put_contents($configFile, substr_replace($content, $code, $tokens[$index]->getEndPos(), 0));
+        $content = substr_replace($content, $code, $tokens[$index]->getEndPos(), 0);
+
+        // from the end of the file to its start, as each insertion moves what follows it
+        if ($wrap !== null) {
+            $content = substr_replace(substr_replace($content, ')', $wrap[1], 0), '(', $wrap[0], 0);
+        }
+
+        file_put_contents($configFile, $content);
 
         echo sprintf("Appended %s to %s\n", implode(', ', $appended), basename($configFile));
 
@@ -220,6 +246,8 @@ final class AppendCommand
                 $staticCall->class instanceof Name
                 && $staticCall->name instanceof Identifier
                 && $staticCall->class->toLowerString() === strtolower(self::PRESET_CLASS)
+                // Preset::ENUM(...) only names the factory, it does not create the preset
+                && ! $staticCall->isFirstClassCallable()
             ) {
                 $applied[$staticCall->name->toLowerString()] = true;
             }
