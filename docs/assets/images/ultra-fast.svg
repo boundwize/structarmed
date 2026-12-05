@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="690" height="125" viewBox="0 0 690 125" role="img" aria-labelledby="title desc">
+  <title id="title">StructArmed benchmark results</title>
+  <desc id="desc">1.6× faster than Mago Guard on Magento with a cold cache, 15.1× faster than Deptrac on WordPress with a cold cache, 21.5× faster than Deptrac on WordPress with a hot cache.</desc>
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+    .value { font-size: 22px; font-weight: 700; fill: #15803d; }
+    .label { font-size: 15px; font-weight: 600; fill: #1f2328; }
+    .note { font-size: 13px; font-weight: 400; fill: #59636e; }
+
+    @media (prefers-color-scheme: dark) {
+      .value { fill: #2ea650; }
+      .label { fill: #f0f0f0; }
+      .note { fill: #a3a3a3; }
+    }
+  </style>
+
+  <g transform="translate(12 0)">
+    <text class="value" y="37">1.6×</text>
+    <text class="label" y="79">Faster than Mago Guard</text>
+    <text class="note" y="105">Magento · Cold cache</text>
+  </g>
+
+  <g transform="translate(259 0)">
+    <text class="value" y="37">15.1×</text>
+    <text class="label" y="79">Faster than Deptrac</text>
+    <text class="note" y="105">WordPress · Cold cache</text>
+  </g>
+
+  <g transform="translate(506 0)">
+    <text class="value" y="37">21.5×</text>
+    <text class="label" y="79">Faster than Deptrac</text>
+    <text class="note" y="105">WordPress · Hot cache</text>
+  </g>
+</svg>

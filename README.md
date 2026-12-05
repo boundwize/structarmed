@@ -20,7 +20,19 @@
 
 StructArmed turns architecture decisions into executable checks. Start with presets for PSR, MVC, or DDD projects, then tune or extend the rules in native PHP.
 
-It is ultra-fast, even on large codebases: see the [PHP toolchain benchmarks](https://github.com/carthage-software/php-toolchain-benchmarks/pull/6).
+## Ultra-fast Analysis
+
+StructArmed is ultra-fast, even on large codebases.
+
+<p align="center">
+    <img src="./docs/assets/images/ultra-fast.svg" alt="StructArmed benchmark comparisons against Mago Guard and Deptrac">
+</p>
+
+See the [PHP toolchain benchmarks](https://github.com/carthage-software/php-toolchain-benchmarks/pull/6).
+
+## See It in Action
+
+Spot architecture violations directly in your terminal:
 
 <p align="center">
     <img src="./docs/assets/structarmed-showoff.svg" alt="StructArmed violation">
