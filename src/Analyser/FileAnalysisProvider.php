@@ -330,6 +330,11 @@ final class FileAnalysisProvider
 
     public function releaseAst(string $file): void
     {
+        // Nothing was parsed or read, e.g. every analysis was supplied at construction.
+        if ($this->asts === [] && $this->contents === []) {
+            return;
+        }
+
         $file = Path::normalise($file, canonicalise: true);
 
         unset(
