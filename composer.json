@@ -17,6 +17,7 @@
         "psr15",
         "yagni",
         "fixer",
+        "patcher",
         "fast"
     ],
     "homepage": "https://github.com/boundwize/structarmed",
