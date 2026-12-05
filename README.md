@@ -26,11 +26,11 @@ StructArmed is ultra-fast, even on large codebases.
 
 <p align="center">
     <img src="./docs/assets/images/ultra-fast.svg" alt="StructArmed benchmark comparisons against Mago Guard and Deptrac" />
-    <br />
-
-    See the [PHP toolchain benchmarks](https://github.com/carthage-software/php-toolchain-benchmarks/pull/6)
 </p>
 
+<p align="center">
+  See the <a href="https://github.com/carthage-software/php-toolchain-benchmarks/pull/6">PHP toolchain benchmarks</a>
+</p>
 
 ## See It in Action
 
