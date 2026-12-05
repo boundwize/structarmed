@@ -14,6 +14,9 @@
   --sa-link: #0969da;
   --sa-nav-link: #7253ed;
   --sa-success: #1a7f37;
+  --sa-sponsor: #bf3989;
+  --sa-sponsor-bg: #ffeff7;
+  --sa-sponsor-hover-fg: #ffffff;
   --sa-button-fg: #57606a;
   --sa-inline-code-fg: #6639a6;
   --sa-inline-code-bg: #f5f0ff;
@@ -46,6 +49,9 @@ html[data-sa-theme="dark"] {
   --sa-link: #58a6ff;
   --sa-nav-link: #5ea1fb;
   --sa-success: #3fb950;
+  --sa-sponsor: #f778ba;
+  --sa-sponsor-bg: #3a1e30;
+  --sa-sponsor-hover-fg: #27262b;
   --sa-button-fg: #c9d1d9;
   --sa-inline-code-fg: #d2a8ff;
   --sa-inline-code-bg: #2a2140;
@@ -75,6 +81,35 @@ html[data-sa-theme="dark"] {
   font: inherit;
   font-size: 0.875rem;
   cursor: pointer;
+}
+
+.aux-nav-list-item:has(> .site-button[href*="github.com/sponsors/"]) {
+  height: auto;
+  align-self: center;
+}
+
+.aux-nav .site-button[href*="github.com/sponsors/"] {
+  height: auto;
+  margin: 0 0.75rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--sa-sponsor);
+  border-radius: 999px;
+  background-color: var(--sa-sponsor-bg);
+  color: var(--sa-sponsor);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.aux-nav .site-button[href*="github.com/sponsors/"]::before {
+  content: "\2665";
+  margin-right: 0.35rem;
+}
+
+.aux-nav .site-button[href*="github.com/sponsors/"]:hover,
+.aux-nav .site-button[href*="github.com/sponsors/"]:focus-visible {
+  background-color: var(--sa-sponsor);
+  background-image: none;
+  color: var(--sa-sponsor-hover-fg);
 }
 
 // Below the theme's desktop breakpoint the opened header stacks its children,

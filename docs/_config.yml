@@ -32,6 +32,8 @@ aux_links:
     - https://github.com/boundwize/structarmed
   Packagist:
     - https://packagist.org/packages/boundwize/structarmed
+  Sponsor:
+    - https://github.com/sponsors/samsonasik
 
 callouts:
   important:
