@@ -18,8 +18,6 @@
 ![macOS](https://img.shields.io/badge/macOS-supported-C084FC?logo=apple&logoColor=white&labelColor=555555)
 ![Linux](https://img.shields.io/badge/Linux-supported-FCC624?logo=linux&logoColor=black&labelColor=555555)
 
-StructArmed turns architecture decisions into executable checks. Start with presets for PSR, MVC, or DDD projects, then tune or extend the rules in native PHP.
-
 ## Ultra-fast Analysis
 
 StructArmed is ultra-fast, even on large codebases.
@@ -31,6 +29,12 @@ StructArmed is ultra-fast, even on large codebases.
 <p align="center">
   See the <a href="https://github.com/carthage-software/php-toolchain-benchmarks/pull/6">PHP toolchain benchmarks</a>
 </p>
+
+## Overview
+
+StructArmed turns architecture decisions into executable checks. It's already used by projects such as [CakePHP](https://github.com/cakephp/cakephp/blob/5.4.4/structarmed.php), [CodeIgniter4](https://github.com/codeigniter4/CodeIgniter4/blob/v4.7.6/structarmed.php), [Spiral](https://github.com/spiral/framework/blob/3.18.2/structarmed.php), [Mezzio](https://github.com/mezzio/mezzio/blob/3.29.0/structarmed.php), [Testo](https://github.com/php-testo/testo/blob/0.10.56/tools/structarmed/structarmed.php), and [Mockery](https://github.com/mockery/mockery/blob/1.6.x/structarmed.php).
+
+Start with presets for PSR, MVC, or DDD projects, then tune or extend the rules in native PHP.
 
 ## See It in Action
 
