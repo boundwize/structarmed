@@ -49,9 +49,15 @@ final readonly class Psr4SourcePathsRule implements ComposerJsonRuleInterface
         $missingPaths  = [];
 
         foreach ($this->normalisePaths($this->sourcePaths, $basePath) as $sourcePath) {
-            if (! $this->isCoveredByAutoloadPath($sourcePath, $autoloadPaths)) {
-                $missingPaths[] = $sourcePath;
+            if ($this->isCoveredByAutoloadPath($sourcePath, $autoloadPaths)) {
+                continue;
             }
+
+            if ($this->isCoveredByNestedComposer($sourcePath, $basePath)) {
+                continue;
+            }
+
+            $missingPaths[] = $sourcePath;
         }
 
         if ($missingPaths === []) {
@@ -82,6 +88,20 @@ final readonly class Psr4SourcePathsRule implements ComposerJsonRuleInterface
         }
 
         return false;
+    }
+
+    private function isCoveredByNestedComposer(string $sourcePath, string $basePath): bool
+    {
+        $nestedBasePath = $this->psr4PathResolver->nestedBasePath($sourcePath, $basePath);
+
+        if ($nestedBasePath === null) {
+            return false;
+        }
+
+        return $this->isCoveredByAutoloadPath(
+            $sourcePath,
+            $this->normalisePaths($this->psr4PathResolver->canonicalPaths($nestedBasePath), $basePath)
+        );
     }
 
     /**

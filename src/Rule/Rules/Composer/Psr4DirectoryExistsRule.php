@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Rule\Rules\Composer;
 
 use Boundwize\StructArmed\Architecture;
-use Boundwize\StructArmed\Composer\Psr4PathResolver;
-use Boundwize\StructArmed\Rule\ComposerJsonRuleInterface;
+use Boundwize\StructArmed\Rule\ComposerBasePathsAwareRuleInterface;
 use Boundwize\StructArmed\Rule\Fixer\JsonRecast\AbstractJsonRecastFixableRule;
 use Boundwize\StructArmed\Rule\Fixer\JsonRecast\ObjectItemNode\RemoveMissingPsr4PathVisitor;
+use Boundwize\StructArmed\Rule\MultipleProjectRuleViolationInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Util\Path;
 
@@ -18,35 +18,48 @@ use function is_dir;
 use function rtrim;
 use function sprintf;
 
-final readonly class Psr4DirectoryExistsRule extends AbstractJsonRecastFixableRule implements ComposerJsonRuleInterface
+final readonly class Psr4DirectoryExistsRule extends AbstractJsonRecastFixableRule implements
+    MultipleProjectRuleViolationInterface,
+    ComposerBasePathsAwareRuleInterface
 {
-    public function __construct(
-        private Psr4PathResolver $psr4PathResolver = new Psr4PathResolver(),
-    ) {
-    }
+    use ComposerBasePathsTrait;
 
     public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
     {
-        $nonExistentPaths = [];
+        return $this->evaluateProjectAll($basePath, $architecture, $skipPaths)[0] ?? null;
+    }
 
-        foreach ($this->psr4PathResolver->paths($basePath) as $autoloadPath) {
-            if (! is_dir(Path::resolve($autoloadPath, $basePath))) {
-                $nonExistentPaths[] = $autoloadPath;
+    /**
+     * @return list<RuleViolation>
+     * @param list<string> $skipPaths
+     */
+    public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
+    {
+        $violations = [];
+
+        foreach ($this->composerBasePaths($basePath) as $composerBasePath) {
+            $nonExistentPaths = [];
+
+            foreach ($this->psr4PathResolver->paths($composerBasePath) as $autoloadPath) {
+                if (! is_dir(Path::resolve($autoloadPath, $composerBasePath))) {
+                    $nonExistentPaths[] = $autoloadPath;
+                }
             }
+
+            if ($nonExistentPaths === []) {
+                continue;
+            }
+
+            $violations[] = $this->violation(
+                sprintf(
+                    'PSR-4 source path(s) [%s] declared in composer.json do not exist on disk',
+                    implode(', ', $nonExistentPaths)
+                ),
+                Path::normalise(rtrim($composerBasePath, '/') . '/composer.json', canonicalise: true)
+            );
         }
 
-        if ($nonExistentPaths === []) {
-            return null;
-        }
-
-        $composerFile = Path::normalise(rtrim($basePath, '/') . '/composer.json', canonicalise: true);
-        return $this->violation(
-            sprintf(
-                'PSR-4 source path(s) [%s] declared in composer.json do not exist on disk',
-                implode(', ', $nonExistentPaths)
-            ),
-            $composerFile
-        );
+        return $violations;
     }
 
     private function violation(string $message, string $file): RuleViolation

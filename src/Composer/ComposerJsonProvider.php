@@ -8,6 +8,7 @@ use Boundwize\StructArmed\Util\Path;
 
 use function array_key_exists;
 use function array_keys;
+use function dirname;
 use function file_exists;
 use function file_get_contents;
 use function is_array;
@@ -27,6 +28,9 @@ final class ComposerJsonProvider
     /** @var array<string, array<string, mixed>|null> */
     private static array $decodedByFile = [];
 
+    /** @var array<string, string|null> */
+    private static array $basePathByDirectory = [];
+
     /**
      * @return array<string, mixed>|null
      */
@@ -44,6 +48,48 @@ final class ComposerJsonProvider
     }
 
     /**
+     * The nearest directory at or above $directory that holds a composer.json,
+     * memoised for every directory walked on the way up.
+     */
+    public function nearestBasePath(string $directory): ?string
+    {
+        if (array_key_exists($directory, self::$basePathByDirectory)) {
+            return self::$basePathByDirectory[$directory];
+        }
+
+        $visited  = [];
+        $basePath = null;
+
+        while ($directory !== '' && $directory !== '.') {
+            if (array_key_exists($directory, self::$basePathByDirectory)) {
+                $basePath = self::$basePathByDirectory[$directory];
+                break;
+            }
+
+            $visited[] = $directory;
+
+            if (file_exists($directory . '/composer.json')) {
+                $basePath = $directory;
+                break;
+            }
+
+            $parent = dirname($directory);
+
+            if ($parent === $directory) {
+                break;
+            }
+
+            $directory = $parent;
+        }
+
+        foreach ($visited as $visitedDirectory) {
+            self::$basePathByDirectory[$visitedDirectory] = $basePath;
+        }
+
+        return $basePath;
+    }
+
+    /**
      * Every composer.json consulted since the last clear(): the project one and
      * any nested one a rule read, whether or not the file exists.
      *
@@ -56,7 +102,8 @@ final class ComposerJsonProvider
 
     public function clear(): void
     {
-        self::$decodedByFile = [];
+        self::$decodedByFile       = [];
+        self::$basePathByDirectory = [];
     }
 
     /**
