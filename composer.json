@@ -18,7 +18,10 @@
         "yagni",
         "fixer",
         "patcher",
-        "fast"
+        "fast",
+        "speed",
+        "performant",
+        "performance"
     ],
     "homepage": "https://github.com/boundwize/structarmed",
     "license": "MIT",
