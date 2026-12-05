@@ -25,7 +25,7 @@ StructArmed turns architecture decisions into executable checks. Start with pres
 StructArmed is ultra-fast, even on large codebases.
 
 <p align="center">
-    <img src="./docs/assets/images/ultra-fast.svg" alt="StructArmed benchmark comparisons against Mago Guard and Deptrac">
+    <img src="./docs/assets/images/ultra-fast.svg" alt="StructArmed benchmark comparisons against Mago Guard and Deptrac" />
     <br />
 
     See the [PHP toolchain benchmarks](https://github.com/carthage-software/php-toolchain-benchmarks/pull/6)
