@@ -330,15 +330,18 @@ final class FileAnalysisProvider
 
     public function releaseAst(string $file): void
     {
-        $file = Path::normalise($file, canonicalise: true);
+        // Nothing to release when no file was parsed or read, e.g. every analysis was supplied at construction.
+        if ($this->asts !== [] || $this->contents !== []) {
+            $file = Path::normalise($file, canonicalise: true);
 
-        unset(
-            $this->asts[$file],
-            $this->validAsts[$file],
-            $this->resolvedAsts[$file],
-            $this->contents[$file],
-            $this->invalidPhpTagLines[$file],
-        );
+            unset(
+                $this->asts[$file],
+                $this->validAsts[$file],
+                $this->resolvedAsts[$file],
+                $this->contents[$file],
+                $this->invalidPhpTagLines[$file],
+            );
+        }
     }
 
     public function hasUtf8Bom(string $file): bool
