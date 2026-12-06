@@ -41,7 +41,9 @@ final class PropertyUnserializeTraitTest extends TestCase
     /** @return iterable<string, array{object}> */
     public static function nodes(): iterable
     {
-        yield 'method' => [new MethodNode('handle', 'protected', true, true, 2, 3, 12, true, 7, false)];
+        yield 'method' => [
+            new MethodNode('handle', 'protected', true, true, 2, 3, 12, true, 7, false, ['id', 'lock']),
+        ];
         yield 'property' => [new PropertyNode('name', 'private', true, 4)];
         yield 'constant' => [new ConstantNode('LIMIT', 'public', true, 3)];
         yield 'class signature' => [
