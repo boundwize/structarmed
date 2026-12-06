@@ -21,7 +21,8 @@
         "fast",
         "speed",
         "performant",
-        "performance"
+        "performance",
+        "high-performance"
     ],
     "homepage": "https://github.com/boundwize/structarmed",
     "license": "MIT",
