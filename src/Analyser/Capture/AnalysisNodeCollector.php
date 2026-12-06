@@ -1204,6 +1204,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             hasExplicitVisibility: VisibilityFlagChecker::hasExplicitVisibilityFlag($classMethod->flags),
             line:                 $classMethod->getStartLine(),
             isMagic:              $classMethod->isMagic(),
+            parameterNames:       $this->resolveParameterNames($classMethod),
         );
 
         if ($this->withSignatures) {
@@ -1230,6 +1231,25 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 line:                  $param->getStartLine(),
             );
         }
+    }
+
+    /**
+     * The names a named argument can address: a variadic parameter collects
+     * named arguments instead of being addressed by one, so it is left out.
+     *
+     * @return list<string>
+     */
+    private function resolveParameterNames(ClassMethod $classMethod): array
+    {
+        $parameterNames = [];
+
+        foreach ($classMethod->params as $param) {
+            if (! $param->variadic && $param->var instanceof Variable && is_string($param->var->name)) {
+                $parameterNames[] = $param->var->name;
+            }
+        }
+
+        return $parameterNames;
     }
 
     private function collectMethodSignatures(ClassLikeAnalysis $classLikeAnalysis, ClassMethod $classMethod): void
