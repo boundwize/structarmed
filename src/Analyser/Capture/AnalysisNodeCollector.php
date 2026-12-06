@@ -686,7 +686,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
                 return null;
             }
-        } elseif ($node instanceof FunctionLike) {
+        } elseif ($node instanceof Closure || $node instanceof ArrowFunction) {
             $this->startFunctionLikeAnalysis($node);
 
             return null;
@@ -1120,7 +1120,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      * and its imports belong to the file, not to each of them. Only what the
      * signature and body reference is recorded.
      */
-    private function startFunctionLikeAnalysis(FunctionLike $functionLike): void
+    private function startFunctionLikeAnalysis(Function_|Closure|ArrowFunction $functionLike): void
     {
         $functionLikeAnalysis = new FunctionLikeAnalysis(
             $functionLike,
@@ -1204,6 +1204,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             hasExplicitVisibility: VisibilityFlagChecker::hasExplicitVisibilityFlag($classMethod->flags),
             line:                 $classMethod->getStartLine(),
             isMagic:              $classMethod->isMagic(),
+            parameterNames:       $this->resolveParameterNames($classMethod),
         );
 
         if ($this->withSignatures) {
@@ -1230,6 +1231,25 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 line:                  $param->getStartLine(),
             );
         }
+    }
+
+    /**
+     * The names a named argument can address: a variadic parameter collects
+     * named arguments instead of being addressed by one, so it is left out.
+     *
+     * @return list<string>
+     */
+    private function resolveParameterNames(ClassMethod $classMethod): array
+    {
+        $parameterNames = [];
+
+        foreach ($classMethod->params as $param) {
+            if (! $param->variadic && $param->var instanceof Variable && is_string($param->var->name)) {
+                $parameterNames[] = $param->var->name;
+            }
+        }
+
+        return $parameterNames;
     }
 
     private function collectMethodSignatures(ClassLikeAnalysis $classLikeAnalysis, ClassMethod $classMethod): void
@@ -2205,8 +2225,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             line:                  $functionLike->getStartLine(),
             layer:                 $layer,
             isArrowFunction:       $functionLike instanceof ArrowFunction,
-            isStatic:              ($functionLike instanceof Closure || $functionLike instanceof ArrowFunction)
-                                       && $functionLike->static,
+            isStatic:              $functionLike->static,
             enclosingClassName:    $functionLikeAnalysis->enclosingClassName,
             enclosingFunctionName: $functionLikeAnalysis->enclosingFunctionName,
             usesThis:              $functionLikeAnalysis->usesThis,

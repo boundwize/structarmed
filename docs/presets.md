@@ -30,6 +30,7 @@ StructArmed ships with presets for common PHP standards and architecture styles.
 | `Preset::CODEQUALITY()` | General readability conventions independent of any architecture style: closures and arrow functions that do not read `$this` must be declared `static`, and plain decimal numeric literals of `1_000_000` or more must group their digits with `_` separators (`1000500` becomes `1_000_500`). Both rules support `--fix`. Tune the literal threshold with `replaceRule(CodeQualityPreset::LARGE_NUMERIC_LITERALS_MUST_USE_SEPARATOR, new LargeNumericLiteralMustUseSeparatorRule(minimum: 1_000))` |
 | `Preset::STABILITY()` | Keeps the stable `@api` surface apart from `@internal` code: a class-like must not be tagged both `@api` and `@internal`, an `@api` class or interface must not extend a scanned `@internal` one, directly or through any parent, and an `@api` class-like must not name a scanned `@internal` type in a public or protected signature. Class-likes without either tag are not checked |
 | `Preset::ENUM()` | Enum declaration conventions for string-backed enums: a case must not be backed by an empty string (`case Pending = '';`), nor by a value with leading or trailing whitespace (`case Pending = ' pending';`, `"active\t"`, `' '`). Whitespace is what PHP's native `trim()` strips; whitespace inside a value (`'in progress'`) stays valid, and an empty string is reported only by the empty-value rule. `'0'`, int-backed and pure enums are accepted, and cases whose backing value the analyser cannot resolve statically are skipped. No `--fix`: changing a backing value may break APIs or persisted data |
+| `Preset::SOLID()` | Encourages focused classes, controlled extensibility, substitutable method contracts, smaller interfaces, and manageable constructor dependencies, with one structural check per principle. See [SOLID Preset](#solid-preset) |
 
 ## Initialize Presets
 
@@ -45,6 +46,7 @@ vendor/bin/structarmed init --preset=yagni
 vendor/bin/structarmed init --preset=codequality
 vendor/bin/structarmed init --preset=stability
 vendor/bin/structarmed init --preset=enum
+vendor/bin/structarmed init --preset=solid
 vendor/bin/structarmed init --preset=all
 ```
 
@@ -64,7 +66,51 @@ return Architecture::define()
         Preset::CODEQUALITY(),
         Preset::STABILITY(),
         Preset::ENUM(),
+        Preset::SOLID(),
     );
+```
+
+## SOLID Preset
+
+`Preset::SOLID()` registers one rule per SOLID principle. They are practical structural checks inspired by SOLID: they encourage the design each principle describes, and do not verify that code complies with the five principles.
+
+| Principle | Key constant | Rule | Check |
+|---|---|---|---|
+| Single responsibility | `SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT` | [`MaxExposedMethodCountRule`](../available-rules/#MaxExposedMethodCountRule) | A class declares at most 20 public and protected methods; private methods are not counted. A size heuristic, not proof of several responsibilities. |
+| Open/closed | `SolidPreset::CLASS_MUST_BE_FINAL` | [`MustBeFinalRule`](../available-rules/#MustBeFinalRule) | A concrete class no scanned class extends is `final`, so extension points are deliberate and composition is preferred over unrestricted inheritance. An opinionated policy, not a direct verification of the principle. Supports `--fix`. |
+| Liskov substitution | `SolidPreset::OVERRIDDEN_METHOD_MUST_PRESERVE_PARAMETER_NAMES` | [`OverriddenMethodMustPreserveParameterNamesRule`](../available-rules/#OverriddenMethodMustPreserveParameterNamesRule) | An overriding or implementing method keeps the parameter names of its contract, so callers using named arguments keep working. |
+| Interface segregation | `SolidPreset::INTERFACE_MAX_METHOD_COUNT` | [`MaxInterfaceMethodCountRule`](../available-rules/#MaxInterfaceMethodCountRule) | An interface declares at most 5 methods; methods of the interfaces it extends are not counted. |
+| Dependency inversion | `SolidPreset::CLASS_MAX_DEPENDENCY_COUNT` | [`MaxDependencyCountRule`](../available-rules/#MaxDependencyCountRule) | A constructor takes at most 5 parameters. A coupling heuristic: dependencies do not have to be interfaces, and dependency direction itself is enforced with [layer rules](../layers-and-rulesets/). |
+
+All arguments are optional:
+
+```php
+return Architecture::define()
+    ->withPreset(
+        Preset::SOLID(
+            maxExposedMethodCount: 20,
+            maxInterfaceMethodCount: 5,
+            maxDependencyCount: 5,
+            sourcePaths: ['src/'],
+        )
+    );
+```
+
+Without `sourcePaths`, the rules apply to the PSR-4 paths of `composer.json`. A count equal to its limit is accepted.
+
+Tune or drop a single rule with its key constant. Classes that are public extension points can be excluded from the `final` rule with `skipRule()` or [skip paths](../configuration/):
+
+```php
+use Boundwize\StructArmed\Preset\Presets\SolidPreset;
+use Boundwize\StructArmed\Rule\Rules\Class_\MaxExposedMethodCountRule;
+
+return Architecture::define()
+    ->withPreset(Preset::SOLID())
+    ->replaceRule(
+        SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT,
+        new MaxExposedMethodCountRule(layer: 'Source', maxCount: 30),
+    )
+    ->skipRule(SolidPreset::CLASS_MUST_BE_FINAL);
 ```
 
 ## Rule Key Constants

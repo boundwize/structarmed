@@ -19,13 +19,16 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function array_filter;
 use function basename;
 use function bin2hex;
 use function chdir;
+use function clearstatcache;
 use function dirname;
 use function file_exists;
 use function file_get_contents;
 use function file_put_contents;
+use function filemtime;
 use function getcwd;
 use function getenv;
 use function glob;
@@ -46,6 +49,8 @@ use function sprintf;
 use function str_replace;
 use function sys_get_temp_dir;
 use function tempnam;
+use function time;
+use function touch;
 use function unlink;
 
 use const PHP_EOL;
@@ -319,6 +324,11 @@ PHP);
             '    ->withPreset(Preset::ENUM());',
         ];
 
+        yield 'solid' => [
+            ['--preset=solid'],
+            '    ->withPreset(Preset::SOLID());',
+        ];
+
         yield 'all' => [
             ['--preset=all'],
             "    ->withPresets(\n"
@@ -332,7 +342,8 @@ PHP);
             . "        Preset::YAGNI(),\n"
             . "        Preset::CODEQUALITY(),\n"
             . "        Preset::STABILITY(),\n"
-            . "        Preset::ENUM()\n"
+            . "        Preset::ENUM(),\n"
+            . "        Preset::SOLID()\n"
             . "    );",
         ];
     }
@@ -1199,6 +1210,81 @@ PHP);
         }
     }
 
+    public function testAnalyseCommandFixKeepsCachedNodesOfFilesNoFixTouched(): void
+    {
+        $basePath = $this->createProjectDirectoryWithImplicitMethodVisibilityViolation();
+
+        file_put_contents($basePath . '/src/Bar.php', <<<'PHP'
+<?php
+
+namespace App;
+
+class Bar
+{
+    public function handle(): void
+    {
+    }
+}
+
+PHP);
+        file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Rule\Rules\Class_\MustDeclareMethodVisibilityRule;
+
+return Architecture::define()
+    ->cacheDirectory(__DIR__ . '/var/cache/structarmed')
+    ->layer('Source', 'src/')
+    ->rule('source.must_declare_method_visibility', new MustDeclareMethodVisibilityRule('Source'));
+
+PHP);
+
+        $arguments = ['structarmed', 'analyze', '--config=' . $basePath . '/structarmed.php', '--no-progress'];
+
+        try {
+            [$exitCode, $output] = $this->runApplication($arguments, $basePath);
+
+            $this->assertSame(1, $exitCode, $output);
+
+            $nodePayloads = glob($basePath . '/var/cache/structarmed/analysis-nodes-*.json') ?: [];
+            $this->assertCount(2, $nodePayloads);
+
+            // Aged, so a payload written again by the fix run is told apart
+            // from one that was kept.
+            $agedTime = time() - 3600;
+
+            foreach ($nodePayloads as $nodePayload) {
+                touch($nodePayload, $agedTime);
+            }
+
+            [$exitCode, $output] = $this->runApplication([...$arguments, '--fix'], $basePath);
+
+            $this->assertSame(0, $exitCode, $output);
+            $this->assertStringContainsString('1 violation has been fixed.', $this->withoutAnsi($output));
+            $this->assertStringContainsString('No violations found', $output);
+
+            clearstatcache();
+            $keptNodePayloads = array_filter(
+                glob($basePath . '/var/cache/structarmed/analysis-nodes-*.json') ?: [],
+                static fn (string $nodePayload): bool => filemtime($nodePayload) === $agedTime
+            );
+
+            // Bar.php is read back from its payload, only the fixed Foo.php is parsed again.
+            $this->assertCount(1, $keptNodePayloads);
+
+            // The result stored after the fix is the one a later run loads.
+            [$exitCode, $output] = $this->runApplication($arguments, $basePath);
+
+            $this->assertSame(0, $exitCode, $output);
+            $this->assertStringContainsString('No violations found', $output);
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
     public function testAnalyseCommandFixesFixableViolationsWithNoCacheOption(): void
     {
         $basePath = $this->createProjectDirectoryWithImplicitMethodVisibilityViolation();
@@ -1294,6 +1380,200 @@ JSON);
         } finally {
             unlink($basePath . '/nested/src/Invoice.php');
             rmdir($basePath . '/nested/src');
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
+    public function testAnalyseCommandFixWarnsToDumpAutoloadAfterRemovingDeletedFileFromComposerJson(): void
+    {
+        $basePath = $this->createProjectDirectory();
+
+        file_put_contents($basePath . '/composer.json', <<<'JSON'
+{
+    "autoload": {
+        "psr-4": { "App\\": "src/" },
+        "files": ["src/functions.php"]
+    },
+    "autoload-dev": {
+        "files": ["src/functions.php"]
+    }
+}
+
+JSON);
+        file_put_contents($basePath . '/src/functions.php', <<<'PHP'
+<?php
+
+namespace App;
+
+function unused(): void
+{
+}
+
+PHP);
+        file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Rule\Rules\Function_\MustBeUsedFunctionRule;
+
+return Architecture::define()
+    ->layer('Source', 'src/')
+    ->rule('source.function_must_be_used', new MustBeUsedFunctionRule('Source'));
+PHP);
+
+        try {
+            [$exitCode, $output] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyze',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--fix',
+                    '--no-progress',
+                ],
+                $basePath
+            );
+
+            $this->assertSame(0, $exitCode, $output);
+            $this->assertFileDoesNotExist($basePath . '/src/functions.php');
+            $this->assertStringContainsString(
+                'Warning: composer.json autoload changed: run "composer dump-autoload"' . PHP_EOL
+                . '  - src/functions.php removed from autoload files, autoload-dev files' . PHP_EOL,
+                $this->withoutAnsi($output)
+            );
+            $this->assertSame(<<<'JSON'
+{
+    "autoload": {
+        "psr-4": { "App\\": "src/" }
+    }
+}
+
+JSON, file_get_contents($basePath . '/composer.json'));
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
+    public function testAnalyseCommandFixDefersRemainingViolationsOfComposerJsonChangedByADeletedFile(): void
+    {
+        $basePath = $this->createProjectDirectory();
+
+        file_put_contents($basePath . '/composer.json', <<<'JSON'
+{
+    "autoload": {
+        "psr-4": { "App\\": "src/" },
+        "files": [
+            "src/functions.php"
+        ]
+    }
+}
+
+JSON);
+        file_put_contents($basePath . '/src/functions.php', <<<'PHP'
+<?php
+
+namespace App;
+
+function unused(): void
+{
+    helper();
+}
+
+PHP);
+        // Only called by unused(), so it becomes unused in the second pass.
+        file_put_contents($basePath . '/src/helper.php', <<<'PHP'
+<?php
+
+namespace App;
+
+function helper(): void
+{
+}
+
+PHP);
+        file_put_contents($basePath . '/src/Kept.php', <<<'PHP'
+<?php
+
+namespace App;
+
+final class Kept
+{
+}
+
+PHP);
+        // The recording fixer changes nothing and reports so: each call logs
+        // the composer.json violation it was handed.
+        file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Rule\FixableInterface;
+use Boundwize\StructArmed\Rule\RuleInterface;
+use Boundwize\StructArmed\Rule\Rules\Function_\MustBeUsedFunctionRule;
+use Boundwize\StructArmed\Rule\RuleViolation;
+use Boundwize\StructArmed\Util\Path;
+
+return Architecture::define()
+    ->layer('Source', 'src/')
+    ->rule('source.function_must_be_used', new MustBeUsedFunctionRule('Source'))
+    ->rule('source.composer_line', new class implements RuleInterface, FixableInterface {
+        public function appliesTo(ClassNode $classNode): bool
+        {
+            return true;
+        }
+
+        public function evaluate(ClassNode $classNode): RuleViolation
+        {
+            $lines = file(__DIR__ . '/composer.json', FILE_IGNORE_NEW_LINES);
+
+            return new RuleViolation(
+                message:   'Recorded',
+                file:      Path::normalise(__DIR__ . '/composer.json', canonicalise: true),
+                line:      count($lines),
+                className: $classNode->className,
+                layer:     $classNode->layer,
+            );
+        }
+
+        public function fix(RuleViolation $ruleViolation): bool
+        {
+            file_put_contents(__DIR__ . '/fix.log', sprintf("line %d\n", $ruleViolation->line), FILE_APPEND);
+
+            return false;
+        }
+    });
+PHP);
+
+        try {
+            [, $output] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyze',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--fix',
+                    '--no-progress',
+                ],
+                $basePath
+            );
+
+            $this->assertStringContainsString('2 violations have been fixed.', $this->withoutAnsi($output));
+            $this->assertFileDoesNotExist($basePath . '/src/functions.php');
+            $this->assertFileDoesNotExist($basePath . '/src/helper.php');
+            // Pass one deletes functions.php and takes its three lines out of
+            // composer.json, so the fixer is not handed the stale line 8 there.
+            // Pass two deletes helper.php, which leaves composer.json alone, so
+            // the fixer is handed the refreshed line right away, and once more
+            // in the pass that finds nothing left to fix.
+            $this->assertSame("line 5\nline 5\n", (string) file_get_contents($basePath . '/fix.log'));
+        } finally {
+            if (file_exists($basePath . '/fix.log')) {
+                unlink($basePath . '/fix.log');
+            }
+
             $this->removeTempDirectory($basePath);
         }
     }

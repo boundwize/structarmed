@@ -13,6 +13,7 @@ use Boundwize\StructArmed\Preset\Presets\Psr12Preset;
 use Boundwize\StructArmed\Preset\Presets\Psr15Preset;
 use Boundwize\StructArmed\Preset\Presets\Psr1Preset;
 use Boundwize\StructArmed\Preset\Presets\Psr4Preset;
+use Boundwize\StructArmed\Preset\Presets\SolidPreset;
 use Boundwize\StructArmed\Preset\Presets\StabilityPreset;
 use Boundwize\StructArmed\Preset\Presets\YagniPreset;
 
@@ -31,6 +32,8 @@ use Boundwize\StructArmed\Preset\Presets\YagniPreset;
  *   ->withPreset(Preset::CODEQUALITY())
  *   ->withPreset(Preset::STABILITY())
  *   ->withPreset(Preset::ENUM())
+ *   ->withPreset(Preset::SOLID())
+ *   ->withPreset(Preset::SOLID(maxExposedMethodCount: 30))
  *   ->withPresets(Preset::DDD(), Preset::MVC())
  */
 final class Preset
@@ -147,6 +150,23 @@ final class Preset
     ): EnumPreset {
         return new EnumPreset(
             sourcePaths: $sourcePaths,
+        );
+    }
+
+    /**
+     * @param list<string>|null $sourcePaths
+     */
+    public static function SOLID(
+        int $maxExposedMethodCount = 20,
+        int $maxInterfaceMethodCount = 5,
+        int $maxDependencyCount = 5,
+        ?array $sourcePaths = null,
+    ): SolidPreset {
+        return new SolidPreset(
+            maxExposedMethodCount:   $maxExposedMethodCount,
+            maxInterfaceMethodCount: $maxInterfaceMethodCount,
+            maxDependencyCount:      $maxDependencyCount,
+            sourcePaths:             $sourcePaths,
         );
     }
 

@@ -95,6 +95,11 @@ final class InitCommandTest extends TestCase
             '    ->withPreset(Preset::ENUM());',
         ];
 
+        yield 'solid' => [
+            ['--preset=solid'],
+            '    ->withPreset(Preset::SOLID());',
+        ];
+
         yield 'all' => [
             ['--preset=all'],
             "    ->withPresets(\n"
@@ -108,7 +113,8 @@ final class InitCommandTest extends TestCase
             . "        Preset::YAGNI(),\n"
             . "        Preset::CODEQUALITY(),\n"
             . "        Preset::STABILITY(),\n"
-            . "        Preset::ENUM()\n"
+            . "        Preset::ENUM(),\n"
+            . "        Preset::SOLID()\n"
             . "    );",
         ];
     }

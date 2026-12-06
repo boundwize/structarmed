@@ -34,6 +34,7 @@ use RuntimeException;
 use function count;
 use function explode;
 use function getenv;
+use function implode;
 use function in_array;
 use function is_dir;
 use function is_file;
@@ -260,6 +261,11 @@ final readonly class AnalyseCommand
             // To clear the in-memory Composer configuration between fix passes
             // when the persistent analysis cache is disabled.
             $composerJsonProvider = new ComposerJsonProvider();
+            // A fix that deletes a file drops it from the project composer.json
+            // too, which only this command can point the processor at.
+            PhpParserFixerProcessor::$projectBasePath = $basePath;
+            $isCacheEnabled                           = $analysisResultCache instanceof AnalysisResultCache;
+
             // Removal fixers can cascade: deleting an unused child abstraction
             // may leave its parent unused, so fix and re-analyse until a pass
             // fixes nothing. The pass cap only guards against a fixer that
@@ -272,8 +278,22 @@ final readonly class AnalyseCommand
                 }
 
                 $violationCountBeforePass = $ruleViolationCollection->count();
-                if ($analysisResultCache instanceof AnalysisResultCache) {
-                    $analysisResultCache->clear();
+                if ($isCacheEnabled) {
+                    // Node payloads are validated by content hash, so the files
+                    // no fix touched are read back instead of parsed again.
+                    $analysisResultCache->forgetFileState();
+
+                    // The payloads store layers resolved from the config and the
+                    // project composer.json: once a fix changed one of those,
+                    // none of them can be reused.
+                    $passNodeCacheNamespace = $analysisCacheMetadataFactory->analysisNodeCacheNamespace(
+                        $basePath,
+                        $analysisCacheMetadataFactory->configHash($configFile, $architecture->getImportedFiles())
+                    );
+
+                    if ($passNodeCacheNamespace !== $analysisNodeCacheNamespace) {
+                        $analysisResultCache->clear();
+                    }
                 } else {
                     // With --no-cache there is no result cache to drop the composer.json
                     // memo, so a fixer that rewrote composer.json would be re-analysed
@@ -290,7 +310,7 @@ final readonly class AnalyseCommand
                     $files
                 );
 
-                if ($analysisResultCache instanceof AnalysisResultCache) {
+                if ($isCacheEnabled) {
                     $metadata = $analysisCacheMetadataFactory->metadata(
                         $basePath,
                         $configFile,
@@ -331,8 +351,28 @@ final readonly class AnalyseCommand
             }
         }
 
+        // Taken and emptied in one go, so a later run in the same process
+        // does not report the composer.json files of this one, nor clean
+        // the project composer.json of this one.
+        $autoloadChangedComposerFiles                          = PhpParserFixerProcessor::$autoloadChangedComposerFiles;
+        PhpParserFixerProcessor::$autoloadChangedComposerFiles = [];
+        PhpParserFixerProcessor::$projectBasePath              = null;
+
         if ($reportType !== 'json' && $fixedCount > 0) {
             echo PHP_EOL . $this->fixedViolationMessage($fixedCount) . PHP_EOL;
+
+            // The generated autoloader still lists a file a fix deleted, and
+            // fails on a "files" entry, until it is dumped again.
+            foreach ($autoloadChangedComposerFiles as $composerFile => $removedFiles) {
+                echo PHP_EOL . WarningLine::render(sprintf(
+                    '%s autoload changed: run "composer dump-autoload"',
+                    Path::relativeTo($composerFile, Path::normalise($basePath, canonicalise: true))
+                )) . PHP_EOL;
+
+                foreach ($removedFiles as $removedFile => $lists) {
+                    echo sprintf('  - %s removed from %s', $removedFile, implode(', ', $lists)) . PHP_EOL;
+                }
+            }
         }
 
         if ($shouldGenerateBaseline) {
@@ -514,6 +554,15 @@ final readonly class AnalyseCommand
 
                     if ($lineCountChanged) {
                         $lineShiftedFiles[$file] = true;
+                    }
+
+                    // A fix that deleted its file may have rewritten a
+                    // composer.json too, whose remaining violations are
+                    // then as stale as those of a line-shifted file.
+                    if ($rule instanceof AbstractPhpParserFixableRule) {
+                        foreach (PhpParserFixerProcessor::$lastFixChangedComposerFiles as $composerFile) {
+                            $lineShiftedFiles[$composerFile] = true;
+                        }
                     }
                 }
             }

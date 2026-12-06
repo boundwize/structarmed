@@ -24,7 +24,7 @@ nav_order: 1
 ![macOS](https://img.shields.io/badge/macOS-supported-C084FC?logo=apple&logoColor=white&labelColor=555555)
 ![Linux](https://img.shields.io/badge/Linux-supported-FCC624?logo=linux&logoColor=black&labelColor=555555)
 
-StructArmed turns architecture decisions into executable checks. Start with presets for PSR, MVC, or DDD projects, then tune or extend the rules in native PHP.
+StructArmed turns architecture decisions into executable checks. Start with presets for PSR, MVC, DDD, or SOLID-inspired design checks, then tune or extend the rules in native PHP.
 
 <figure class="doc-screenshot">
     <img alt="StructArmed violation output" src="{{ '/assets/structarmed-showoff.svg' | relative_url }}">
@@ -51,7 +51,7 @@ StructArmed turns architecture decisions into executable checks. Start with pres
 - [Layers and Rulesets](layers-and-rulesets/) explains path-based layers, namespace-based layers, and dependency rules.
 - [Available Rules](available-rules/) lists every built-in rule class you can register, replace, or reuse.
 - [Custom Rules And Presets](custom-rules-and-presets/) covers project-specific checks and reusable architecture presets.
-- [Presets](presets/) lists the included PSR, MVC, and DDD presets.
+- [Presets](presets/) lists the included PSR, MVC, DDD, and SOLID presets.
 - [CLI](cli/) documents analyse, report, version, and baseline commands.
 - [PHPUnit Extension](phpunit-extension/) explains how to fail your test suite on architecture violations.
 - [Cache](cache/) covers analysis cache configuration.

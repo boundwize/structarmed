@@ -121,6 +121,19 @@ return Architecture::define()
     );
 ```
 
+## Reading Method Parameter Names In A Custom Rule
+
+Every `MethodNode` in `$classNode->methods` carries `$parameterNames`: the names of the parameters a named argument can address, without the `$`, in declaration order. A variadic parameter is left out, because it collects named arguments instead of being addressed by one, while `$paramCount` still counts it.
+
+```php
+foreach ($classNode->methods as $method) {
+    // find(int $id, bool $lock = false, string ...$with) gives ['id', 'lock']
+    $method->parameterNames;
+}
+```
+
+The built-in [`OverriddenMethodMustPreserveParameterNamesRule`](../available-rules/#OverriddenMethodMustPreserveParameterNamesRule) compares these names with the ones of the parent method.
+
 ## Reading @api And @internal Tags In A Custom Rule
 
 Each `ClassNode` records whether the docblock of its class, interface, trait, or enum declaration carries an `@api` or `@internal` tag:
@@ -567,6 +580,45 @@ Register it through `Architecture::rule()` like any other custom rule. The analy
 One rule class can also implement several of these interfaces at once; PHP then requires the shared methods to widen the parameter to a union type (for example `appliesTo(FunctionNode|AnonymousFunctionNode|AnonymousClassNode $node): bool`) and the rule branches on the node type inside.
 
 `RuleViolation::$className` is required, so a function rule passes the function name there (and, optionally, in the dedicated `functionName` field, which the JSON report emits as `"function"`); an anonymous-function or anonymous-class rule passes `enclosingScopeName()`, which is the enclosing class-like or named function, or `FILE_SCOPE` (`'file scope'`) for one in top-level procedural code.
+
+## Checking Nested composer.json Files
+
+`Boundwize\StructArmed\Rule\ComposerBasePathsAwareRuleInterface` extends `ComposerJsonRuleInterface` for rules that check the project's `composer.json` and nested ones. Its `composerBasePaths(string $basePath): array` method lists their directories, project first, so StructArmed can count the analysed files.
+
+Extend `AbstractComposerBasePathsRule` to resolve and iterate these directories automatically. It already implements the interface:
+
+```php
+use Boundwize\StructArmed\Rule\Rules\Composer\AbstractComposerBasePathsRule;
+use Boundwize\StructArmed\Rule\RuleViolation;
+
+final readonly class ComposerMustDeclarePackageNameRule extends AbstractComposerBasePathsRule
+{
+    /** @return list<RuleViolation> */
+    protected function evaluateComposerJson(string $basePath): array
+    {
+        $composer = $this->psr4PathResolver->composerConfig($basePath);
+
+        if ($composer === null || ! empty($composer['name'])) {
+            return [];
+        }
+
+        return [new RuleViolation(
+            message: 'composer.json must declare a package name.',
+            file: $basePath . '/composer.json',
+            line: 1,
+            className: '',
+        )];
+    }
+}
+```
+
+Pass `sourcePaths` when creating your rule:
+
+```php
+new ComposerMustDeclarePackageNameRule(sourcePaths: ['packages/Billing/src/']);
+```
+
+This checks the project file and the nearest nested `composer.json` for each source path. Without `sourcePaths`, it checks only the project file.
 
 ## Making A Custom Rule Fixable
 

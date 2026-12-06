@@ -58,6 +58,10 @@ vendor/bin/structarmed init --preset=stability
 # or a value with leading or trailing whitespace
 vendor/bin/structarmed init --preset=enum
 
+# One structural check per SOLID principle: class and interface size, final classes,
+# parameter names kept by overriding methods, constructor dependency count
+vendor/bin/structarmed init --preset=solid
+
 # Enable every preset at once
 vendor/bin/structarmed init --preset=all
 ```
@@ -127,5 +131,6 @@ return Architecture::define()
     Preset::YAGNI(),
     Preset::STABILITY(),
     Preset::ENUM(),
+    Preset::SOLID(),
 )
 ```

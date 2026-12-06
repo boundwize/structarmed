@@ -17,7 +17,12 @@
         "psr15",
         "yagni",
         "fixer",
-        "fast"
+        "patcher",
+        "fast",
+        "speed",
+        "performant",
+        "performance",
+        "high-performance"
     ],
     "homepage": "https://github.com/boundwize/structarmed",
     "license": "MIT",
@@ -33,8 +38,8 @@
         "php": "^8.2",
         "composer-runtime-api": "^2.0",
         "boundwize/jsonrecast": "^1.0",
-        "fidry/cpu-core-counter": "^1.4",
-        "nikic/php-parser": "^5.9"
+        "fidry/cpu-core-counter": "^1.5",
+        "nikic/php-parser": "^5.10"
     },
     "require-dev": {
         "boundwize/pyrameter": "^0.5",

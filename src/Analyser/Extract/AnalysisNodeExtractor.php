@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Analyser\Extract;
 
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeCollector;
+use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeTraverser;
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeVisitor;
 use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Analyser\FileAnalysisProvider;
@@ -12,7 +13,6 @@ use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\LayerResolver\ChainLayerResolver;
 use Boundwize\StructArmed\LayerResolver\LayerResolverInterface;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
-use PhpParser\NodeTraverser;
 
 use function array_push;
 use function array_slice;
@@ -73,7 +73,7 @@ final readonly class AnalysisNodeExtractor
             $withSignatures,
             $withFileReferences,
         );
-        $nodeTraverser         = new NodeTraverser(new AnalysisNodeVisitor($analysisNodeCollector));
+        $nodeTraverser         = new AnalysisNodeTraverser(new AnalysisNodeVisitor($analysisNodeCollector));
         $fileAnalyses          = [];
         $storedCounts          = [0, 0, 0, 0];
         $isCacheEnabled        = $this->analysisResultCache instanceof AnalysisResultCache;
@@ -128,6 +128,7 @@ final readonly class AnalysisNodeExtractor
             // system, since file creation hardly runs in parallel.
             if ($isCacheEnabled) {
                 $storedCounts = $this->storeFileNodes(
+                    $this->analysisResultCache,
                     $analysisNodeCollector,
                     $fileToParse,
                     $fileAnalyses[$fileToParse] ?? null,
@@ -164,6 +165,7 @@ final readonly class AnalysisNodeExtractor
      * @return array{int, int, int, int}
      */
     private function storeFileNodes(
+        AnalysisResultCache $analysisResultCache,
         AnalysisNodeCollector $analysisNodeCollector,
         string $file,
         ?FileAnalysis $fileAnalysis,
@@ -178,7 +180,7 @@ final readonly class AnalysisNodeExtractor
         $functionNodes          = $analysisNodeCollector->getFunctionNodes();
         $anonymousFunctionNodes = $analysisNodeCollector->getAnonymousFunctionNodes();
 
-        $this->analysisResultCache?->storeAnalysisNodes(
+        $analysisResultCache->storeAnalysisNodes(
             $file,
             $this->analysisNodeCacheNamespace,
             array_slice($classNodes, $classNodeCount),
