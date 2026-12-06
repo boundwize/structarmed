@@ -32,8 +32,8 @@ use Boundwize\StructArmed\Rule\Rules\Class_\EnumCaseValueMustNotBeEmptyRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\EnumCaseValueMustNotHaveSurroundingWhitespaceRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\ExtendedClassMustBeAbstractOrInstantiatedRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MaxDependencyCountRule;
+use Boundwize\StructArmed\Rule\Rules\Class_\MaxExposedMethodCountRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MaxInterfaceMethodCountRule;
-use Boundwize\StructArmed\Rule\Rules\Class_\MaxMethodCountRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MayNotExtendClassRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MustBeFinalRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MustBeUsedAbstractClassRule;
@@ -259,7 +259,7 @@ final class PresetTest extends TestCase
         $this->assertSame(['Source' => ['src/']], $architecture->getLayers());
         $this->assertSame(
             [
-                'solid.class.max_method_count'               => MaxMethodCountRule::class,
+                'solid.class.max_exposed_method_count'       => MaxExposedMethodCountRule::class,
                 'solid.class.must_be_final'                  => MustBeFinalRule::class,
                 'solid.method.must_preserve_parameter_names' => OverriddenMethodMustPreserveParameterNamesRule::class,
                 'solid.interface.max_method_count'           => MaxInterfaceMethodCountRule::class,
@@ -269,7 +269,7 @@ final class PresetTest extends TestCase
         );
         $this->assertSame(
             [
-                SolidPreset::CLASS_MAX_METHOD_COUNT,
+                SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT,
                 SolidPreset::CLASS_MUST_BE_FINAL,
                 SolidPreset::OVERRIDDEN_METHOD_MUST_PRESERVE_PARAMETER_NAMES,
                 SolidPreset::INTERFACE_MAX_METHOD_COUNT,
@@ -285,7 +285,7 @@ final class PresetTest extends TestCase
         foreach (
             [
                 [Preset::SOLID(), 21, 6, 6],
-                [Preset::SOLID(maxMethodCount: 2, maxInterfaceMethodCount: 1, maxDependencyCount: 0), 3, 2, 1],
+                [Preset::SOLID(maxExposedMethodCount: 2, maxInterfaceMethodCount: 1, maxDependencyCount: 0), 3, 2, 1],
             ] as [$solidPreset, $methodCount, $interfaceMethodCount, $dependencyCount]
         ) {
             $architecture = Architecture::define();
@@ -299,7 +299,7 @@ final class PresetTest extends TestCase
             foreach (
                 [
                     [
-                        SolidPreset::CLASS_MAX_METHOD_COUNT,
+                        SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT,
                         $this->makeNodeWithMethods('Source', $methodCount),
                         $this->makeNodeWithMethods('Source', $methodCount - 1),
                     ],
@@ -364,8 +364,8 @@ final class PresetTest extends TestCase
             array_keys($architecture->getRules())
         );
 
-        $rule = $architecture->getRules()[SolidPreset::CLASS_MAX_METHOD_COUNT];
-        $this->assertInstanceOf(MaxMethodCountRule::class, $rule);
+        $rule = $architecture->getRules()[SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT];
+        $this->assertInstanceOf(MaxExposedMethodCountRule::class, $rule);
         $this->assertTrue($rule->appliesTo($this->makeNodeWithMethods('Source[lib/]', 1)));
         $this->assertFalse($rule->appliesTo($this->makeNodeWithMethods('Source', 1)));
     }
@@ -375,13 +375,13 @@ final class PresetTest extends TestCase
         $architecture = Architecture::define()
             ->withPreset(Preset::SOLID())
             ->replaceRule(
-                SolidPreset::CLASS_MAX_METHOD_COUNT,
-                new MaxMethodCountRule(layer: 'Source', maxCount: 30),
+                SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT,
+                new MaxExposedMethodCountRule(layer: 'Source', maxCount: 30),
             )
             ->skipRule(SolidPreset::CLASS_MUST_BE_FINAL);
 
-        $rule = $architecture->getRules()[SolidPreset::CLASS_MAX_METHOD_COUNT];
-        $this->assertInstanceOf(MaxMethodCountRule::class, $rule);
+        $rule = $architecture->getRules()[SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT];
+        $this->assertInstanceOf(MaxExposedMethodCountRule::class, $rule);
         $this->assertNotInstanceOf(RuleViolation::class, $rule->evaluate($this->makeNodeWithMethods('Source', 30)));
         $this->assertInstanceOf(RuleViolation::class, $rule->evaluate($this->makeNodeWithMethods('Source', 31)));
         $this->assertCount(5, $architecture->getRules());

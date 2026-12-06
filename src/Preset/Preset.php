@@ -33,7 +33,7 @@ use Boundwize\StructArmed\Preset\Presets\YagniPreset;
  *   ->withPreset(Preset::STABILITY())
  *   ->withPreset(Preset::ENUM())
  *   ->withPreset(Preset::SOLID())
- *   ->withPreset(Preset::SOLID(maxMethodCount: 30))
+ *   ->withPreset(Preset::SOLID(maxExposedMethodCount: 30))
  *   ->withPresets(Preset::DDD(), Preset::MVC())
  */
 final class Preset
@@ -157,13 +157,13 @@ final class Preset
      * @param list<string>|null $sourcePaths
      */
     public static function SOLID(
-        int $maxMethodCount = 20,
+        int $maxExposedMethodCount = 20,
         int $maxInterfaceMethodCount = 5,
         int $maxDependencyCount = 5,
         ?array $sourcePaths = null,
     ): SolidPreset {
         return new SolidPreset(
-            maxMethodCount:          $maxMethodCount,
+            maxExposedMethodCount:   $maxExposedMethodCount,
             maxInterfaceMethodCount: $maxInterfaceMethodCount,
             maxDependencyCount:      $maxDependencyCount,
             sourcePaths:             $sourcePaths,

@@ -52,9 +52,10 @@ final class SolidPresetAnalysisTest extends TestCase
     private const EXPECTED = [
         'solid.class.max_dependency_count: UserService.php:5 '
         . 'Class [App\UserService] has 3 constructor dependencies, maximum allowed is 2',
-        'solid.class.max_method_count: UserRepository.php:5 '
-        . 'Class [App\UserRepository] has 6 methods, maximum allowed is 3',
-        'solid.class.max_method_count: UserService.php:5 Class [App\UserService] has 4 methods, maximum allowed is 3',
+        'solid.class.max_exposed_method_count: UserRepository.php:5 '
+        . 'Class [App\UserRepository] has 5 public and protected methods, maximum allowed is 3',
+        'solid.class.max_exposed_method_count: UserService.php:5 '
+        . 'Class [App\UserService] has 4 public and protected methods, maximum allowed is 3',
         'solid.class.must_be_final: UserService.php:5 Class [App\UserService] must be declared final [fixable]',
         'solid.interface.max_method_count: RepositoryInterface.php:5 '
         . 'Interface [App\RepositoryInterface] has 3 methods, maximum allowed is 2',
@@ -98,10 +99,15 @@ final class SolidPresetAnalysisTest extends TestCase
         $withoutSolid   = Architecture::define()->withPreset(Preset::CODEQUALITY(sourcePaths: ['src/']));
         $withSolid      = Architecture::define()->withPresets(
             Preset::CODEQUALITY(sourcePaths: ['src/']),
-            Preset::SOLID(maxMethodCount: 3, maxInterfaceMethodCount: 2, maxDependencyCount: 2, sourcePaths: ['src/']),
+            Preset::SOLID(
+                maxExposedMethodCount: 3,
+                maxInterfaceMethodCount: 2,
+                maxDependencyCount: 2,
+                sourcePaths: ['src/'],
+            ),
         );
         $skippedSolid   = $this->solidArchitecture()->skipRules([
-            SolidPreset::CLASS_MAX_METHOD_COUNT,
+            SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT,
             SolidPreset::CLASS_MUST_BE_FINAL,
             SolidPreset::OVERRIDDEN_METHOD_MUST_PRESERVE_PARAMETER_NAMES,
             SolidPreset::INTERFACE_MAX_METHOD_COUNT,
@@ -168,7 +174,12 @@ final class SolidPresetAnalysisTest extends TestCase
     private function solidArchitecture(): Architecture
     {
         return Architecture::define()->withPreset(
-            Preset::SOLID(maxMethodCount: 3, maxInterfaceMethodCount: 2, maxDependencyCount: 2, sourcePaths: ['src/'])
+            Preset::SOLID(
+                maxExposedMethodCount: 3,
+                maxInterfaceMethodCount: 2,
+                maxDependencyCount: 2,
+                sourcePaths: ['src/'],
+            )
         );
     }
 
@@ -320,6 +331,10 @@ final class SolidPresetAnalysisTest extends TestCase
                     }
 
                     public function register(): void
+                    {
+                    }
+
+                    public function rename(): void
                     {
                     }
 

@@ -8,16 +8,17 @@ use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Rule\RuleInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
 
-use function count;
 use function sprintf;
 
 /**
- * Limits the methods a class declares itself, whatever their visibility:
- * inherited methods and methods imported from traits are not counted.
+ * Limits the public and protected methods a class declares itself: private
+ * methods are not counted, since they are usually extracted from another
+ * method rather than a further responsibility. Inherited methods and methods
+ * imported from traits are not counted either.
  * A structural hint that a class may have more than one responsibility,
  * not proof of it.
  */
-final readonly class MaxMethodCountRule implements RuleInterface
+final readonly class MaxExposedMethodCountRule implements RuleInterface
 {
     public function __construct(
         private string $layer,
@@ -32,7 +33,13 @@ final readonly class MaxMethodCountRule implements RuleInterface
 
     public function evaluate(ClassNode $classNode): ?RuleViolation
     {
-        $count = count($classNode->methods);
+        $count = 0;
+
+        foreach ($classNode->methods as $method) {
+            if ($method->visibility !== 'private') {
+                ++$count;
+            }
+        }
 
         if ($count <= $this->maxCount) {
             return null;
@@ -40,7 +47,7 @@ final readonly class MaxMethodCountRule implements RuleInterface
 
         return new RuleViolation(
             message:   sprintf(
-                'Class [%s] has %d methods, maximum allowed is %d',
+                'Class [%s] has %d public and protected methods, maximum allowed is %d',
                 $classNode->className,
                 $count,
                 $this->maxCount
