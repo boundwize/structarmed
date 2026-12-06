@@ -666,11 +666,13 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 return null;
 
             // The backtick operator is identical to shell_exec(), so a ban on
-            // that function covers it too. Like the language constructs
-            // below, it is recorded on the active scopes only: outside every
-            // class-like and function-like there is nothing to record it on.
+            // that function covers it too. It is recorded on the active
+            // scopes only, so outside every class-like and function-like the
+            // name is not built at all.
             case ShellExec::class:
-                $this->addFunctionCallName(new FullyQualified('shell_exec'));
+                if ($this->activeClassLikeAnalyses !== [] || $this->activeFunctionLikeAnalyses !== []) {
+                    $this->addFunctionCallName(new FullyQualified('shell_exec'));
+                }
 
                 return null;
 
