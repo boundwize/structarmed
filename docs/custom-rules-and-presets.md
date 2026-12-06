@@ -121,6 +121,19 @@ return Architecture::define()
     );
 ```
 
+## Reading Method Parameter Names In A Custom Rule
+
+Every `MethodNode` in `$classNode->methods` carries `$parameterNames`: the names of the parameters a named argument can address, without the `$`, in declaration order. A variadic parameter is left out, because it collects named arguments instead of being addressed by one, while `$paramCount` still counts it.
+
+```php
+foreach ($classNode->methods as $method) {
+    // find(int $id, bool $lock = false, string ...$with) gives ['id', 'lock']
+    $method->parameterNames;
+}
+```
+
+The built-in [`OverriddenMethodMustPreserveParameterNamesRule`](../available-rules/#OverriddenMethodMustPreserveParameterNamesRule) compares these names with the ones of the parent method.
+
 ## Reading @api And @internal Tags In A Custom Rule
 
 Each `ClassNode` records whether the docblock of its class, interface, trait, or enum declaration carries an `@api` or `@internal` tag:

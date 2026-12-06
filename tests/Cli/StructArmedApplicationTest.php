@@ -324,6 +324,11 @@ PHP);
             '    ->withPreset(Preset::ENUM());',
         ];
 
+        yield 'solid' => [
+            ['--preset=solid'],
+            '    ->withPreset(Preset::SOLID());',
+        ];
+
         yield 'all' => [
             ['--preset=all'],
             "    ->withPresets(\n"
@@ -337,7 +342,8 @@ PHP);
             . "        Preset::YAGNI(),\n"
             . "        Preset::CODEQUALITY(),\n"
             . "        Preset::STABILITY(),\n"
-            . "        Preset::ENUM()\n"
+            . "        Preset::ENUM(),\n"
+            . "        Preset::SOLID()\n"
             . "    );",
         ];
     }

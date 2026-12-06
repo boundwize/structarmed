@@ -68,7 +68,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 26;
+    public const FORMAT_VERSION = 27;
 
     private readonly string $cacheDirectory;
 
@@ -1181,7 +1181,7 @@ final class AnalysisResultCache
      * FORMAT_VERSION, or a same-length reorder would load silently with
      * the wrong values.
      *
-     * @return array{string, string, bool, bool, int, int, int, bool, int, bool}
+     * @return array{string, string, bool, bool, int, int, int, bool, int, bool, list<string>}
      */
     private function methodNodeToArray(MethodNode $methodNode): array
     {
@@ -1196,6 +1196,7 @@ final class AnalysisResultCache
             $methodNode->hasExplicitVisibility,
             $methodNode->line,
             $methodNode->isMagic,
+            $methodNode->parameterNames,
         ];
     }
 
@@ -1283,7 +1284,7 @@ final class AnalysisResultCache
      */
     private function methodNodeFromArray(array $method): ?MethodNode
     {
-        if (count($method) !== 10 || ! array_is_list($method)) {
+        if (count($method) !== 11 || ! array_is_list($method)) {
             return null;
         }
 
@@ -1298,6 +1299,7 @@ final class AnalysisResultCache
             $hasExplicitVisibility,
             $line,
             $isMagic,
+            $parameterNames,
         ] = $method;
 
         if (
@@ -1311,6 +1313,7 @@ final class AnalysisResultCache
             || ! is_bool($hasExplicitVisibility)
             || ! is_int($line)
             || ! is_bool($isMagic)
+            || ! $this->isStringArray($parameterNames)
         ) {
             return null;
         }
@@ -1326,6 +1329,7 @@ final class AnalysisResultCache
             hasExplicitVisibility: $hasExplicitVisibility,
             line:                  $line,
             isMagic:               $isMagic,
+            parameterNames:        array_values($parameterNames),
         );
     }
 

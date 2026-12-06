@@ -2778,6 +2778,49 @@ PHP;
         $this->assertSame('bar', $classNode->methods[0]->name);
     }
 
+    public function testCollectsParameterNamesInDeclarationOrderWithoutTheVariadicOne(): void
+    {
+        $classNode = $this->collect(<<<'PHP'
+            <?php
+
+            abstract class Foo
+            {
+                public function __construct(private int $id, protected string $label = '')
+                {
+                }
+
+                abstract protected static function find(int $id, array &$found, ?string $type = null): ?object;
+
+                public function push(string $first, string ...$rest): void
+                {
+                }
+
+                public function all(...$items): array
+                {
+                    return $items;
+                }
+
+                public function none(): void
+                {
+                }
+            }
+
+            PHP);
+
+        $this->assertSame(
+            [
+                '__construct' => ['id', 'label'],
+                'find'        => ['id', 'found', 'type'],
+                'push'        => ['first'],
+                'all'         => [],
+                'none'        => [],
+            ],
+            array_column($classNode->methods, 'parameterNames', 'name')
+        );
+        // The variadic parameter still counts as a parameter
+        $this->assertSame(2, $classNode->methods[2]->paramCount);
+    }
+
     public function testCollectsMagicMethodFlag(): void
     {
         $classNode = $this->collect(
