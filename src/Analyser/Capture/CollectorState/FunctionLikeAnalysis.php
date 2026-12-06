@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser\Capture\CollectorState;
 
-use PhpParser\Node\FunctionLike;
+use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Name;
+use PhpParser\Node\Stmt\Function_;
 
 /**
  * Body-level facts collected while traversing a named function, closure, or
@@ -35,7 +37,7 @@ final class FunctionLikeAnalysis
     public bool $requiresObjectBinding = false;
 
     public function __construct(
-        public readonly FunctionLike $functionLike,
+        public readonly Function_|Closure|ArrowFunction $functionLike,
         public readonly ?string $enclosingClassName,
         public readonly ?string $enclosingFunctionName,
     ) {

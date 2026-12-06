@@ -72,7 +72,6 @@ use PhpParser\Node\Scalar\Float_;
 use PhpParser\Node\Scalar\Int_;
 use PhpParser\Node\Scalar\MagicConst\Namespace_ as NamespaceMagicConst;
 use PhpParser\Node\Scalar\String_;
-use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\Case_;
 use PhpParser\Node\Stmt\Catch_;
 use PhpParser\Node\Stmt\Class_;
@@ -654,9 +653,17 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             // Class-like member statements. Enum cases are collected on
             // leaving the enum instead, see collectEnumCases().
             case Property::class:
+                $this->collectProperty($node);
+
+                return null;
+
             case ClassConst::class:
+                $this->collectClassConst($node);
+
+                return null;
+
             case TraitUse::class:
-                $this->collectMember($node);
+                $this->collectTraitUse($node);
 
                 return null;
 
@@ -930,7 +937,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      * Members other than methods carry no body facts, so they are recorded
      * completely the moment the traverser enters them.
      */
-    private function collectMember(Stmt $stmt): void
+    private function collectProperty(Property $property): void
     {
         $analysis = $this->declaringClassLikeAnalysis();
 
@@ -938,62 +945,72 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             return;
         }
 
-        if ($stmt instanceof Property) {
-            $visibility            = $this->resolveVisibilityName($stmt);
-            $hasExplicitVisibility = VisibilityFlagChecker::hasExplicitVisibilityFlag($stmt->flags);
+        $visibility            = $this->resolveVisibilityName($property);
+        $hasExplicitVisibility = VisibilityFlagChecker::hasExplicitVisibilityFlag($property->flags);
 
-            foreach ($stmt->props as $prop) {
-                if ($this->withSignatures) {
-                    $this->collectSignatures(
-                        $analysis,
-                        $stmt->type,
-                        (string) $prop->name,
-                        ClassSignature::PROPERTY,
-                        $visibility
-                    );
-                }
-
-                $analysis->properties[] = new PropertyNode(
-                    name:                 (string) $prop->name,
-                    visibility:           $visibility,
-                    hasExplicitVisibility: $hasExplicitVisibility,
-                    line:                 $prop->getStartLine(),
+        foreach ($property->props as $prop) {
+            if ($this->withSignatures) {
+                $this->collectSignatures(
+                    $analysis,
+                    $property->type,
+                    (string) $prop->name,
+                    ClassSignature::PROPERTY,
+                    $visibility
                 );
             }
 
+            $analysis->properties[] = new PropertyNode(
+                name:                 (string) $prop->name,
+                visibility:           $visibility,
+                hasExplicitVisibility: $hasExplicitVisibility,
+                line:                 $prop->getStartLine(),
+            );
+        }
+    }
+
+    /** @see collectProperty() */
+    private function collectClassConst(ClassConst $classConst): void
+    {
+        $analysis = $this->declaringClassLikeAnalysis();
+
+        if (! $analysis instanceof ClassLikeAnalysis) {
             return;
         }
 
-        if ($stmt instanceof ClassConst) {
-            $visibility            = $this->resolveVisibilityName($stmt);
-            $hasExplicitVisibility = VisibilityFlagChecker::hasExplicitVisibilityFlag($stmt->flags);
+        $visibility            = $this->resolveVisibilityName($classConst);
+        $hasExplicitVisibility = VisibilityFlagChecker::hasExplicitVisibilityFlag($classConst->flags);
 
-            foreach ($stmt->consts as $const) {
-                if ($this->withSignatures) {
-                    $this->collectSignatures(
-                        $analysis,
-                        $stmt->type,
-                        (string) $const->name,
-                        ClassSignature::CONSTANT,
-                        $visibility
-                    );
-                }
-
-                $analysis->constants[] = new ConstantNode(
-                    name:                 (string) $const->name,
-                    visibility:           $visibility,
-                    hasExplicitVisibility: $hasExplicitVisibility,
-                    line:                 $const->getStartLine(),
+        foreach ($classConst->consts as $const) {
+            if ($this->withSignatures) {
+                $this->collectSignatures(
+                    $analysis,
+                    $classConst->type,
+                    (string) $const->name,
+                    ClassSignature::CONSTANT,
+                    $visibility
                 );
             }
 
+            $analysis->constants[] = new ConstantNode(
+                name:                 (string) $const->name,
+                visibility:           $visibility,
+                hasExplicitVisibility: $hasExplicitVisibility,
+                line:                 $const->getStartLine(),
+            );
+        }
+    }
+
+    /** @see collectProperty() */
+    private function collectTraitUse(TraitUse $traitUse): void
+    {
+        $analysis = $this->declaringClassLikeAnalysis();
+
+        if (! $analysis instanceof ClassLikeAnalysis || $analysis->isInterface) {
             return;
         }
 
-        if ($stmt instanceof TraitUse && ! $analysis->isInterface) {
-            foreach ($stmt->traits as $trait) {
-                $analysis->traits[] = $trait->toString();
-            }
+        foreach ($traitUse->traits as $trait) {
+            $analysis->traits[] = $trait->toString();
         }
     }
 
@@ -1121,7 +1138,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      * and its imports belong to the file, not to each of them. Only what the
      * signature and body reference is recorded.
      */
-    private function startFunctionLikeAnalysis(FunctionLike $functionLike): void
+    private function startFunctionLikeAnalysis(Function_|Closure|ArrowFunction $functionLike): void
     {
         $functionLikeAnalysis = new FunctionLikeAnalysis(
             $functionLike,
@@ -2022,6 +2039,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $implements           = $this->collectImplements($classLike);
         $interfaceExtends     = $this->collectInterfaceExtends($classLike);
         [$isApi, $isInternal] = $this->detectDocBlockTags($classLike);
+        $isClass              = $classLike instanceof Class_;
+        $isEnum               = $classLike instanceof Enum_;
 
         $this->classNodes[] = new ClassNode(
             className:          $className,
@@ -2029,10 +2048,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             line:               $classLike->getStartLine(),
             layer:              $layer,
             extends:            $classLikeAnalysis->parent,
-            isAbstract:        $classLike instanceof Class_ && $classLike->isAbstract(),
-            isFinal:            $classLike instanceof Class_ && $classLike->isFinal(),
+            isAbstract:        $isClass && $classLike->isAbstract(),
+            isFinal:            $isClass && $classLike->isFinal(),
             isInterface:        $classLike instanceof Interface_,
-            isReadonly:         $classLike instanceof Class_ && $classLike->isReadonly(),
+            isReadonly:         $isClass && $classLike->isReadonly(),
             isTrait:            $classLike instanceof Trait_,
             dependencies:       $analysis['dependencies'],
             implements:         $implements,
@@ -2044,10 +2063,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             superglobals:       $analysis['superglobals'],
             languageConstructs: $analysis['languageConstructs'],
             layers:             $layers,
-            isEnum:             $classLike instanceof Enum_,
+            isEnum:             $isEnum,
             interfaceExtends:   $interfaceExtends,
             enumCases:          $analysis['enumCases'],
-            enumBackingType:    $classLike instanceof Enum_ && $classLike->scalarType instanceof Identifier
+            enumBackingType:    $isEnum && $classLike->scalarType instanceof Identifier
                                     ? $classLike->scalarType->toLowerString()
                                     : null,
             nonClassDependencies: $analysis['nonClassDependencies'],
@@ -2146,8 +2165,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             line:                  $functionLike->getStartLine(),
             layer:                 $layer,
             isArrowFunction:       $functionLike instanceof ArrowFunction,
-            isStatic:              ($functionLike instanceof Closure || $functionLike instanceof ArrowFunction)
-                                       && $functionLike->static,
+            isStatic:              $functionLike->static,
             enclosingClassName:    $functionLikeAnalysis->enclosingClassName,
             enclosingFunctionName: $functionLikeAnalysis->enclosingFunctionName,
             usesThis:              $functionLikeAnalysis->usesThis,
