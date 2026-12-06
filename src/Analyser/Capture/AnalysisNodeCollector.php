@@ -210,32 +210,6 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     ];
 
     /**
-     * Node classes counted as cyclomatic-complexity branches. The parser only
-     * ever instantiates these exact classes, so a single ::class hash lookup
-     * replaces an instanceof chain on the per-node hot path.
-     */
-    private const COMPLEXITY_BRANCH_NODES = [
-        If_::class                   => true,
-        ElseIf_::class               => true,
-        For_::class                  => true,
-        Foreach_::class              => true,
-        While_::class                => true,
-        Do_::class                   => true,
-        Case_::class                 => true,
-        Catch_::class                => true,
-        Ternary::class               => true,
-        BooleanAnd::class            => true,
-        BooleanOr::class             => true,
-        LogicalAnd::class            => true,
-        LogicalOr::class             => true,
-        Coalesce::class              => true,
-        AssignCoalesce::class        => true,
-        NullsafeMethodCall::class    => true,
-        NullsafePropertyFetch::class => true,
-        MatchArm::class              => true,
-    ];
-
-    /**
      * Node classes that map to a fixed language-construct name. Exit_ and
      * Include_ are handled separately: their names depend on node data.
      */
@@ -247,73 +221,6 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         Unset_::class => 'unset',
         Eval_::class  => 'eval',
         List_::class  => 'list',
-    ];
-
-    /**
-     * Class-like member statements collected on enter, see collectMember().
-     * Enum cases are collected on leaving the enum instead, see
-     * collectEnumCases().
-     */
-    private const MEMBER_NODES = [
-        Property::class   => true,
-        ClassConst::class => true,
-        TraitUse::class   => true,
-    ];
-
-    /**
-     * Every node class enterNode() acts on: the scope-tracking statements,
-     * function-likes, and everything collectNodeAnalysis() records. The
-     * parser only ever instantiates these exact classes, so a single ::class
-     * hash lookup lets the large majority of nodes (identifiers, arguments,
-     * most scalars, assignments, ...) return before any instanceof check.
-     */
-    private const ENTER_NODES = self::COMPLEXITY_BRANCH_NODES
-        + self::LANGUAGE_CONSTRUCT_NODES
-        + self::MEMBER_NODES
-        + [
-            Namespace_::class     => true,
-            Use_::class           => true,
-            GroupUse::class       => true,
-            Function_::class      => true,
-            Class_::class         => true,
-            Interface_::class     => true,
-            Trait_::class         => true,
-            Enum_::class          => true,
-            ClassMethod::class    => true,
-            Closure::class        => true,
-            ArrowFunction::class  => true,
-            String_::class        => true,
-            Concat::class         => true,
-            Int_::class           => true,
-            Float_::class         => true,
-            FullyQualified::class => true,
-            ConstFetch::class     => true,
-            Variable::class       => true,
-            FuncCall::class       => true,
-            Exit_::class          => true,
-            ShellExec::class      => true,
-            Include_::class       => true,
-            Attribute::class      => true,
-        ];
-
-    /**
-     * Every node class leaveNode() acts on, see ENTER_NODES.
-     */
-    private const LEAVE_NODES = [
-        Closure::class            => true,
-        ArrowFunction::class      => true,
-        New_::class               => true,
-        Concat::class             => true,
-        StaticCall::class         => true,
-        MethodCall::class         => true,
-        NullsafeMethodCall::class => true,
-        ClassMethod::class        => true,
-        Property::class           => true,
-        Function_::class          => true,
-        Class_::class             => true,
-        Interface_::class         => true,
-        Trait_::class             => true,
-        Enum_::class              => true,
     ];
 
     /** @var list<ClassNode> */
@@ -598,38 +505,101 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
     public function enterNode(Node $node): ?int
     {
-        if (! isset(self::ENTER_NODES[$node::class])) {
-            return null;
-        }
+        // The parser only ever instantiates these exact classes, so a single
+        // jump on the class name replaces an instanceof chain, and the large
+        // majority of nodes (identifiers, arguments, assignments, ...) match
+        // no case at all.
+        switch ($node::class) {
+            // Only `$this` and superglobals are recorded; outside a class-like
+            // or function-like scope both handlers record nothing, so no
+            // scope check is needed.
+            case Variable::class:
+                if ($node->name === 'this') {
+                    $this->markThisUsage();
+                } elseif (is_string($node->name) && isset(self::SUPERGLOBALS[$node->name])) {
+                    $this->addSuperglobal('$' . $node->name);
+                }
 
-        // This ordering is about the instanceof tests in this method, not the
-        // traversal: the traverser still enters a statement before the
-        // expressions inside it. Variable is the most frequent node class, so
-        // testing it first spares every variable the Stmt and FunctionLike
-        // checks and the collectNodeAnalysis() call. Only `$this` and
-        // superglobals are recorded; outside a class-like or function-like
-        // scope both handlers record nothing, so no scope check is needed.
-        if ($node instanceof Variable) {
-            if ($node->name === 'this') {
-                $this->markThisUsage();
-            } elseif (is_string($node->name) && isset(self::SUPERGLOBALS[$node->name])) {
-                $this->addSuperglobal('$' . $node->name);
-            }
+                return null;
 
-            return null;
-        }
+            // A class-name-shaped string literal may feed `new $class`,
+            // `$obj instanceof $class`, class_exists(), container ids, and so
+            // on. Whether it appears inside a class-like or in procedural
+            // code, treat it as a file-level reference so the named
+            // class-like stays alive.
+            case String_::class:
+                if (! $node->hasAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE)) {
+                    $this->collectStringReference($node->value);
+                }
 
-        // The scope-tracking node types are all statements, so the far more
-        // frequent expression/name/identifier nodes skip their checks with a
-        // single instanceof.
-        if ($node instanceof Stmt) {
-            if ($node instanceof Namespace_) {
+                return null;
+
+            case FullyQualified::class:
+                $this->collectFullyQualifiedName($node);
+
+                return null;
+
+            case Int_::class:
+            case Float_::class:
+                if ($this->withFileAnalysis) {
+                    $this->collectNumericLiteral($node);
+                }
+
+                return null;
+
+            case ConstFetch::class:
+                $this->collectConstantFetch($node);
+
+                return null;
+
+            case FuncCall::class:
+                $this->collectFunctionCall($node);
+
+                return null;
+
+            case Concat::class:
+                $this->markConcatOperands($node);
+
+                return null;
+
+            // Cyclomatic-complexity branches. Outside a method and a
+            // function-like there is nothing to count them for.
+            case If_::class:
+            case ElseIf_::class:
+            case For_::class:
+            case Foreach_::class:
+            case While_::class:
+            case Do_::class:
+            case Case_::class:
+            case Catch_::class:
+            case Ternary::class:
+            case BooleanAnd::class:
+            case BooleanOr::class:
+            case LogicalAnd::class:
+            case LogicalOr::class:
+            case Coalesce::class:
+            case AssignCoalesce::class:
+            case NullsafeMethodCall::class:
+            case NullsafePropertyFetch::class:
+            case MatchArm::class:
+                foreach ($this->activeMethodAnalyses as $activeMethodAnalysis) {
+                    $activeMethodAnalysis->cyclomaticComplexity++;
+                }
+
+                $activeFunctionLikeCount = count($this->activeFunctionLikeAnalyses);
+
+                if ($activeFunctionLikeCount > 0) {
+                    $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1]->cyclomaticComplexity++;
+                }
+
+                return null;
+
+            case Namespace_::class:
                 $this->namespaceAnalysis = new NamespaceAnalysis((string) $node->name);
 
                 return null;
-            }
 
-            if ($node instanceof Use_) {
+            case Use_::class:
                 foreach ($node->uses as $use) {
                     $name = $use->name->toString();
 
@@ -641,9 +611,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 }
 
                 return NodeVisitor::DONT_TRAVERSE_CHILDREN;
-            }
 
-            if ($node instanceof GroupUse) {
+            case GroupUse::class:
                 $prefix = $node->prefix->toString();
 
                 foreach ($node->uses as $use) {
@@ -661,154 +630,184 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 }
 
                 return NodeVisitor::DONT_TRAVERSE_CHILDREN;
-            }
 
-            if ($node instanceof Function_) {
+            case Function_::class:
+            case Closure::class:
+            case ArrowFunction::class:
                 $this->startFunctionLikeAnalysis($node);
 
                 return null;
-            }
 
-            if ($node instanceof ClassLike) {
+            case Class_::class:
+            case Interface_::class:
+            case Trait_::class:
+            case Enum_::class:
                 $this->startClassLikeAnalysis($node);
 
                 return null;
-            }
 
-            if ($node instanceof ClassMethod) {
+            case ClassMethod::class:
                 $this->activeMethodAnalyses[] = new MethodAnalysis($node->name->toLowerString(), $node->isStatic());
 
                 return null;
-            }
 
-            if (isset(self::MEMBER_NODES[$node::class])) {
+            // Class-like member statements. Enum cases are collected on
+            // leaving the enum instead, see collectEnumCases().
+            case Property::class:
+            case ClassConst::class:
+            case TraitUse::class:
                 $this->collectMember($node);
 
                 return null;
-            }
-        } elseif ($node instanceof FunctionLike) {
-            $this->startFunctionLikeAnalysis($node);
 
-            return null;
+            case Attribute::class:
+                $this->collectAttribute($node);
+
+                return null;
+
+            // The backtick operator is identical to shell_exec(), so a ban on
+            // that function covers it too. Like the language constructs
+            // below, it is recorded on the active scopes only: outside every
+            // class-like and function-like there is nothing to record it on.
+            case ShellExec::class:
+                $this->addFunctionCallName(new FullyQualified('shell_exec'));
+
+                return null;
+
+            case Exit_::class:
+                $this->addLanguageConstruct(
+                    $node->getAttribute('kind') === Exit_::KIND_DIE
+                        ? 'die'
+                        : 'exit'
+                );
+
+                return null;
+
+            case Include_::class:
+                $this->addLanguageConstruct(match ($node->type) {
+                    Include_::TYPE_REQUIRE      => 'require',
+                    Include_::TYPE_INCLUDE_ONCE => 'include_once',
+                    Include_::TYPE_REQUIRE_ONCE => 'require_once',
+                    default                     => 'include',
+                });
+
+                return null;
+
+            case Echo_::class:
+            case Print_::class:
+            case Isset_::class:
+            case Empty_::class:
+            case Unset_::class:
+            case Eval_::class:
+            case List_::class:
+                $this->addLanguageConstruct(self::LANGUAGE_CONSTRUCT_NODES[$node::class]);
+
+                return null;
         }
-
-        $this->collectNodeAnalysis($node);
 
         return null;
     }
 
     public function leaveNode(Node $node): null
     {
-        if (! isset(self::LEAVE_NODES[$node::class])) {
-            return null;
-        }
-
-        // Both instantiation handlers run on leave, once the NameResolver
-        // has resolved the nested name nodes (e.g. Base::class inside the
-        // class expression). They only match expressions, and ClassMethod /
-        // ClassLike are statements, so one instanceof splits the two groups.
-        if ($node instanceof Expr) {
-            if ($node instanceof Closure || $node instanceof ArrowFunction) {
+        // Exact classes only, see enterNode(). The instantiation and call
+        // handlers run on leave, once the NameResolver has resolved the
+        // nested name nodes (e.g. Base::class inside the class expression).
+        switch ($node::class) {
+            case Closure::class:
+            case ArrowFunction::class:
+            case Function_::class:
                 $this->finishFunctionLikeAnalysis();
 
                 return null;
-            }
 
             // Instantiations are tracked separately from plain references:
             // `new` on an abstract class is fatal, so instantiation is the one
             // usage that requires an extended class to stay concrete — type
             // hints, instanceof checks, and ::class constants all keep working
             // once a class becomes abstract.
-            if ($node instanceof New_) {
+            case New_::class:
                 $this->collectInstantiation($node);
 
                 return null;
-            }
 
             // Left after its operands, once the NameResolver has resolved
             // the names of the `X::class` operands.
-            if ($node instanceof Concat) {
+            case Concat::class:
                 $this->collectConcatReference($node);
 
                 return null;
-            }
 
-            // The exact-class LEAVE_NODES filter and the returns above leave
-            // only these three call nodes on this path.
-            /** @phpstan-var StaticCall|MethodCall|NullsafeMethodCall $node */
-            $this->collectObjectBindingRequirement($node);
-
-            if ($node instanceof StaticCall) {
+            case StaticCall::class:
+                $this->collectObjectBindingRequirement(ObjectBoundAnonymousFunction::fromStaticCall($node));
                 $this->collectImplicitThisMethodCall($node);
 
                 return null;
-            }
 
-            // A ReflectionClass construction call instantiates the reflected
-            // class when the reflection target is statically resolvable. The
-            // `new` receiver is checked first: it is the rare shape, so the
-            // common method call skips the name lowering entirely.
-            if (
-                $node->var instanceof New_
-                && $node->name instanceof Identifier
-                && isset(self::REFLECTION_CONSTRUCTION_METHODS[$node->name->toLowerString()])
-            ) {
-                $this->collectReflectionInstantiation($node->var);
-            }
+            case MethodCall::class:
+            case NullsafeMethodCall::class:
+                $this->collectObjectBindingRequirement(ObjectBoundAnonymousFunction::fromMethodCall($node));
 
-            return null;
-        }
+                // A ReflectionClass construction call instantiates the reflected
+                // class when the reflection target is statically resolvable. The
+                // `new` receiver is checked first: it is the rare shape, so the
+                // common method call skips the name lowering entirely.
+                if (
+                    $node->var instanceof New_
+                    && $node->name instanceof Identifier
+                    && isset(self::REFLECTION_CONSTRUCTION_METHODS[$node->name->toLowerString()])
+                ) {
+                    $this->collectReflectionInstantiation($node->var);
+                }
 
-        if ($node instanceof ClassMethod) {
-            $this->finishMethodAnalysis($node);
+                return null;
 
-            return null;
-        }
+            case ClassMethod::class:
+                $this->finishMethodAnalysis($node);
 
-        // Left after its hooks, once the NameResolver has resolved their
-        // parameter types; the rest of the property is collected on enter.
-        if ($node instanceof Property) {
-            $analysis = $this->declaringClassLikeAnalysis();
+                return null;
 
-            if ($this->withSignatures && $analysis instanceof ClassLikeAnalysis) {
-                $this->collectSetHookSignatures($analysis, $node);
-            }
+            // Left after its hooks, once the NameResolver has resolved their
+            // parameter types; the rest of the property is collected on enter.
+            case Property::class:
+                if ($this->withSignatures) {
+                    $analysis = $this->declaringClassLikeAnalysis();
 
-            return null;
-        }
+                    if ($analysis instanceof ClassLikeAnalysis) {
+                        $this->collectSetHookSignatures($analysis, $node);
+                    }
+                }
 
-        if ($node instanceof Function_) {
-            $this->finishFunctionLikeAnalysis();
+                return null;
 
-            return null;
-        }
+            case Class_::class:
+                /** @var ClassLikeAnalysis $analysis */
+                $analysis = array_pop($this->activeClassLikeAnalyses);
 
-        // Every remaining LEAVE_NODES entry is a class-like statement.
-        /** @phpstan-var ClassLike $node */
+                // Anonymous classes never become ClassNodes, but the class they
+                // extend, the interfaces they implement, and the traits they use
+                // are still used within the scanned paths, and their members and
+                // body facts are collected like a named class's. Its own
+                // (nameless) entry is already popped, so the innermost active
+                // names are the named scopes declaring it; they also resolve
+                // its layer, as they do for an anonymous function.
+                $this->fileClassLikes[] = $node->isAnonymous()
+                    ? [$node, $analysis, $this->innermostActiveClassLikeName(), $this->innermostActiveFunctionName()]
+                    : [$node, $analysis, null, null];
 
-        if ($node instanceof Enum_) {
-            $this->collectEnumCases($node);
-        }
+                return null;
 
-        /** @var ClassLikeAnalysis $analysis */
-        $analysis = array_pop($this->activeClassLikeAnalyses);
+            case Enum_::class:
+                $this->collectEnumCases($node);
+                // no break
+            case Interface_::class:
+            case Trait_::class:
+                /** @var ClassLikeAnalysis $analysis */
+                $analysis = array_pop($this->activeClassLikeAnalyses);
 
-        // Anonymous classes never become ClassNodes, but the class they
-        // extend, the interfaces they implement, and the traits they use
-        // are still used within the scanned paths, and their members and
-        // body facts are collected like a named class's.
-        if ($node instanceof Class_ && $node->isAnonymous()) {
-            // Its own (nameless) entry is already popped, so the innermost
-            // active names are the named scopes declaring it; they also
-            // resolve its layer, as they do for an anonymous function.
-            $this->fileClassLikes[] = [
-                $node,
-                $analysis,
-                $this->innermostActiveClassLikeName(),
-                $this->innermostActiveFunctionName(),
-            ];
-        } else {
-            $this->fileClassLikes[] = [$node, $analysis, null, null];
+                $this->fileClassLikes[] = [$node, $analysis, null, null];
+
+                return null;
         }
 
         return null;
@@ -906,7 +905,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $parent,
         );
 
-        if ($classLike->name instanceof Identifier) {
+        if ($classLikeName !== null) {
             $classLikeAnalysis->dependencies      = $this->namespaceAnalysis->uses;
             $classLikeAnalysis->classDependencies = $this->namespaceAnalysis->classUses;
         }
@@ -922,7 +921,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     {
         $analysis = end($this->activeClassLikeAnalyses);
 
-        return $analysis instanceof ClassLikeAnalysis ? $analysis : null;
+        return $analysis === false ? null : $analysis;
     }
 
     /**
@@ -1134,13 +1133,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $this->fileFunctionLikeAnalyses[]   = $functionLikeAnalysis;
     }
 
-    private function collectObjectBindingRequirement(StaticCall|MethodCall|NullsafeMethodCall $call): void
+    private function collectObjectBindingRequirement(Closure|ArrowFunction|null $anonymousFunction): void
     {
-        $anonymousFunction = $call instanceof StaticCall
-            ? ObjectBoundAnonymousFunction::fromStaticCall($call)
-            : ObjectBoundAnonymousFunction::fromMethodCall($call);
-
-        if (! $anonymousFunction instanceof Closure && ! $anonymousFunction instanceof ArrowFunction) {
+        if ($anonymousFunction === null) {
             return;
         }
 
@@ -1373,249 +1368,173 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         }
     }
 
-    private function collectNodeAnalysis(Node $node): void
+    private function collectNumericLiteral(Int_|Float_ $node): void
     {
-        if ($node instanceof Int_ || $node instanceof Float_) {
-            if (! $this->withFileAnalysis) {
-                return;
-            }
+        $rawValue = $node->getAttribute('rawValue');
 
-            $rawValue = $node->getAttribute('rawValue');
-
-            // Parser-created scalar nodes always carry rawValue. Programmatic
-            // nodes may not, and non-finite floats cannot be cache-serialized.
-            if (
-                is_string($rawValue)
-                && ($node instanceof Int_ || is_finite($node->value))
-            ) {
-                $this->fileSyntaxAnalysis->numericLiterals[] = [$node->getStartLine(), $rawValue, $node->value];
-            }
-
-            return;
-        }
-
-        // A concatenation spells one string, so its literal operands are
-        // fragments of a name, not names on their own. Entered before its
-        // operands, it keeps them from the String_ branch below; the whole
-        // value is collected on leave, see collectConcatReference(). The name
-        // passed to function_exists() stays a probe at every nesting level.
-        if ($node instanceof Concat) {
-            $isFunctionExistsCheck = $node->hasAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE);
-
-            foreach ([$node->left, $node->right] as $operand) {
-                if ($operand instanceof String_) {
-                    $operand->setAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE, true);
-                } elseif ($operand instanceof Concat) {
-                    $operand->setAttribute(
-                        $isFunctionExistsCheck ? self::FUNCTION_EXISTS_CHECK_ATTRIBUTE : self::CONCAT_OPERAND_ATTRIBUTE,
-                        true
-                    );
-                }
-            }
-
-            return;
-        }
-
-        // A class-name-shaped string literal may feed `new $class`,
-        // `$obj instanceof $class`, class_exists(), container ids, and so on.
-        // Whether it appears inside a class-like or in procedural code, treat
-        // it as a file-level reference so the named class-like stays alive.
-        if ($node instanceof String_) {
-            if (! $node->hasAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE)) {
-                $this->collectStringReference($node->value);
-            }
-
-            return;
-        }
-
-        if ($node instanceof FullyQualified) {
-            $name = $node->toString();
-
-            if (isset(self::KEYWORD_CONSTANTS[strtolower($name)])) {
-                return;
-            }
-
-            if ($this->activeClassLikeAnalyses === [] && ! $node->hasAttribute(self::NON_CLASS_NAME_ATTRIBUTE)) {
-                // Outside any class-like scope — procedural functions and
-                // top-level statements — a class-like reference still keeps
-                // the referenced class-like alive.
-                $this->fileReferenceAnalysis->references[$name] = true;
-            }
-
-            $this->addDependency($name, ! $node->hasAttribute(self::NON_CLASS_NAME_ATTRIBUTE));
-
-            return;
-        }
-
-        // Entered before its name, so the FullyQualified branch above sees
-        // the mark.
-        if ($node instanceof ConstFetch) {
-            $name = $node->name;
-            $name->setAttribute(self::NON_CLASS_NAME_ATTRIBUTE, true);
-
-            if ($this->withFileAnalysis) {
-                $this->collectKeywordConstant($name);
-            }
-
-            if ($this->activeClassLikeAnalyses !== [] && ! isset(self::KEYWORD_CONSTANTS[$name->toLowerString()])) {
-                // An unqualified fetch in a namespace is not a FullyQualified
-                // node: PHP fetches the namespaced constant when it exists and
-                // the global one otherwise, which is not known here, so both
-                // candidates are recorded.
-                $namespacedName = $name->getAttribute('namespacedName');
-                $constant       = $name->toString();
-
-                foreach ($this->activeClassLikeAnalyses as $activeClassLikeAnalysis) {
-                    if ($namespacedName instanceof Name) {
-                        $activeClassLikeAnalysis->constantFetches[$namespacedName->toString()] = true;
-                    }
-
-                    $activeClassLikeAnalysis->constantFetches[$constant] = true;
-                }
-            }
-
-            return;
-        }
-
-        if ($node instanceof FuncCall) {
-            $name = $node->name;
-
-            if (! $name instanceof Name) {
-                return;
-            }
-
-            $name->setAttribute(self::NON_CLASS_NAME_ATTRIBUTE, true);
-
-            $functionName = $name->toLowerString();
-
-            // Entered before its arguments, so the name string is marked before
-            // the String_ branch sees it — also outside any scope, where a
-            // top-level `if (! function_exists(...))` guard usually sits. A name
-            // bound by a partial application is still only probed, once the
-            // closure runs; a placeholder is no argument, so nothing is marked.
-            if ($functionName === 'function_exists') {
-                $node->getArg('function', 0)?->value->setAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE, true);
-            }
-
-            if ($this->activeClassLikeAnalyses === [] && $this->activeFunctionLikeAnalyses === []) {
-                // Inside a function-like the call is one of that scope's
-                // function calls instead: recorded here as well, a function
-                // calling only itself by resolved name would keep itself alive.
-                if ($name instanceof FullyQualified) {
-                    $this->fileReferenceAnalysis->references[
-                        self::FUNCTION_REFERENCE_PREFIX . $name->toString()
-                    ] = true;
-
-                    return;
-                }
-
-                // A top-level unqualified call in a namespace is not a
-                // FullyQualified node, so it is recorded here as a fallback
-                // marker, keeping the function PHP calls alive.
-                $namespacedName = $name->getAttribute('namespacedName');
-
-                if ($namespacedName instanceof Name) {
-                    $this->addFunctionFallback($name, $namespacedName);
-                }
-
-                return;
-            }
-
-            // PHP 8.4 generalized exit/die (e.g. named arguments) parse as
-            // FuncCall instead of Exit_, but remain language constructs
-            if ($functionName === 'exit' || $functionName === 'die') {
-                $this->addLanguageConstruct($functionName);
-            } else {
-                $this->addFunctionCallName($name);
-            }
-
-            return;
-        }
-
-        // An attribute on a global constant (`#[Deprecated] const A = 1;`) is
-        // the one attribute outside every scope, and is still collected.
+        // Parser-created scalar nodes always carry rawValue. Programmatic
+        // nodes may not, and non-finite floats cannot be cache-serialized.
         if (
-            $this->activeClassLikeAnalyses === []
-            && $this->activeFunctionLikeAnalyses === []
-            && ! $node instanceof Attribute
+            is_string($rawValue)
+            && ($node instanceof Int_ || is_finite($node->value))
         ) {
+            $this->fileSyntaxAnalysis->numericLiterals[] = [$node->getStartLine(), $rawValue, $node->value];
+        }
+    }
+
+    /**
+     * A concatenation spells one string, so its literal operands are
+     * fragments of a name, not names on their own. Entered before its
+     * operands, it keeps them from being collected as string literals; the
+     * whole value is collected on leave, see collectConcatReference(). The
+     * name passed to function_exists() stays a probe at every nesting level.
+     */
+    private function markConcatOperands(Concat $concat): void
+    {
+        $isFunctionExistsCheck = $concat->hasAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE);
+
+        foreach ([$concat->left, $concat->right] as $operand) {
+            if ($operand instanceof String_) {
+                $operand->setAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE, true);
+            } elseif ($operand instanceof Concat) {
+                $operand->setAttribute(
+                    $isFunctionExistsCheck ? self::FUNCTION_EXISTS_CHECK_ATTRIBUTE : self::CONCAT_OPERAND_ATTRIBUTE,
+                    true
+                );
+            }
+        }
+    }
+
+    private function collectFullyQualifiedName(FullyQualified $fullyQualified): void
+    {
+        $name = $fullyQualified->toString();
+
+        if (isset(self::KEYWORD_CONSTANTS[strtolower($name)])) {
             return;
         }
 
-        // Branch nodes (conditions, loops, boolean operators) are among the
-        // most frequent remaining node types, so they dispatch on one hash
-        // lookup before the rarer per-type checks below.
-        $nodeClass = $node::class;
+        $isClassName = ! $fullyQualified->hasAttribute(self::NON_CLASS_NAME_ATTRIBUTE);
 
-        if (isset(self::COMPLEXITY_BRANCH_NODES[$nodeClass])) {
-            foreach ($this->activeMethodAnalyses as $activeMethodAnalysis) {
-                $activeMethodAnalysis->cyclomaticComplexity++;
+        if ($isClassName && $this->activeClassLikeAnalyses === []) {
+            // Outside any class-like scope — procedural functions and
+            // top-level statements — a class-like reference still keeps
+            // the referenced class-like alive.
+            $this->fileReferenceAnalysis->references[$name] = true;
+        }
+
+        $this->addDependency($name, $isClassName);
+    }
+
+    /**
+     * Entered before its name, so collectFullyQualifiedName() sees the mark.
+     */
+    private function collectConstantFetch(ConstFetch $constFetch): void
+    {
+        $name = $constFetch->name;
+        $name->setAttribute(self::NON_CLASS_NAME_ATTRIBUTE, true);
+
+        if ($this->withFileAnalysis) {
+            $this->collectKeywordConstant($name);
+        }
+
+        if ($this->activeClassLikeAnalyses !== [] && ! isset(self::KEYWORD_CONSTANTS[$name->toLowerString()])) {
+            // An unqualified fetch in a namespace is not a FullyQualified
+            // node: PHP fetches the namespaced constant when it exists and
+            // the global one otherwise, which is not known here, so both
+            // candidates are recorded.
+            $namespacedName = $name->getAttribute('namespacedName');
+            $constant       = $name->toString();
+
+            foreach ($this->activeClassLikeAnalyses as $activeClassLikeAnalysis) {
+                if ($namespacedName instanceof Name) {
+                    $activeClassLikeAnalysis->constantFetches[$namespacedName->toString()] = true;
+                }
+
+                $activeClassLikeAnalysis->constantFetches[$constant] = true;
+            }
+        }
+    }
+
+    private function collectFunctionCall(FuncCall $funcCall): void
+    {
+        $name = $funcCall->name;
+
+        if (! $name instanceof Name) {
+            return;
+        }
+
+        $name->setAttribute(self::NON_CLASS_NAME_ATTRIBUTE, true);
+
+        $functionName = $name->toLowerString();
+
+        // Entered before its arguments, so the name string is marked before
+        // it is entered itself — also outside any scope, where a top-level
+        // `if (! function_exists(...))` guard usually sits. A name bound by a
+        // partial application is still only probed, once the closure runs; a
+        // placeholder is no argument, so nothing is marked.
+        if ($functionName === 'function_exists') {
+            $funcCall->getArg('function', 0)?->value->setAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE, true);
+        }
+
+        if ($this->activeClassLikeAnalyses === [] && $this->activeFunctionLikeAnalyses === []) {
+            // Inside a function-like the call is one of that scope's
+            // function calls instead: recorded here as well, a function
+            // calling only itself by resolved name would keep itself alive.
+            if ($name instanceof FullyQualified) {
+                $this->fileReferenceAnalysis->references[
+                    self::FUNCTION_REFERENCE_PREFIX . $name->toString()
+                ] = true;
+
+                return;
             }
 
-            $activeFunctionLikeCount = count($this->activeFunctionLikeAnalyses);
+            // A top-level unqualified call in a namespace is not a
+            // FullyQualified node, so it is recorded here as a fallback
+            // marker, keeping the function PHP calls alive.
+            $namespacedName = $name->getAttribute('namespacedName');
 
-            if ($activeFunctionLikeCount > 0) {
-                $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1]->cyclomaticComplexity++;
+            if ($namespacedName instanceof Name) {
+                $this->addFunctionFallback($name, $namespacedName);
             }
 
             return;
         }
 
-        // The backtick operator is identical to shell_exec(), so a ban on that
-        // function covers it too.
-        if ($node instanceof ShellExec) {
-            $this->addFunctionCallName(new FullyQualified('shell_exec'));
-
-            return;
+        // PHP 8.4 generalized exit/die (e.g. named arguments) parse as
+        // FuncCall instead of Exit_, but remain language constructs
+        if ($functionName === 'exit' || $functionName === 'die') {
+            $this->addLanguageConstruct($functionName);
+        } else {
+            $this->addFunctionCallName($name);
         }
+    }
 
-        if ($node instanceof Exit_) {
-            $this->addLanguageConstruct(
-                $node->getAttribute('kind') === Exit_::KIND_DIE
-                    ? 'die'
-                    : 'exit'
-            );
+    /**
+     * ReflectionAttribute::newInstance() instantiates the attribute class,
+     * which is fatal on an abstract class, so an attribute counts as an
+     * instantiation. The NameResolver resolved its name on entering the
+     * node carrying the attribute.
+     *
+     * An attribute on a global constant (`#[Deprecated] const A = 1;`) is
+     * the one attribute outside every scope, and is still collected.
+     */
+    private function collectAttribute(Attribute $attribute): void
+    {
+        $attributeName = $attribute->name->toString();
 
-            return;
-        }
+        $this->fileReferenceAnalysis->instantiations[$attributeName] = true;
 
-        if ($node instanceof Include_) {
-            $this->addLanguageConstruct(match ($node->type) {
-                Include_::TYPE_REQUIRE      => 'require',
-                Include_::TYPE_INCLUDE_ONCE => 'include_once',
-                Include_::TYPE_REQUIRE_ONCE => 'require_once',
-                default                     => 'include',
-            });
-
-            return;
-        }
-
-        // ReflectionAttribute::newInstance() instantiates the attribute class,
-        // which is fatal on an abstract class, so an attribute counts as an
-        // instantiation. The NameResolver resolved its name on entering the
-        // node carrying the attribute.
-        if ($node instanceof Attribute) {
-            $attributeName = $node->name->toString();
-
-            $this->fileReferenceAnalysis->instantiations[$attributeName] = true;
-
-            if (
-                $this->withFileAnalysis
-                && EmptyParentheses::tokenRangeAfter(
-                    $this->fileSyntaxAnalysis->tokens,
-                    $node->name->getEndTokenPos(),
-                ) !== null
-            ) {
-                $this->fileSyntaxAnalysis->attributesWithEmptyParentheses[] = [$node->getStartLine(), $attributeName];
-            }
-
-            return;
-        }
-
-        $languageConstruct = self::LANGUAGE_CONSTRUCT_NODES[$nodeClass] ?? null;
-
-        if ($languageConstruct !== null) {
-            $this->addLanguageConstruct($languageConstruct);
+        if (
+            $this->withFileAnalysis
+            && EmptyParentheses::tokenRangeAfter(
+                $this->fileSyntaxAnalysis->tokens,
+                $attribute->name->getEndTokenPos(),
+            ) !== null
+        ) {
+            $this->fileSyntaxAnalysis->attributesWithEmptyParentheses[] = [
+                $attribute->getStartLine(),
+                $attributeName,
+            ];
         }
     }
 
