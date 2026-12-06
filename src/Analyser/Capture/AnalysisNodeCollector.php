@@ -686,7 +686,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
                 return null;
             }
-        } elseif ($node instanceof FunctionLike) {
+        } elseif ($node instanceof Closure || $node instanceof ArrowFunction) {
             $this->startFunctionLikeAnalysis($node);
 
             return null;
@@ -1120,7 +1120,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      * and its imports belong to the file, not to each of them. Only what the
      * signature and body reference is recorded.
      */
-    private function startFunctionLikeAnalysis(FunctionLike $functionLike): void
+    private function startFunctionLikeAnalysis(Function_|Closure|ArrowFunction $functionLike): void
     {
         $functionLikeAnalysis = new FunctionLikeAnalysis(
             $functionLike,
@@ -2225,8 +2225,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             line:                  $functionLike->getStartLine(),
             layer:                 $layer,
             isArrowFunction:       $functionLike instanceof ArrowFunction,
-            isStatic:              ($functionLike instanceof Closure || $functionLike instanceof ArrowFunction)
-                                       && $functionLike->static,
+            isStatic:              $functionLike->static,
             enclosingClassName:    $functionLikeAnalysis->enclosingClassName,
             enclosingFunctionName: $functionLikeAnalysis->enclosingFunctionName,
             usesThis:              $functionLikeAnalysis->usesThis,
