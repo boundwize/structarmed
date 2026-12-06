@@ -37,7 +37,7 @@ final class FunctionLikeAnalysis
     public bool $requiresObjectBinding = false;
 
     public function __construct(
-        public readonly Function_ |Closure|ArrowFunction $functionLike,
+        public readonly Function_|Closure|ArrowFunction $functionLike,
         public readonly ?string $enclosingClassName,
         public readonly ?string $enclosingFunctionName,
     ) {
