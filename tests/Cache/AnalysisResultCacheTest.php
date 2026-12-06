@@ -61,6 +61,9 @@ use const JSON_THROW_ON_ERROR;
 #[CoversClass(AnalysisResultCache::class)]
 final class AnalysisResultCacheTest extends TestCase
 {
+    /** A lone name, a string-literal pair, a lone function form, a late name. */
+    private const FILE_REFERENCES = ['App\Referenced', 'config', '!config', '!strlen', 'App\Late'];
+
     public function testGetCacheDirectoryReturnsConfiguredDirectory(): void
     {
         $cacheDirectory      = $this->createTempDirectory();
@@ -1149,10 +1152,13 @@ final class AnalysisResultCacheTest extends TestCase
             $cacheFile = $this->firstJsonFile($cacheDirectory);
             $payload   = json_decode((string) file_get_contents($cacheFile), true);
             $this->assertIsArray($payload);
-            $payload['fileReferences'] = ['App\Contract', 1];
-            file_put_contents($cacheFile, json_encode($payload, JSON_THROW_ON_ERROR));
 
-            $this->assertNull($analysisResultCache->loadAnalysisNodes($sourceFile, 'config'));
+            foreach ([['App\Contract', 1], 'App\Contract'] as $corrupted) {
+                $payload['fileReferences'] = $corrupted;
+                file_put_contents($cacheFile, json_encode($payload, JSON_THROW_ON_ERROR));
+
+                $this->assertNull($analysisResultCache->loadAnalysisNodes($sourceFile, 'config'));
+            }
         } finally {
             if (file_exists($sourceFile)) {
                 unlink($sourceFile);
@@ -1721,7 +1727,7 @@ final class AnalysisResultCacheTest extends TestCase
                 $sourceFile,
                 $namespace,
                 [],
-                fileReferences: $withFileReferences ? ['App\Referenced'] : [],
+                fileReferences: $withFileReferences ? self::FILE_REFERENCES : [],
                 fileInstantiations: $withFileReferences ? ['App\Instantiated'] : [],
                 withFileReferences: $withFileReferences,
             );
@@ -1735,8 +1741,13 @@ final class AnalysisResultCacheTest extends TestCase
 
             $loaded = $analysisResultCache->loadAnalysisNodes($sourceFile, 'with');
             $this->assertNotNull($loaded);
-            $this->assertSame(['App\Referenced'], $loaded['fileReferences']);
+            $this->assertSame(self::FILE_REFERENCES, $loaded['fileReferences']);
             $this->assertSame(['App\Instantiated'], $loaded['fileInstantiations']);
+
+            // Only an adjacent name and function form share one stored entry.
+            $payload = json_decode((string) file_get_contents($this->firstJsonFile($cacheDirectory)), true);
+            $this->assertIsArray($payload);
+            $this->assertSame(['App\Referenced', '&config', '!strlen', 'App\Late'], $payload['fileReferences']);
 
             $loaded = $analysisResultCache->loadAnalysisNodes($sourceFile, 'with', withFileReferences: false);
             $this->assertNotNull($loaded);

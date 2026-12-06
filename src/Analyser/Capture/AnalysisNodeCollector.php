@@ -357,7 +357,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     private const FUNCTION_FALLBACK_MARKER_PREFIX = '?';
 
     /** Resolved function references cannot collide with class-like names. */
-    private const FUNCTION_REFERENCE_PREFIX = '!';
+    public const FUNCTION_REFERENCE_PREFIX = '!';
 
     /** @var array<string, list<string>> */
     private array $fileInstantiations = [];

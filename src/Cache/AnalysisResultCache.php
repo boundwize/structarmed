@@ -6,6 +6,7 @@ namespace Boundwize\StructArmed\Cache;
 
 use Boundwize\StructArmed\Analyser\AnonymousClassNode;
 use Boundwize\StructArmed\Analyser\AnonymousFunctionNode;
+use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeCollector;
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\ClassSignature;
 use Boundwize\StructArmed\Analyser\ConstantNode;
@@ -43,6 +44,8 @@ use function preg_match;
 use function rmdir;
 use function rtrim;
 use function sprintf;
+use function str_starts_with;
+use function substr;
 use function unlink;
 
 use const GLOB_NOSORT;
@@ -68,7 +71,13 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 27;
+    public const FORMAT_VERSION = 28;
+
+    /**
+     * Marks a stored file reference that stands for two: the name and its
+     * function form. No collected reference starts with it.
+     */
+    private const REFERENCE_PAIR_PREFIX = '&';
 
     private readonly string $cacheDirectory;
 
@@ -333,7 +342,7 @@ final class AnalysisResultCache
 
         $classNodes             = $this->classNodesFromPayload($payload, $file, $withSignatures);
         $anonymousClassNodes    = $this->anonymousClassNodesFromPayload($payload);
-        $fileReferences         = $withFileReferences ? $this->stringsFromPayload($payload, 'fileReferences') : [];
+        $fileReferences         = $withFileReferences ? $this->fileReferencesFromPayload($payload) : [];
         $fileInstantiations     = $withFileReferences ? $this->stringsFromPayload($payload, 'fileInstantiations') : [];
         $functionNodes          = $this->functionNodesFromPayload($payload, $file);
         $anonymousFunctionNodes = $this->anonymousFunctionNodesFromPayload($payload, $file);
@@ -448,7 +457,7 @@ final class AnalysisResultCache
         // Most files have none of these; leave their keys out entirely.
         $lists = [
             'anonymousClassNodes'    => array_map($this->anonymousClassNodeToArray(...), $anonymousClassNodes),
-            'fileReferences'         => $fileReferences,
+            'fileReferences'         => $this->packFileReferences($fileReferences),
             'fileInstantiations'     => $fileInstantiations,
             'functionNodes'          => array_map($this->functionNodeToArray(...), $functionNodes),
             'anonymousFunctionNodes' => array_map($this->anonymousFunctionNodeToArray(...), $anonymousFunctionNodes),
@@ -552,6 +561,67 @@ final class AnalysisResultCache
         $strings = $payload[$key] ?? [];
 
         return $this->isStringArray($strings) ? array_values($strings) : null;
+    }
+
+    /**
+     * A class-name-shaped string literal is collected as two adjacent
+     * references, the name and its function form; most file references are
+     * such pairs, so each is stored as one marked entry.
+     *
+     * @param list<string> $fileReferences
+     * @return list<string>
+     */
+    private function packFileReferences(array $fileReferences): array
+    {
+        $packed   = [];
+        $previous = null;
+
+        foreach ($fileReferences as $fileReference) {
+            if ($previous !== null && $fileReference === AnalysisNodeCollector::FUNCTION_REFERENCE_PREFIX . $previous) {
+                $packed[count($packed) - 1] = self::REFERENCE_PAIR_PREFIX . $previous;
+                $previous                   = null;
+
+                continue;
+            }
+
+            $packed[] = $fileReference;
+            $previous = $fileReference;
+        }
+
+        return $packed;
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return list<string>|null
+     */
+    private function fileReferencesFromPayload(array $payload): ?array
+    {
+        $packed = $payload['fileReferences'] ?? [];
+
+        if (! is_array($packed)) {
+            return null;
+        }
+
+        $fileReferences = [];
+
+        foreach ($packed as $fileReference) {
+            if (! is_string($fileReference)) {
+                return null;
+            }
+
+            if (! str_starts_with($fileReference, self::REFERENCE_PAIR_PREFIX)) {
+                $fileReferences[] = $fileReference;
+
+                continue;
+            }
+
+            $name             = substr($fileReference, 1);
+            $fileReferences[] = $name;
+            $fileReferences[] = AnalysisNodeCollector::FUNCTION_REFERENCE_PREFIX . $name;
+        }
+
+        return $fileReferences;
     }
 
     /**
