@@ -7,8 +7,8 @@ namespace Boundwize\StructArmed\Preset\Presets;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Preset\PresetInterface;
 use Boundwize\StructArmed\Rule\Rules\Class_\MaxDependencyCountRule;
+use Boundwize\StructArmed\Rule\Rules\Class_\MaxExposedMethodCountRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MaxInterfaceMethodCountRule;
-use Boundwize\StructArmed\Rule\Rules\Class_\MaxMethodCountRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MustBeFinalRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\OverriddenMethodMustPreserveParameterNamesRule;
 
@@ -17,7 +17,8 @@ use Boundwize\StructArmed\Rule\Rules\Class_\OverriddenMethodMustPreserveParamete
  * order. The checks are inspired by SOLID and encourage it; they do not
  * verify that a design complies with the five principles.
  *
- * - Single responsibility: a class declares a limited number of methods.
+ * - Single responsibility: a class declares a limited number of public and
+ *   protected methods.
  * - Open/closed: a concrete class no scanned class extends is final, so
  *   extension points are deliberate. An opinionated policy; exclude public
  *   extension points via skipRule() or skip paths.
@@ -32,7 +33,7 @@ final readonly class SolidPreset implements PresetInterface
 {
     use ResolvesSourceLayerNameTrait;
 
-    public const CLASS_MAX_METHOD_COUNT = 'solid.class.max_method_count';
+    public const CLASS_MAX_EXPOSED_METHOD_COUNT = 'solid.class.max_exposed_method_count';
 
     public const CLASS_MUST_BE_FINAL = 'solid.class.must_be_final';
 
@@ -46,7 +47,7 @@ final readonly class SolidPreset implements PresetInterface
      * @param list<string>|null $sourcePaths
      */
     public function __construct(
-        private int $maxMethodCount = 20,
+        private int $maxExposedMethodCount = 20,
         private int $maxInterfaceMethodCount = 5,
         private int $maxDependencyCount = 5,
         private ?array $sourcePaths = null,
@@ -59,8 +60,8 @@ final readonly class SolidPreset implements PresetInterface
         $architecture->layer($layerName, $this->sourcePaths ?? []);
 
         $architecture->rule(
-            self::CLASS_MAX_METHOD_COUNT,
-            new MaxMethodCountRule($layerName, $this->maxMethodCount)
+            self::CLASS_MAX_EXPOSED_METHOD_COUNT,
+            new MaxExposedMethodCountRule($layerName, $this->maxExposedMethodCount)
         );
         $architecture->rule(
             self::CLASS_MUST_BE_FINAL,

@@ -6,48 +6,48 @@ namespace Boundwize\StructArmed\Tests\Rule\Class_;
 
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\MethodNode;
-use Boundwize\StructArmed\Rule\Rules\Class_\MaxMethodCountRule;
+use Boundwize\StructArmed\Rule\Rules\Class_\MaxExposedMethodCountRule;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 use function array_map;
 
-#[CoversClass(MaxMethodCountRule::class)]
-final class MaxMethodCountRuleTest extends TestCase
+#[CoversClass(MaxExposedMethodCountRule::class)]
+final class MaxExposedMethodCountRuleTest extends TestCase
 {
     public function testPassesForEmptyClass(): void
     {
-        $maxMethodCountRule = new MaxMethodCountRule(layer: 'Source', maxCount: 0);
-        $classNode          = $this->makeNode([]);
+        $maxExposedMethodCountRule = new MaxExposedMethodCountRule(layer: 'Source', maxCount: 0);
+        $classNode                 = $this->makeNode([]);
 
-        $this->assertTrue($maxMethodCountRule->appliesTo($classNode));
-        $this->assertNotInstanceOf(RuleViolation::class, $maxMethodCountRule->evaluate($classNode));
+        $this->assertTrue($maxExposedMethodCountRule->appliesTo($classNode));
+        $this->assertNotInstanceOf(RuleViolation::class, $maxExposedMethodCountRule->evaluate($classNode));
     }
 
     public function testPassesBelowAndAtTheMaximum(): void
     {
-        $maxMethodCountRule = new MaxMethodCountRule(layer: 'Source', maxCount: 3);
+        $maxExposedMethodCountRule = new MaxExposedMethodCountRule(layer: 'Source', maxCount: 3);
 
         $this->assertNotInstanceOf(
             RuleViolation::class,
-            $maxMethodCountRule->evaluate($this->makeNode(['one', 'two']))
+            $maxExposedMethodCountRule->evaluate($this->makeNode(['one', 'two']))
         );
         $this->assertNotInstanceOf(
             RuleViolation::class,
-            $maxMethodCountRule->evaluate($this->makeNode(['one', 'two', 'three']))
+            $maxExposedMethodCountRule->evaluate($this->makeNode(['one', 'two', 'three']))
         );
     }
 
     public function testViolatesAboveTheMaximumAtTheClassDeclaration(): void
     {
-        $maxMethodCountRule = new MaxMethodCountRule(layer: 'Source', maxCount: 3);
+        $maxExposedMethodCountRule = new MaxExposedMethodCountRule(layer: 'Source', maxCount: 3);
 
-        $violation = $maxMethodCountRule->evaluate($this->makeNode(['one', 'two', 'three', 'four']));
+        $violation = $maxExposedMethodCountRule->evaluate($this->makeNode(['one', 'two', 'three', 'four']));
 
         $this->assertInstanceOf(RuleViolation::class, $violation);
         $this->assertSame(
-            'Class [App\Service\UserService] has 4 methods, maximum allowed is 3',
+            'Class [App\Service\UserService] has 4 public and protected methods, maximum allowed is 3',
             $violation->message
         );
         $this->assertSame(7, $violation->line);
@@ -56,10 +56,10 @@ final class MaxMethodCountRuleTest extends TestCase
         $this->assertSame('Source', $violation->layer);
     }
 
-    public function testCountsConstructorMagicStaticAndEveryVisibility(): void
+    public function testCountsPublicAndProtectedConstructorMagicAndStaticMethods(): void
     {
-        $maxMethodCountRule = new MaxMethodCountRule(layer: 'Source', maxCount: 5);
-        $classNode          = $this->makeNode([], methods: [
+        $maxExposedMethodCountRule = new MaxExposedMethodCountRule(layer: 'Source', maxCount: 4);
+        $classNode                 = $this->makeNode([], methods: [
             new MethodNode('__construct', 'public', false, false, 0, 1, 3, isMagic: true),
             new MethodNode('__toString', 'public', true, false, 0, 1, 3, isMagic: true),
             new MethodNode('create', 'public', true, true, 0, 1, 3),
@@ -68,52 +68,65 @@ final class MaxMethodCountRuleTest extends TestCase
             new MethodNode('normalise', 'private', true, false, 0, 1, 3),
         ]);
 
-        $violation = $maxMethodCountRule->evaluate($classNode);
+        $violation = $maxExposedMethodCountRule->evaluate($classNode);
 
         $this->assertInstanceOf(RuleViolation::class, $violation);
         $this->assertSame(
-            'Class [App\Service\UserService] has 6 methods, maximum allowed is 5',
+            'Class [App\Service\UserService] has 5 public and protected methods, maximum allowed is 4',
             $violation->message
         );
     }
 
+    public function testDoesNotCountPrivateMethods(): void
+    {
+        $maxExposedMethodCountRule = new MaxExposedMethodCountRule(layer: 'Source', maxCount: 1);
+        $classNode                 = $this->makeNode([], methods: [
+            new MethodNode('handle', 'public', true, false, 0, 1, 3),
+            new MethodNode('__construct', 'private', false, false, 0, 1, 3, isMagic: true),
+            new MethodNode('normalise', 'private', true, false, 0, 1, 3),
+            new MethodNode('build', 'private', true, true, 0, 1, 3),
+        ]);
+
+        $this->assertNotInstanceOf(RuleViolation::class, $maxExposedMethodCountRule->evaluate($classNode));
+    }
+
     public function testAppliesToAbstractAndFinalClasses(): void
     {
-        $maxMethodCountRule = new MaxMethodCountRule(layer: 'Source', maxCount: 1);
+        $maxExposedMethodCountRule = new MaxExposedMethodCountRule(layer: 'Source', maxCount: 1);
 
         foreach ([[true, false], [false, true]] as [$isAbstract, $isFinal]) {
             $classNode = $this->makeNode(['one', 'two'], isAbstract: $isAbstract, isFinal: $isFinal);
 
-            $this->assertTrue($maxMethodCountRule->appliesTo($classNode));
-            $this->assertInstanceOf(RuleViolation::class, $maxMethodCountRule->evaluate($classNode));
+            $this->assertTrue($maxExposedMethodCountRule->appliesTo($classNode));
+            $this->assertInstanceOf(RuleViolation::class, $maxExposedMethodCountRule->evaluate($classNode));
         }
     }
 
     public function testDoesNotCountInheritedOrTraitMethods(): void
     {
-        $maxMethodCountRule = new MaxMethodCountRule(layer: 'Source', maxCount: 1);
+        $maxExposedMethodCountRule = new MaxExposedMethodCountRule(layer: 'Source', maxCount: 1);
 
         // Only the declared method is on the node: the parent's and the trait's are not
         $classNode = $this->makeNode(['one'], extends: 'App\Service\BaseService', traits: ['App\Service\Helpers']);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $maxMethodCountRule->evaluate($classNode));
+        $this->assertNotInstanceOf(RuleViolation::class, $maxExposedMethodCountRule->evaluate($classNode));
     }
 
     public function testSkipsInterfacesTraitsAndEnums(): void
     {
-        $maxMethodCountRule = new MaxMethodCountRule(layer: 'Source', maxCount: 0);
+        $maxExposedMethodCountRule = new MaxExposedMethodCountRule(layer: 'Source', maxCount: 0);
 
-        $this->assertFalse($maxMethodCountRule->appliesTo($this->makeNode(['one'], isInterface: true)));
-        $this->assertFalse($maxMethodCountRule->appliesTo($this->makeNode(['one'], isTrait: true)));
-        $this->assertFalse($maxMethodCountRule->appliesTo($this->makeNode(['one'], isEnum: true)));
+        $this->assertFalse($maxExposedMethodCountRule->appliesTo($this->makeNode(['one'], isInterface: true)));
+        $this->assertFalse($maxExposedMethodCountRule->appliesTo($this->makeNode(['one'], isTrait: true)));
+        $this->assertFalse($maxExposedMethodCountRule->appliesTo($this->makeNode(['one'], isEnum: true)));
     }
 
     public function testSkipsClassOutsideTheConfiguredLayer(): void
     {
-        $maxMethodCountRule = new MaxMethodCountRule(layer: 'Source', maxCount: 0);
+        $maxExposedMethodCountRule = new MaxExposedMethodCountRule(layer: 'Source', maxCount: 0);
 
-        $this->assertFalse($maxMethodCountRule->appliesTo($this->makeNode(['one'], layer: 'Other')));
-        $this->assertFalse($maxMethodCountRule->appliesTo($this->makeNode(['one'], layer: null)));
+        $this->assertFalse($maxExposedMethodCountRule->appliesTo($this->makeNode(['one'], layer: 'Other')));
+        $this->assertFalse($maxExposedMethodCountRule->appliesTo($this->makeNode(['one'], layer: null)));
     }
 
     /**

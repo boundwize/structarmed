@@ -76,7 +76,7 @@ return Architecture::define()
 
 | Principle | Key constant | Rule | Check |
 |---|---|---|---|
-| Single responsibility | `SolidPreset::CLASS_MAX_METHOD_COUNT` | [`MaxMethodCountRule`](../available-rules/#MaxMethodCountRule) | A class declares at most 20 methods. A size heuristic, not proof of several responsibilities. |
+| Single responsibility | `SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT` | [`MaxExposedMethodCountRule`](../available-rules/#MaxExposedMethodCountRule) | A class declares at most 20 public and protected methods; private methods are not counted. A size heuristic, not proof of several responsibilities. |
 | Open/closed | `SolidPreset::CLASS_MUST_BE_FINAL` | [`MustBeFinalRule`](../available-rules/#MustBeFinalRule) | A concrete class no scanned class extends is `final`, so extension points are deliberate and composition is preferred over unrestricted inheritance. An opinionated policy, not a direct verification of the principle. Supports `--fix`. |
 | Liskov substitution | `SolidPreset::OVERRIDDEN_METHOD_MUST_PRESERVE_PARAMETER_NAMES` | [`OverriddenMethodMustPreserveParameterNamesRule`](../available-rules/#OverriddenMethodMustPreserveParameterNamesRule) | An overriding or implementing method keeps the parameter names of its contract, so callers using named arguments keep working. |
 | Interface segregation | `SolidPreset::INTERFACE_MAX_METHOD_COUNT` | [`MaxInterfaceMethodCountRule`](../available-rules/#MaxInterfaceMethodCountRule) | An interface declares at most 5 methods; methods of the interfaces it extends are not counted. |
@@ -88,7 +88,7 @@ All arguments are optional:
 return Architecture::define()
     ->withPreset(
         Preset::SOLID(
-            maxMethodCount: 20,
+            maxExposedMethodCount: 20,
             maxInterfaceMethodCount: 5,
             maxDependencyCount: 5,
             sourcePaths: ['src/'],
@@ -102,13 +102,13 @@ Tune or drop a single rule with its key constant. Classes that are public extens
 
 ```php
 use Boundwize\StructArmed\Preset\Presets\SolidPreset;
-use Boundwize\StructArmed\Rule\Rules\Class_\MaxMethodCountRule;
+use Boundwize\StructArmed\Rule\Rules\Class_\MaxExposedMethodCountRule;
 
 return Architecture::define()
     ->withPreset(Preset::SOLID())
     ->replaceRule(
-        SolidPreset::CLASS_MAX_METHOD_COUNT,
-        new MaxMethodCountRule(layer: 'Source', maxCount: 30),
+        SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT,
+        new MaxExposedMethodCountRule(layer: 'Source', maxCount: 30),
     )
     ->skipRule(SolidPreset::CLASS_MUST_BE_FINAL);
 ```
