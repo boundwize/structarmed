@@ -573,19 +573,23 @@ final class AnalysisResultCache
      */
     private function packFileReferences(array $fileReferences): array
     {
-        $packed   = [];
-        $previous = null;
+        $packed = [];
+        $count  = count($fileReferences);
 
-        foreach ($fileReferences as $fileReference) {
-            if ($previous !== null && $fileReference === AnalysisNodeCollector::FUNCTION_REFERENCE_PREFIX . $previous) {
-                $packed[count($packed) - 1] = self::REFERENCE_PAIR_PREFIX . $previous;
-                $previous                   = null;
+        for ($index = 0; $index < $count; ++$index) {
+            $fileReference = $fileReferences[$index];
+
+            if (
+                $index + 1 < $count
+                && $fileReferences[$index + 1] === AnalysisNodeCollector::FUNCTION_REFERENCE_PREFIX . $fileReference
+            ) {
+                $packed[] = self::REFERENCE_PAIR_PREFIX . $fileReference;
+                ++$index;
 
                 continue;
             }
 
             $packed[] = $fileReference;
-            $previous = $fileReference;
         }
 
         return $packed;
