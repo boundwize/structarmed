@@ -102,6 +102,24 @@ Baseline [structarmed-baseline.php]: 46 violations filtered out, 0 no longer fou
 
 The line turns into a warning when `no longer found` is above `0`, and it is `Baseline: not configured.` without a configured baseline. The parameter does not change whether the test run fails.
 
+## Failing On A Stale Baseline
+
+To fail the run when the configured [baseline](../baselines/#failing-on-a-stale-baseline) holds violations that are no longer found, like the `--fail-on-stale-baseline` option, set the `fail-on-stale-baseline` parameter on the extension:
+
+```xml
+<extensions>
+    <bootstrap class="Boundwize\StructArmed\PHPUnit\StructArmedExtension">
+        <parameter name="fail-on-stale-baseline" value="true"/>
+    </bootstrap>
+</extensions>
+```
+
+The parameter implies `baseline-info`. When `no longer found` is above `0`, the tests do not run:
+
+```text
+StructArmed found 1 baselined violation no longer found. Prune the baseline with "structarmed analyse --prune-baseline" before running tests.
+```
+
 ## When To Use It
 
 Use the extension when a project already treats PHPUnit as the main local or CI verification command. If your CI pipeline separates static analysis and tests, running `vendor/bin/structarmed analyse` as a dedicated step may be clearer.

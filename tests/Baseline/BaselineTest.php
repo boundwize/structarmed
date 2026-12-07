@@ -527,6 +527,117 @@ PHP);
         }
     }
 
+    public function testPruneDropsNoLongerFoundViolationsWithoutAddingNewOnes(): void
+    {
+        $basePath = $this->createTempDirectory();
+        $baseline = new Baseline();
+
+        mkdir($basePath . '/src');
+        file_put_contents($basePath . '/src/Foo.php', '<?php');
+        file_put_contents($basePath . '/src/Baz.php', '<?php');
+
+        try {
+            file_put_contents($basePath . '/baseline.php', <<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                return [
+                    [
+                        'rule' => 'psr12.files.must_use_lowercase_keyword_constants',
+                        'message' => 'Keyword constant [TRUE] must use lowercase [true]',
+                        'file' => 'src/Foo.php',
+                        'class' => '',
+                        'layer' => null,
+                        'count' => 3,
+                    ],
+                    [
+                        'rule' => 'source.must_be_final',
+                        'message' => 'Foo must be final',
+                        'file' => 'src/Foo.php',
+                        'class' => 'App\Foo',
+                        'layer' => 'Source',
+                    ],
+                    [
+                        'rule' => 'source.must_be_final',
+                        'message' => 'Bar must be final',
+                        'file' => 'src/Bar.php',
+                        'class' => 'App\Bar',
+                        'layer' => 'Source',
+                    ],
+                ];
+
+                PHP);
+
+            // One of the three keyword constants and the Bar class got fixed,
+            // while the Baz class is a new violation the baseline never held.
+            $ruleViolationCollection = new RuleViolationCollection();
+            $ruleViolationCollection->add($this->keywordConstantViolation($basePath . '/src/Foo.php', 3));
+            $ruleViolationCollection->add($this->violation($basePath . '/src/Baz.php', 'Baz must be final', 'App\Baz'));
+            $ruleViolationCollection->add($this->violation($basePath . '/src/Foo.php'));
+            $ruleViolationCollection->add($this->keywordConstantViolation($basePath . '/src/Foo.php', 9));
+
+            $this->assertSame(2, $baseline->prune($ruleViolationCollection, 'baseline.php', $basePath));
+            $this->assertSame(<<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                return [
+                    [
+                        'rule' => 'psr12.files.must_use_lowercase_keyword_constants',
+                        'message' => 'Keyword constant [TRUE] must use lowercase [true]',
+                        'file' => 'src/Foo.php',
+                        'class' => '',
+                        'layer' => null,
+                        'count' => 2,
+                    ],
+                    [
+                        'rule' => 'source.must_be_final',
+                        'message' => 'Foo must be final',
+                        'file' => 'src/Foo.php',
+                        'class' => 'App\Foo',
+                        'layer' => 'Source',
+                    ],
+                ];
+
+                PHP, file_get_contents($basePath . '/baseline.php'));
+            $this->assertCount(1, $baseline->filter($ruleViolationCollection, 'baseline.php', $basePath));
+        } finally {
+            $this->removeTempDirectory($basePath, ['baseline.php', 'src/Foo.php', 'src/Baz.php', 'src']);
+        }
+    }
+
+    public function testPruneLeavesBaselineAsWrittenWhenNothingIsStale(): void
+    {
+        $basePath = $this->createTempDirectory();
+        // Written by hand, in a shape generate() would not keep.
+        $content = <<<'PHP'
+            <?php
+
+            return [['rule' => 'source.must_be_final', 'message' => 'Foo must be final', 'file' => 'src/Foo.php',
+                'class' => 'App\Foo', 'layer' => 'Source']];
+
+            PHP;
+
+        mkdir($basePath . '/src');
+        file_put_contents($basePath . '/src/Foo.php', '<?php');
+        file_put_contents($basePath . '/src/Baz.php', '<?php');
+
+        try {
+            file_put_contents($basePath . '/baseline.php', $content);
+
+            $ruleViolationCollection = new RuleViolationCollection();
+            $ruleViolationCollection->add($this->violation($basePath . '/src/Foo.php'));
+            $ruleViolationCollection->add($this->violation($basePath . '/src/Baz.php', 'Baz must be final', 'App\Baz'));
+
+            $this->assertSame(0, (new Baseline())->prune($ruleViolationCollection, 'baseline.php', $basePath));
+            $this->assertSame($content, file_get_contents($basePath . '/baseline.php'));
+        } finally {
+            $this->removeTempDirectory($basePath, ['baseline.php', 'src/Foo.php', 'src/Baz.php', 'src']);
+        }
+    }
+
     public function testInfoLeavesNoLongerFoundCountOutWithoutBaselineOrFullAnalysis(): void
     {
         $baseline = new Baseline();
