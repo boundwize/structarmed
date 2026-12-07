@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Tests\Rule\Fixer\PhpParser;
 
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\EnumCase\MoveEnumCaseToOwnLineVisitor;
+use Boundwize\StructArmed\Rule\Fixer\PhpParser\Function_\RemoveFunctionVisitor;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\FunctionLike\AddStaticAnonymousFunctionVisitor;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\PhpParserFixerProcessor;
 use Boundwize\StructArmed\Util\Path;
@@ -13,9 +14,11 @@ use PhpParser\Node\Stmt\Function_;
 use PhpParser\NodeVisitor;
 use PhpParser\NodeVisitorAbstract;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
+use function array_map;
 use function file_get_contents;
 use function file_put_contents;
 use function mkdir;
@@ -115,6 +118,61 @@ PHP;
             $this->expectExceptionMessage('may not return NodeVisitor::DONT_TRAVERSE_CHILDREN');
 
             $phpParserFixerProcessor->process($file, [$skippingVisitor, new AddStaticAnonymousFunctionVisitor(11)]);
+        } finally {
+            unlink($file);
+        }
+    }
+
+    /** @return iterable<string, array{non-empty-list<string>}> */
+    public static function provideGuardedFunctionRemovalOrders(): iterable
+    {
+        yield 'guarded function first' => [['App\\guarded', 'App\\sibling']];
+        yield 'guarded function last' => [['App\\sibling', 'App\\guarded']];
+    }
+
+    /** @param non-empty-list<string> $functionNames */
+    #[DataProvider('provideGuardedFunctionRemovalOrders')]
+    public function testProcessRemovesSharedFunctionExistsGuardInAnyVisitorOrder(array $functionNames): void
+    {
+        $file = $this->temporaryPhpFile(<<<'PHP'
+<?php
+
+namespace App;
+
+if (! function_exists('App\guarded')) {
+    function guarded(): void
+    {
+    }
+
+    function sibling(): void
+    {
+    }
+}
+
+function keep(): void
+{
+}
+
+PHP);
+
+        try {
+            // The guard is emptied by two visitors together; only the one that
+            // removed the guarded function knows it may go.
+            $this->assertTrue((new PhpParserFixerProcessor())->process($file, array_map(
+                static fn (string $functionName): RemoveFunctionVisitor => new RemoveFunctionVisitor($functionName),
+                $functionNames,
+            )));
+
+            $this->assertSame(<<<'PHP'
+<?php
+
+namespace App;
+
+function keep(): void
+{
+}
+
+PHP, (string) file_get_contents($file));
         } finally {
             unlink($file);
         }
