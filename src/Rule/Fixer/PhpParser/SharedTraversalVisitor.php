@@ -76,7 +76,7 @@ final readonly class SharedTraversalVisitor implements NodeVisitor
         throw new RuntimeException(sprintf(
             '%s::%s() may not return %s: fixer visitors of a file share one traversal,'
             . ' so the other visitors would never reach the skipped nodes.'
-            . ' Return null and ignore the nodes inside the visitor instead.',
+            . ' Check inside the visitor which nodes to leave alone instead.',
             $nodeVisitor::class,
             $method,
             self::FORBIDDEN_RETURNS[$return],
