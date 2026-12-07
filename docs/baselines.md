@@ -131,7 +131,8 @@ Warning: Baseline [structarmed-baseline.php]: 1 violation filtered out, 1 no lon
 
 - It applies to every report type, the `github` one included, as a stale baseline has no violation to annotate.
 - It needs a full analysis. When paths are passed, the `no longer found` count is unknown, and the option does not fail the run.
-- A missing baseline file, or no configured baseline, has nothing stale, and does not fail the run.
+- A missing baseline file, or no configured baseline, has nothing stale, and the option does not fail the run. A missing baseline file still stops the `json` report with [its own error](#missing-baseline-file).
+- With `--generate-baseline`, the baseline is written from the current run and nothing can be stale, so the option is ignored, like `--baseline-info`.
 
 The [PHPUnit extension](../phpunit-extension/#failing-on-a-stale-baseline) does the same through its `fail-on-stale-baseline` parameter.
 
