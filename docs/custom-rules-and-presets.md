@@ -673,6 +673,15 @@ Built-in rules follow the same pattern: `MustBeFinalRule` returns `AddFinalClass
 - Return `true` only when the source file was actually changed.
 - The console report marks those violations as fixable and shows a `--fix` hint.
 
+{: .warning }
+> When a rule has more than one violation in a file, they are fixed in a single traversal shared by their visitors. A fixer visitor **must not** return:
+>
+> - `NodeVisitor::DONT_TRAVERSE_CHILDREN`
+> - `NodeVisitor::DONT_TRAVERSE_CURRENT_AND_CHILDREN`
+> - `NodeVisitor::STOP_TRAVERSAL`
+>
+> The other visitors would never reach the skipped nodes, so the fix throws a `RuntimeException`. Check inside the visitor which nodes to leave alone instead; returning a changed node, or `null` for an untouched one, is still fine. A visitor also sees the tree before the other visitors' `leaveNode()` changes, not after.
+
 Keep fixers deterministic and narrowly scoped. A failed or skipped fix should return `false` so StructArmed can leave the violation in the report.
 
 ## Fixing Syntax The AST Does Not Record

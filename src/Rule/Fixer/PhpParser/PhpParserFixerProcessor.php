@@ -25,6 +25,7 @@ use PhpParser\PrettyPrinter\Standard;
 
 use function array_keys;
 use function basename;
+use function count;
 use function dirname;
 use function file_get_contents;
 use function file_put_contents;
@@ -109,6 +110,11 @@ final class PhpParserFixerProcessor
         $statements = (new NodeTraverser(new NameResolver(options: ['replaceNodes' => false])))
             ->traverse($statements);
 
+        // A visitor on its own hides nodes from no other visitor, so only
+        // visitors that share the traversal are guarded.
+        $isSharedTraversal = count($nodeVisitors) > 1;
+        $traversalVisitors = [];
+
         foreach ($nodeVisitors as $nodeVisitor) {
             // A token edit lands in the output through the same tokens the
             // format-preserving printer copies unchanged code from.
@@ -116,8 +122,11 @@ final class PhpParserFixerProcessor
                 $nodeVisitor->setTokens($tokens);
             }
 
-            $statements = (new NodeTraverser($nodeVisitor))->traverse($statements);
+            $traversalVisitors[] = $isSharedTraversal ? new SharedTraversalVisitor($nodeVisitor) : $nodeVisitor;
         }
+
+        // One traversal for every visitor, rather than one each.
+        $statements = (new NodeTraverser(...$traversalVisitors))->traverse($statements);
 
         // A fix that removes the last declaration leaves only boilerplate
         // (declare/namespace/use); the whole file is dead weight at that point.
