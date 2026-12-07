@@ -14,6 +14,7 @@ use PhpParser\NodeVisitor;
 use PhpParser\NodeVisitorAbstract;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 
 use function file_get_contents;
 use function file_put_contents;
@@ -80,6 +81,35 @@ PHP;
             ));
             $this->assertTrue(PhpParserFixerProcessor::$lastFixChangedLineCount);
             $this->assertStringNotContainsString('unused', (string) file_get_contents($file));
+        } finally {
+            unlink($file);
+        }
+    }
+
+    public function testProcessAppliesEveryVisitorInOneTraversalAndRefusesSkippingReturns(): void
+    {
+        $file                    = $this->temporaryPhpFile(self::CODE);
+        $phpParserFixerProcessor = new PhpParserFixerProcessor();
+
+        try {
+            $this->assertTrue($phpParserFixerProcessor->process(
+                $file,
+                [$this->removeFunctionVisitor('unused'), new AddStaticAnonymousFunctionVisitor(11)],
+            ));
+
+            $fixedCode = (string) file_get_contents($file);
+            $this->assertStringNotContainsString('unused', $fixedCode);
+            $this->assertStringContainsString('return static fn () => 42;', $fixedCode);
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage('may not return NodeVisitor::DONT_TRAVERSE_CHILDREN');
+
+            $phpParserFixerProcessor->process($file, new class extends NodeVisitorAbstract {
+                public function enterNode(Node $node): int
+                {
+                    return NodeVisitor::DONT_TRAVERSE_CHILDREN;
+                }
+            });
         } finally {
             unlink($file);
         }

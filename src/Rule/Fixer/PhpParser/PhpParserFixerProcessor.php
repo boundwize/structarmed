@@ -109,6 +109,8 @@ final class PhpParserFixerProcessor
         $statements = (new NodeTraverser(new NameResolver(options: ['replaceNodes' => false])))
             ->traverse($statements);
 
+        $sharedTraversalVisitors = [];
+
         foreach ($nodeVisitors as $nodeVisitor) {
             // A token edit lands in the output through the same tokens the
             // format-preserving printer copies unchanged code from.
@@ -116,8 +118,11 @@ final class PhpParserFixerProcessor
                 $nodeVisitor->setTokens($tokens);
             }
 
-            $statements = (new NodeTraverser($nodeVisitor))->traverse($statements);
+            $sharedTraversalVisitors[] = new SharedTraversalVisitor($nodeVisitor);
         }
+
+        // One traversal for every visitor, rather than one each.
+        $statements = (new NodeTraverser(...$sharedTraversalVisitors))->traverse($statements);
 
         // A fix that removes the last declaration leaves only boilerplate
         // (declare/namespace/use); the whole file is dead weight at that point.
