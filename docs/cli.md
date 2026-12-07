@@ -186,6 +186,12 @@ vendor/bin/structarmed analyse --generate-baseline=structarmed-baseline.php
 
 # Show how the configured baseline matches the current analysis.
 vendor/bin/structarmed analyse --baseline-info
+
+# Fail the run when baselined violations are no longer found.
+vendor/bin/structarmed analyse --fail-on-stale-baseline
+
+# Drop the baselined violations that are no longer found, without adding new ones.
+vendor/bin/structarmed analyse --prune-baseline
 ```
 
 See [Baselines](../baselines/) for details.

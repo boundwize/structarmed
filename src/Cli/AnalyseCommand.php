@@ -57,7 +57,9 @@ use const PHP_EOL;
  *     no-cache?: true,
  *     disable-parallel?: true,
  *     fix?: true,
- *     baseline-info?: true
+ *     baseline-info?: true,
+ *     fail-on-stale-baseline?: true,
+ *     prune-baseline?: true
  * }
  * @phpstan-import-type BaselineInfo from Baseline
  */
@@ -72,13 +74,15 @@ final readonly class AnalyseCommand
     ];
 
     private const FLAG_OPTIONS = [
-        '--no-progress'      => 'no-progress',
-        '--summary'          => 'summary',
-        '--clear-cache'      => 'clear-cache',
-        '--no-cache'         => 'no-cache',
-        '--disable-parallel' => 'disable-parallel',
-        '--fix'              => 'fix',
-        '--baseline-info'    => 'baseline-info',
+        '--no-progress'            => 'no-progress',
+        '--summary'                => 'summary',
+        '--clear-cache'            => 'clear-cache',
+        '--no-cache'               => 'no-cache',
+        '--disable-parallel'       => 'disable-parallel',
+        '--fix'                    => 'fix',
+        '--baseline-info'          => 'baseline-info',
+        '--fail-on-stale-baseline' => 'fail-on-stale-baseline',
+        '--prune-baseline'         => 'prune-baseline',
     ];
 
     /**
@@ -120,6 +124,20 @@ final readonly class AnalyseCommand
 
         if (isset($options['no-cache'], $options['clear-cache'])) {
             echo "Error: --no-cache and --clear-cache cannot be used together.\n";
+
+            return 1;
+        }
+
+        if (isset($options['prune-baseline'], $options['generate-baseline'])) {
+            echo "Error: --prune-baseline and --generate-baseline cannot be used together.\n";
+
+            return 1;
+        }
+
+        // On a narrowed scan, a baselined violation of a file left out of the
+        // scan cannot be told from one that is gone, and would be pruned too.
+        if (isset($options['prune-baseline']) && $scanPaths !== []) {
+            echo "Error: --prune-baseline needs a full analysis, it cannot be used with paths.\n";
 
             return 1;
         }
@@ -176,6 +194,24 @@ final readonly class AnalyseCommand
             echo sprintf("Error: Baseline file [%s] does not exist.\n", $baseline);
 
             return 1;
+        }
+
+        $baselineToPrune = null;
+
+        if (isset($options['prune-baseline'])) {
+            if ($baseline === null) {
+                echo "Error: --prune-baseline needs a baseline configured with ->baseline().\n";
+
+                return 1;
+            }
+
+            if ($missingBaselineWarning !== null) {
+                echo sprintf("Error: Baseline file [%s] does not exist.\n", $baseline);
+
+                return 1;
+            }
+
+            $baselineToPrune = $baseline;
         }
 
         $start                        = microtime(true);
@@ -398,9 +434,21 @@ final readonly class AnalyseCommand
             return 0;
         }
 
-        $withSummary = isset($options['summary']);
+        $prunedCount = null;
+
+        if ($baselineToPrune !== null) {
+            try {
+                $prunedCount = $this->baseline->prune($unfilteredRuleViolationCollection, $baselineToPrune, $basePath);
+            } catch (RuntimeException $runtimeException) {
+                return $this->reportError($runtimeException);
+            }
+        }
+
+        $withSummary          = isset($options['summary']);
+        $failsOnStaleBaseline = isset($options['fail-on-stale-baseline']);
         // A missing baseline has nothing to tell beyond its own warning below.
-        $baselineInfo = isset($options['baseline-info']) && $missingBaselineWarning === null
+        // Failing on a stale baseline has to tell why, so it implies the info.
+        $baselineInfo = (isset($options['baseline-info']) || $failsOnStaleBaseline) && $missingBaselineWarning === null
             ? $this->baseline->info(
                 $baseline,
                 $basePath,
@@ -426,6 +474,22 @@ final readonly class AnalyseCommand
         } elseif ($baselineInfo !== null && $reportType !== 'json') {
             // An extra line would break the json output: the json report carries it under a `baseline` key.
             echo PHP_EOL . $this->baselineInfoLine($baselineInfo) . PHP_EOL;
+        }
+
+        // Left out of the json report, whose output an extra line would break.
+        if ($prunedCount !== null && $reportType !== 'json') {
+            echo PHP_EOL . sprintf(
+                'Pruned baseline [%s]: %d violation%s no longer found removed.',
+                $baselineToPrune,
+                $prunedCount,
+                $prunedCount === 1 ? '' : 's'
+            ) . PHP_EOL;
+        }
+
+        // A stale baseline has no violation to annotate, so it fails the run
+        // for every report type, the github one included.
+        if ($failsOnStaleBaseline && ($baselineInfo['no_longer_found'] ?? 0) > 0) {
+            return 1;
         }
 
         // The github report surfaces violations as pull request annotations,

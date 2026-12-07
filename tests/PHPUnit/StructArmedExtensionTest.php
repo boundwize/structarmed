@@ -6,6 +6,7 @@ namespace Boundwize\StructArmed\Tests\PHPUnit;
 
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Baseline\BaselineFilter;
+use Boundwize\StructArmed\Exception\StaleBaselineException;
 use Boundwize\StructArmed\Exception\ViolationsFoundException;
 use Boundwize\StructArmed\PHPUnit\StructArmedExtension;
 use Boundwize\StructArmed\Rule\Rules\Class_\MustBeFinalRule;
@@ -543,6 +544,92 @@ PHP);
         $this->assertStringEndsWith("\nBaseline: not configured.\n\n", $notConfiguredOutput);
     }
 
+    public function testBootstrapThrowsOnStaleBaselineOnlyWithFailOnStaleBaselineParameter(): void
+    {
+        $previousPath = getcwd();
+        $this->assertIsString($previousPath);
+
+        $basePath   = $this->makeTemporaryDirectory('structarmed-extension-stale-baseline');
+        $configPath = $basePath . '/structarmed.php';
+        mkdir($basePath . '/src');
+        file_put_contents($basePath . '/src/Foo.php', <<<'PHP'
+            <?php
+
+            namespace App;
+
+            class Foo
+            {
+            }
+
+            PHP);
+        file_put_contents($basePath . '/structarmed-baseline.php', <<<'PHP'
+            <?php
+
+            declare(strict_types=1);
+
+            return [
+                [
+                    'rule'    => 'source.must_be_final',
+                    'message' => 'Class [App\Foo] must be declared final',
+                    'file'    => 'src/Foo.php',
+                    'class'   => 'App\Foo',
+                    'layer'   => 'Source',
+                ],
+            ];
+
+            PHP);
+        file_put_contents($configPath, <<<'PHP'
+            <?php
+
+            use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\Rule\Rules\Class_\MustBeFinalRule;
+
+            return Architecture::define()
+                ->layer('Source', 'src/')
+                ->rule('source.must_be_final', new MustBeFinalRule('Source'))
+                ->baseline('structarmed-baseline.php');
+
+            PHP);
+
+        $failOnStaleBaseline = $this->parameters($configPath, noCache: true, failOnStaleBaseline: true);
+
+        chdir($basePath);
+
+        try {
+            // The parameter implies the baseline info line, which tells why a run failed.
+            $this->assertStringEndsWith(
+                "\nBaseline [structarmed-baseline.php]: 1 violation filtered out, 0 no longer found.\n\n",
+                $this->bootstrapOutput($failOnStaleBaseline)
+            );
+
+            file_put_contents($basePath . '/src/Foo.php', <<<'PHP'
+                <?php
+
+                namespace App;
+
+                final class Foo
+                {
+                }
+
+                PHP);
+
+            $this->assertStringContainsString(
+                'No violations found',
+                $this->bootstrapOutput($this->parameters($configPath, noCache: true, baselineInfo: true))
+            );
+
+            $this->expectException(StaleBaselineException::class);
+            $this->expectExceptionMessage(
+                'StructArmed found 1 baselined violation no longer found. '
+                    . 'Prune the baseline with "structarmed analyse --prune-baseline" before running tests.'
+            );
+
+            $this->bootstrapOutput($failOnStaleBaseline);
+        } finally {
+            chdir($previousPath);
+        }
+    }
+
     public function testBaselineInfoIsEnabledOnlyByTrueBaselineInfoParameter(): void
     {
         $this->assertTrue($this->isBaselineInfoEnabled(['baseline-info' => 'true']));
@@ -624,7 +711,8 @@ PHP);
     private function parameters(
         ?string $configPath = null,
         bool $noCache = false,
-        bool $baselineInfo = false
+        bool $baselineInfo = false,
+        bool $failOnStaleBaseline = false
     ): ParameterCollection {
         $parameters = ['progress' => 'false'];
 
@@ -638,6 +726,10 @@ PHP);
 
         if ($baselineInfo) {
             $parameters['baseline-info'] = 'true';
+        }
+
+        if ($failOnStaleBaseline) {
+            $parameters['fail-on-stale-baseline'] = 'true';
         }
 
         return ParameterCollection::fromArray($parameters);

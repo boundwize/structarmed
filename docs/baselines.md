@@ -79,7 +79,7 @@ Baseline [structarmed-baseline.php]: 46 violations filtered out, 0 no longer fou
 - `filtered out` is the number of violations the baseline kept out of the report.
 - `no longer found` is the number of baselined violations the analysis did not produce anymore.
 
-When `no longer found` is above `0`, the line turns into a warning, and regenerating the baseline with `--generate-baseline` drops those entries:
+When `no longer found` is above `0`, the line turns into a warning, and [pruning the baseline](#pruning-a-stale-baseline) drops those entries:
 
 ```text
 Warning: Baseline [structarmed-baseline.php]: 46 violations filtered out, 2 no longer found.
@@ -87,7 +87,7 @@ Warning: Baseline [structarmed-baseline.php]: 46 violations filtered out, 2 no l
 
 The `no longer found` count needs a full analysis. When paths are passed, as in `analyse src --baseline-info`, baselined violations of the files left out cannot be told from fixed ones, so only the `filtered out` count is printed.
 
-Without a configured baseline the line is `Baseline: not configured.`. The option does not change the exit code.
+Without a configured baseline the line is `Baseline: not configured.`. The option does not change the exit code; [`--fail-on-stale-baseline`](#failing-on-a-stale-baseline) does.
 
 The line is printed for the `console`, `summary`, and `github` reports. The `json` report cannot carry an extra line without breaking its output, so it carries the same numbers under a `baseline` key:
 
@@ -112,6 +112,49 @@ vendor/bin/structarmed analyse --report=json --baseline-info
 `no_longer_found` is `null` when paths are passed, and `file` is `null` without a configured baseline. The key is left out without `--baseline-info`.
 
 The [PHPUnit extension](../phpunit-extension/#baseline-info) prints the same line through its `baseline-info` parameter.
+
+## Failing On A Stale Baseline
+
+To keep a baseline from filling with entries of violations that are fixed already, pass `--fail-on-stale-baseline`, for example in CI:
+
+```bash
+vendor/bin/structarmed analyse --fail-on-stale-baseline
+```
+
+The run then exits with code `1` when `no longer found` is above `0`, even without any reported violation. The option implies `--baseline-info`, so the line, or the `baseline` key of the `json` report, tells why the run failed:
+
+```text
+No violations found. (0.02s)
+
+Warning: Baseline [structarmed-baseline.php]: 1 violation filtered out, 1 no longer found.
+```
+
+- It applies to every report type, the `github` one included, as a stale baseline has no violation to annotate.
+- It needs a full analysis. When paths are passed, the `no longer found` count is unknown, and the option does not fail the run.
+- A missing baseline file, or no configured baseline, has nothing stale, and does not fail the run.
+
+The [PHPUnit extension](../phpunit-extension/#failing-on-a-stale-baseline) does the same through its `fail-on-stale-baseline` parameter.
+
+## Pruning A Stale Baseline
+
+`--generate-baseline` rewrites the file from the current run, which also accepts every new violation into the baseline. To only drop the entries that are no longer found, pass `--prune-baseline`:
+
+```bash
+vendor/bin/structarmed analyse --prune-baseline
+```
+
+The configured baseline file is rewritten with the baselined violations the analysis still produces, and a line is printed after the report:
+
+```text
+Pruned baseline [structarmed-baseline.php]: 2 violations no longer found removed.
+```
+
+- New violations are never added: they are reported, and fail the run, as usual.
+- An entry with a `count` only loses the violations that are gone, for example from `'count' => 3` to `'count' => 2`.
+- A baseline with nothing to drop is left as it is written.
+- The line is left out of the `json` report.
+
+The option needs a baseline configured with `->baseline()` whose file exists, and a full analysis. It stops with an error when paths are passed, as baselined violations of the files left out would be dropped too, and when combined with `--generate-baseline`.
 
 ## When To Use A Baseline
 
