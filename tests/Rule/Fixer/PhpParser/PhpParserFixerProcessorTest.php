@@ -101,15 +101,20 @@ PHP;
             $this->assertStringNotContainsString('unused', $fixedCode);
             $this->assertStringContainsString('return static fn () => 42;', $fixedCode);
 
-            $this->expectException(RuntimeException::class);
-            $this->expectExceptionMessage('may not return NodeVisitor::DONT_TRAVERSE_CHILDREN');
-
-            $phpParserFixerProcessor->process($file, new class extends NodeVisitorAbstract {
+            $skippingVisitor = new class extends NodeVisitorAbstract {
                 public function enterNode(Node $node): int
                 {
                     return NodeVisitor::DONT_TRAVERSE_CHILDREN;
                 }
-            });
+            };
+
+            // On its own a visitor hides nodes from no other visitor.
+            $this->assertFalse($phpParserFixerProcessor->process($file, $skippingVisitor));
+
+            $this->expectException(RuntimeException::class);
+            $this->expectExceptionMessage('may not return NodeVisitor::DONT_TRAVERSE_CHILDREN');
+
+            $phpParserFixerProcessor->process($file, [$skippingVisitor, new AddStaticAnonymousFunctionVisitor(11)]);
         } finally {
             unlink($file);
         }
