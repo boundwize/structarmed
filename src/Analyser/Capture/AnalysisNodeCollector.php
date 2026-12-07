@@ -104,6 +104,7 @@ use PhpParser\Token;
 use WeakReference;
 
 use function array_change_key_case;
+use function array_diff_key;
 use function array_intersect_key;
 use function array_key_exists;
 use function array_keys;
@@ -316,6 +317,23 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         Enum_::class              => true,
     ];
 
+    /**
+     * Node classes visited only for the file references and instantiations:
+     * a run that does not collect those leaves them out of ENTER_NODES and
+     * LEAVE_NODES, so they return on the first lookup.
+     */
+    private const REFERENCE_ONLY_NODES = [
+        String_::class => true,
+        Concat::class  => true,
+        New_::class    => true,
+    ];
+
+    /** @var array<class-string<Node>, true|string> The node classes enterNode() acts on in this run */
+    private readonly array $enterNodes;
+
+    /** @var array<class-string<Node>, true> The node classes leaveNode() acts on in this run */
+    private readonly array $leaveNodes;
+
     /** @var list<ClassNode> */
     private array $classNodes = [];
 
@@ -404,10 +422,12 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      *                               {@see getNumericLiterals()},
      *                               {@see getAttributesWithEmptyParentheses()}); an
      *                               architecture-only run never reads them
-     * @param bool $withFileReferences Whether to keep the per-file references and
+     * @param bool $withFileReferences Whether to collect the per-file references and
      *                                 instantiations ({@see getFileReferences()},
      *                                 {@see getFileInstantiations()}); only the rules
-     *                                 that track class-like or function usage read them
+     *                                 that track class-like or function usage read them.
+     *                                 Without it, the nodes and bookkeeping that only
+     *                                 feed them are skipped, not just their result
      */
     public function __construct(
         private readonly LayerResolverInterface $layerResolver,
@@ -424,6 +444,13 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             static fn (Expr $expr): ?string => $collector->get()?->evaluateClassNameFetch($expr)
         );
         $this->initGroupedAnalysis();
+
+        $this->enterNodes = $withFileReferences
+            ? self::ENTER_NODES
+            : array_diff_key(self::ENTER_NODES, self::REFERENCE_ONLY_NODES);
+        $this->leaveNodes = $withFileReferences
+            ? self::LEAVE_NODES
+            : array_diff_key(self::LEAVE_NODES, self::REFERENCE_ONLY_NODES);
     }
 
     /** @param array<Token> $tokens The file's token stream, for the facts its AST does not carry */
@@ -598,7 +625,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
     public function enterNode(Node $node): ?int
     {
-        if (! isset(self::ENTER_NODES[$node::class])) {
+        if (! isset($this->enterNodes[$node::class])) {
             return null;
         }
 
@@ -699,7 +726,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
     public function leaveNode(Node $node): null
     {
-        if (! isset(self::LEAVE_NODES[$node::class])) {
+        if (! isset($this->leaveNodes[$node::class])) {
             return null;
         }
 
@@ -750,6 +777,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             // common method call skips the name lowering entirely.
             if (
                 $node->var instanceof New_
+                && $this->withFileReferences
                 && $node->name instanceof Identifier
                 && isset(self::REFLECTION_CONSTRUCTION_METHODS[$node->name->toLowerString()])
             ) {
@@ -831,22 +859,19 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $this->collectFunctionLike($fileFunctionLikeAnalysis);
         }
 
-        // A fallback marker stands for this file's calls of its short name, so
-        // a global function also called by resolved name here is referenced
-        // by name.
-        $globalFunctionCalls = array_intersect_key(
-            $this->fileReferenceAnalysis->globalFunctionCalls,
-            $this->fileReferenceAnalysis->fallbackNames
-        );
-
-        foreach ($globalFunctionCalls as $globalFunctionCall) {
-            $this->fileReferenceAnalysis->references[self::FUNCTION_REFERENCE_PREFIX . $globalFunctionCall] = true;
-        }
-
-        $this->fileReferenceAnalysis->fallbackNames       = [];
-        $this->fileReferenceAnalysis->globalFunctionCalls = [];
-
         if ($this->withFileReferences) {
+            // A fallback marker stands for this file's calls of its short name,
+            // so a global function also called by resolved name here is
+            // referenced by name.
+            $globalFunctionCalls = array_intersect_key(
+                $this->fileReferenceAnalysis->globalFunctionCalls,
+                $this->fileReferenceAnalysis->fallbackNames
+            );
+
+            foreach ($globalFunctionCalls as $globalFunctionCall) {
+                $this->fileReferenceAnalysis->references[self::FUNCTION_REFERENCE_PREFIX . $globalFunctionCall] = true;
+            }
+
             if ($this->fileReferenceAnalysis->references !== []) {
                 $this->fileReferences[$this->fileSyntaxAnalysis->file] = array_keys(
                     $this->fileReferenceAnalysis->references,
@@ -860,8 +885,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             }
         }
 
-        $this->fileReferenceAnalysis->references     = [];
-        $this->fileReferenceAnalysis->instantiations = [];
+        $this->fileReferenceAnalysis->fallbackNames       = [];
+        $this->fileReferenceAnalysis->globalFunctionCalls = [];
+        $this->fileReferenceAnalysis->references          = [];
+        $this->fileReferenceAnalysis->instantiations      = [];
 
         $this->fileClassLikes             = [];
         $this->activeClassLikeAnalyses    = [];
@@ -1435,7 +1462,11 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 return;
             }
 
-            if ($this->activeClassLikeAnalyses === [] && ! $node->hasAttribute(self::NON_CLASS_NAME_ATTRIBUTE)) {
+            if (
+                $this->activeClassLikeAnalyses === []
+                && $this->withFileReferences
+                && ! $node->hasAttribute(self::NON_CLASS_NAME_ATTRIBUTE)
+            ) {
                 // Outside any class-like scope — procedural functions and
                 // top-level statements — a class-like reference still keeps
                 // the referenced class-like alive.
@@ -1493,11 +1524,16 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             // top-level `if (! function_exists(...))` guard usually sits. A name
             // bound by a partial application is still only probed, once the
             // closure runs; a placeholder is no argument, so nothing is marked.
-            if ($functionName === 'function_exists') {
+            if ($functionName === 'function_exists' && $this->withFileReferences) {
                 $node->getArg('function', 0)?->value->setAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE, true);
             }
 
             if ($this->activeClassLikeAnalyses === [] && $this->activeFunctionLikeAnalyses === []) {
+                // A top-level call is only ever a file reference.
+                if (! $this->withFileReferences) {
+                    return;
+                }
+
                 // Inside a function-like the call is one of that scope's
                 // function calls instead: recorded here as well, a function
                 // calling only itself by resolved name would keep itself alive.
@@ -1597,7 +1633,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         if ($node instanceof Attribute) {
             $attributeName = $node->name->toString();
 
-            $this->fileReferenceAnalysis->instantiations[$attributeName] = true;
+            if ($this->withFileReferences) {
+                $this->fileReferenceAnalysis->instantiations[$attributeName] = true;
+            }
 
             if (
                 $this->withFileAnalysis
@@ -2353,7 +2391,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $functionName = $name->toString();
 
         if ($name instanceof FullyQualified) {
-            if (! str_contains($functionName, '\\')) {
+            // Only read back for the file references, see afterTraverse().
+            if ($this->withFileReferences && ! str_contains($functionName, '\\')) {
                 $this->fileReferenceAnalysis->globalFunctionCalls[$name->toLowerString()] = $functionName;
             }
 
@@ -2382,7 +2421,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             // file reference has no caller, so a self-call could not be told
             // apart, and a conditionally declared function calling only
             // itself must stay unused.
-            $this->fileReferenceAnalysis->fallbackNames[$name->toLowerString()] = true;
+            if ($this->withFileReferences) {
+                $this->fileReferenceAnalysis->fallbackNames[$name->toLowerString()] = true;
+            }
 
             $functionName = $this->fileReferenceAnalysis->resolvedFunctionNames[$namespacedNameString]
                 = self::FUNCTION_FALLBACK_MARKER_PREFIX . $namespacedNameString;
