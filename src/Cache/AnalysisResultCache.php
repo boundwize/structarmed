@@ -169,7 +169,7 @@ final class AnalysisResultCache
         }
 
         foreach ($missingComposerFiles as $missingComposerFile) {
-            if (is_string($missingComposerFile) && file_exists($missingComposerFile)) {
+            if (! is_string($missingComposerFile) || file_exists($missingComposerFile)) {
                 return false;
             }
         }

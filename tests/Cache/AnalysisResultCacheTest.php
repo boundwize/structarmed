@@ -311,6 +311,19 @@ final class AnalysisResultCacheTest extends TestCase
                 (new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory))->load('key', $metadata)
             );
 
+            // a malformed candidate is rejected instead of trusted
+            $this->writeCachePayload($cacheDirectory, [
+                'metadata'             => $metadata,
+                'composerFiles'        => [],
+                'missingComposerFiles' => [123],
+                'violations'           => [],
+            ]);
+
+            $this->assertNotInstanceOf(
+                RuleViolationCollection::class,
+                (new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory))->load('key', $metadata)
+            );
+
             // a payload stored before missing composer.json candidates were recorded
             $this->writeCachePayload($cacheDirectory, [
                 'metadata'      => $metadata,
