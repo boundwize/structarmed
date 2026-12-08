@@ -2233,7 +2233,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $lineCount          = $this->calculateLineCount($functionLike);
 
         if ($functionLike instanceof Function_) {
-            $functionName     = $this->resolveFunctionDeclarationName($functionLike);
+            /** @var string $functionName */
+            $functionName     = $functionLikeAnalysis->enclosingFunctionName;
             [$layer, $layers] = $this->resolveLayerData($functionName);
 
             $this->functionNodes[] = new FunctionNode(
