@@ -1235,7 +1235,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             hasExplicitVisibility: VisibilityFlagChecker::hasExplicitVisibilityFlag($classMethod->flags),
             line:                 $classMethod->getStartLine(),
             isMagic:              $classMethod->isMagic(),
-            parameterNames:       $this->resolveParameterNames($classMethod),
+            overridableParameterNames: $this->resolveOverridableParameterNames($classMethod),
         );
 
         if ($this->withSignatures) {
@@ -1268,19 +1268,26 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      * The names a named argument can address: a variadic parameter collects
      * named arguments instead of being addressed by one, so it is left out.
      *
+     * A private method and a constructor are never overridden with a
+     * contract to keep, so their names are not kept.
+     *
      * @return list<string>
      */
-    private function resolveParameterNames(ClassMethod $classMethod): array
+    private function resolveOverridableParameterNames(ClassMethod $classMethod): array
     {
-        $parameterNames = [];
+        if ($classMethod->isPrivate() || $classMethod->name->toLowerString() === '__construct') {
+            return [];
+        }
+
+        $overridableParameterNames = [];
 
         foreach ($classMethod->params as $param) {
             if (! $param->variadic && $param->var instanceof Variable && is_string($param->var->name)) {
-                $parameterNames[] = $param->var->name;
+                $overridableParameterNames[] = $param->var->name;
             }
         }
 
-        return $parameterNames;
+        return $overridableParameterNames;
     }
 
     private function collectMethodSignatures(ClassLikeAnalysis $classLikeAnalysis, ClassMethod $classMethod): void

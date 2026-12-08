@@ -380,10 +380,10 @@ final class OverriddenMethodMustPreserveParameterNamesRuleTest extends TestCase
         return array_map(static fn (RuleViolation $ruleViolation): string => $ruleViolation->message, $violations);
     }
 
-    /** @param list<string> $parameterNames */
+    /** @param list<string> $overridableParameterNames */
     private function method(
         string $name,
-        array $parameterNames,
+        array $overridableParameterNames,
         string $visibility = 'public',
         bool $isStatic = false,
         int $line = 10,
@@ -393,12 +393,12 @@ final class OverriddenMethodMustPreserveParameterNamesRuleTest extends TestCase
             visibility:            $visibility,
             hasReturnType:         true,
             isStatic:              $isStatic,
-            paramCount:            count($parameterNames),
+            paramCount:            count($overridableParameterNames),
             cyclomaticComplexity:  1,
             lineCount:             3,
             hasExplicitVisibility: true,
             line:                  $line,
-            parameterNames:        $parameterNames,
+            overridableParameterNames: $overridableParameterNames,
         );
     }
 

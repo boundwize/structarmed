@@ -123,12 +123,24 @@ return Architecture::define()
 
 ## Reading Method Parameter Names In A Custom Rule
 
-Every `MethodNode` in `$classNode->methods` carries `$parameterNames`: the names of the parameters a named argument can address, without the `$`, in declaration order. A variadic parameter is left out, because it collects named arguments instead of being addressed by one, while `$paramCount` still counts it.
+Every `MethodNode` in `$classNode->methods` carries `$overridableParameterNames`: the names a child method has to keep when it overrides the method, without the `$`, in declaration order.
+
+The list has data only for a public or protected method that is not a constructor:
+
+| Method | `$overridableParameterNames` |
+| --- | --- |
+| Public or protected method, static or not, abstract or not | the parameter names |
+| Private method | always `[]`: a child class cannot override it |
+| Constructor (`__construct`), whatever its visibility | always `[]`: a child constructor may declare its own parameters |
+
+A variadic parameter is left out, because it collects named arguments instead of being addressed by one, while `$paramCount` still counts it.
 
 ```php
 foreach ($classNode->methods as $method) {
-    // find(int $id, bool $lock = false, string ...$with) gives ['id', 'lock']
-    $method->parameterNames;
+    // public function find(int $id, bool $lock = false, string ...$with) gives ['id', 'lock']
+    // private function load(int $id) gives []
+    // public function __construct(private int $id) gives []
+    $method->overridableParameterNames;
 }
 ```
 

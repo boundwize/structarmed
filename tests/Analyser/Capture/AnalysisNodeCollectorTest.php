@@ -2929,7 +2929,7 @@ PHP;
         $this->assertSame('bar', $classNode->methods[0]->name);
     }
 
-    public function testCollectsParameterNamesInDeclarationOrderWithoutTheVariadicOne(): void
+    public function testCollectsOverridableParameterNamesInDeclarationOrderWithoutTheVariadicOne(): void
     {
         $classNode = $this->collect(<<<'PHP'
             <?php
@@ -2954,19 +2954,25 @@ PHP;
                 public function none(): void
                 {
                 }
+
+                private function hidden(int $id): void
+                {
+                }
             }
 
             PHP);
 
+        // A private method and a constructor are never compared with a parent's
         $this->assertSame(
             [
-                '__construct' => ['id', 'label'],
+                '__construct' => [],
                 'find'        => ['id', 'found', 'type'],
                 'push'        => ['first'],
                 'all'         => [],
                 'none'        => [],
+                'hidden'      => [],
             ],
-            array_column($classNode->methods, 'parameterNames', 'name')
+            array_column($classNode->methods, 'overridableParameterNames', 'name')
         );
         // The variadic parameter still counts as a parameter
         $this->assertSame(2, $classNode->methods[2]->paramCount);
