@@ -71,6 +71,8 @@ final class AnalysisResultCache
      */
     public const FORMAT_VERSION = 27;
 
+    private const CACHE_FILE_PATTERN = '/^(?:(?:analysis-nodes-|class-nodes-)?[a-f0-9]{32}\.json|structarmed-worker-.+)$/';
+
     private readonly string $cacheDirectory;
 
     /** Hash of the project composer.json: its PSR-4 mappings decide layer assignments. */
@@ -246,10 +248,7 @@ final class AnalysisResultCache
 
             if (
                 $filename === self::METADATA_FILE
-                || preg_match(
-                    '/^(?:(?:analysis-nodes-|class-nodes-)?[a-f0-9]{32}\.json|structarmed-worker-.+)$/',
-                    $filename,
-                ) === 1
+                || preg_match(self::CACHE_FILE_PATTERN, $filename) === 1
             ) {
                 unlink($path);
             }
@@ -279,8 +278,14 @@ final class AnalysisResultCache
             $current[$this->path($this->analysisNodesKey($file, $namespace))] = true;
         }
 
-        foreach (glob($this->cacheDirectory . '/analysis-nodes-*.json', GLOB_NOSORT) ?: [] as $path) {
-            if (! isset($current[$path])) {
+        // as in clear(), only remove files the cache writes itself: the glob
+        // narrows them to node payloads
+        foreach (glob($this->cacheDirectory . '/analysis-nodes-*', GLOB_NOSORT) ?: [] as $path) {
+            if (isset($current[$path]) || ! is_file($path)) {
+                continue;
+            }
+
+            if (preg_match(self::CACHE_FILE_PATTERN, basename($path)) === 1) {
                 unlink($path);
             }
         }

@@ -532,9 +532,13 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertFileDoesNotExist($cacheDirectory . '/_metadata.json');
             $this->assertTrue($analysisResultCache->shouldInvalidate());
 
+            // a file the cache did not write is kept
+            file_put_contents($cacheDirectory . '/analysis-nodes-custom.json', '{}');
+
             $analysisResultCache->removeStaleAnalysisNodes([__FILE__], 'namespace');
 
-            $this->assertCount(1, (array) glob($cacheDirectory . '/analysis-nodes-*.json'));
+            $this->assertFileExists($cacheDirectory . '/analysis-nodes-custom.json');
+            $this->assertCount(2, (array) glob($cacheDirectory . '/analysis-nodes-*.json'));
             $this->assertFalse($analysisResultCache->shouldInvalidate());
             $this->assertNotNull($analysisResultCache->loadAnalysisNodes(__FILE__, 'namespace'));
             $this->assertNull($analysisResultCache->loadAnalysisNodes($otherFile, 'namespace'));
