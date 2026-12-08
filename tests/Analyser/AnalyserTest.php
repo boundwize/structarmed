@@ -8195,6 +8195,8 @@ PHP,
         $rule = new class extends AbstractLayerAwareRule implements RuleInterface {
             public int $scannedClassCountDuringEvaluation = 0;
 
+            public bool $isLowercaseNameFoundDuringEvaluation = false;
+
             public function appliesTo(ClassNode $classNode): bool
             {
                 return true;
@@ -8202,9 +8204,16 @@ PHP,
 
             public function evaluate(ClassNode $classNode): ?RuleViolation
             {
-                $this->scannedClassCountDuringEvaluation = $this->scannedClassCount();
+                $this->scannedClassCountDuringEvaluation    = $this->scannedClassCount();
+                $this->isLowercaseNameFoundDuringEvaluation = $this->findScannedClass('acme\\domain\\order')
+                    instanceof ClassNode;
 
                 return null;
+            }
+
+            public function findScannedClass(string $className): ?ClassNode
+            {
+                return $this->getDependencyNode($className);
             }
 
             public function scannedClassCount(): int
@@ -8220,7 +8229,9 @@ PHP,
         (new Analyser($basePath))->analyse($architecture, [], null, AnalyserOptions::sequential());
 
         $this->assertSame(2, $rule->scannedClassCountDuringEvaluation);
+        $this->assertTrue($rule->isLowercaseNameFoundDuringEvaluation);
         $this->assertSame(0, $rule->scannedClassCount());
+        $this->assertNull($rule->findScannedClass('acme\\domain\\order'));
     }
 
     public function testMayNotDependOnRuleDetectsViolationWhenDependencyMatchesSecondaryLayer(): void
