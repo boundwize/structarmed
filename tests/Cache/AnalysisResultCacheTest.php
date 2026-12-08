@@ -138,9 +138,10 @@ final class AnalysisResultCacheTest extends TestCase
 
             $this->assertSame(
                 json_encode([
-                    'metadata'      => $metadata,
-                    'composerFiles' => [],
-                    'violations'    => $ruleViolationCollection->toArray(),
+                    'metadata'             => $metadata,
+                    'composerFiles'        => [],
+                    'missingComposerFiles' => [],
+                    'violations'           => $ruleViolationCollection->toArray(),
                 ], JSON_THROW_ON_ERROR),
                 file_get_contents($cacheDirectory . '/key.json')
             );
@@ -263,6 +264,58 @@ final class AnalysisResultCacheTest extends TestCase
             $this->writeCachePayload($cacheDirectory, [
                 'metadata'   => $metadata,
                 'violations' => [],
+            ]);
+
+            $this->assertNotInstanceOf(
+                RuleViolationCollection::class,
+                (new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory))->load('key', $metadata)
+            );
+        } finally {
+            $composerJsonProvider->clear();
+            unlink($composerFile);
+            $this->removeTempDirectory($packageDirectory);
+            $this->removeTempDirectory($cacheDirectory);
+        }
+    }
+
+    public function testMissesWhenMissingComposerJsonCandidateIsCreatedOrIsNotRecorded(): void
+    {
+        $metadata             = ['configHash' => 'same'];
+        $cacheDirectory       = $this->createTempDirectory();
+        $packageDirectory     = $this->createTempDirectory();
+        $composerFile         = $packageDirectory . '/composer.json';
+        $composerJsonProvider = new ComposerJsonProvider();
+
+        $composerJsonProvider->clear();
+        $composerJsonProvider->nearestBasePath($packageDirectory);
+
+        try {
+            (new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory))
+                ->store('key', $metadata, new RuleViolationCollection());
+
+            $payload = json_decode((string) file_get_contents($cacheDirectory . '/key.json'), true);
+
+            $this->assertIsArray($payload);
+            $this->assertSame([], $payload['composerFiles']);
+            $this->assertIsArray($payload['missingComposerFiles']);
+            $this->assertContains($composerFile, $payload['missingComposerFiles']);
+            $this->assertInstanceOf(
+                RuleViolationCollection::class,
+                (new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory))->load('key', $metadata)
+            );
+
+            file_put_contents($composerFile, '{"name": "app/first"}');
+
+            $this->assertNotInstanceOf(
+                RuleViolationCollection::class,
+                (new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory))->load('key', $metadata)
+            );
+
+            // a payload stored before missing composer.json candidates were recorded
+            $this->writeCachePayload($cacheDirectory, [
+                'metadata'      => $metadata,
+                'composerFiles' => [],
+                'violations'    => [],
             ]);
 
             $this->assertNotInstanceOf(

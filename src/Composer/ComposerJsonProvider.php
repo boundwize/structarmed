@@ -31,6 +31,9 @@ final class ComposerJsonProvider
     /** @var array<string, string|null> */
     private static array $basePathByDirectory = [];
 
+    /** @var array<string, true> */
+    private static array $missingFiles = [];
+
     /**
      * @return array<string, mixed>|null
      */
@@ -49,7 +52,9 @@ final class ComposerJsonProvider
 
     /**
      * The nearest directory at or above $directory that holds a composer.json,
-     * memoised for every directory walked on the way up.
+     * memoised for every directory walked on the way up. Each composer.json
+     * probed and not found is kept for missingFiles(): a memoised lookup was
+     * walked once already, so its candidates are on record until clear().
      */
     public function nearestBasePath(string $directory): ?string
     {
@@ -72,6 +77,8 @@ final class ComposerJsonProvider
                 $basePath = $directory;
                 break;
             }
+
+            self::$missingFiles[$directory . '/composer.json'] = true;
 
             $parent = dirname($directory);
 
@@ -100,10 +107,23 @@ final class ComposerJsonProvider
         return array_keys(self::$decodedByFile);
     }
 
+    /**
+     * Every composer.json probed and not found by nearestBasePath() since the
+     * last clear(): creating any of them changes the nearest base path of the
+     * directories below it.
+     *
+     * @return list<string>
+     */
+    public function missingFiles(): array
+    {
+        return array_keys(self::$missingFiles);
+    }
+
     public function clear(): void
     {
         self::$decodedByFile       = [];
         self::$basePathByDirectory = [];
+        self::$missingFiles        = [];
     }
 
     /**
