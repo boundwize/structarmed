@@ -933,7 +933,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $parent,
         );
 
-        if ($classLike->name instanceof Identifier) {
+        if ($classLikeName !== null) {
             $classLikeAnalysis->dependencies      = $this->namespaceAnalysis->uses;
             $classLikeAnalysis->classDependencies = $this->namespaceAnalysis->classUses;
         }
