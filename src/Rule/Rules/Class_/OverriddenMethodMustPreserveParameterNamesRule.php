@@ -108,11 +108,11 @@ final class OverriddenMethodMustPreserveParameterNamesRule extends AbstractLayer
         MethodNode $parentMethod,
     ): array {
         $violations = [];
-        $count      = min(count($method->parameterNames), count($parentMethod->parameterNames));
+        $count      = min(count($method->overridableParameterNames), count($parentMethod->overridableParameterNames));
 
         for ($position = 0; $position < $count; ++$position) {
-            $name         = $method->parameterNames[$position];
-            $expectedName = $parentMethod->parameterNames[$position];
+            $name         = $method->overridableParameterNames[$position];
+            $expectedName = $parentMethod->overridableParameterNames[$position];
 
             if ($name === $expectedName) {
                 continue;

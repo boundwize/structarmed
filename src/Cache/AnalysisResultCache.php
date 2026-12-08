@@ -68,7 +68,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 27;
+    public const FORMAT_VERSION = 28;
 
     private readonly string $cacheDirectory;
 
@@ -1218,7 +1218,7 @@ final class AnalysisResultCache
             $methodNode->hasExplicitVisibility,
             $methodNode->line,
             $methodNode->isMagic,
-            $methodNode->parameterNames,
+            $methodNode->overridableParameterNames,
         ];
     }
 
@@ -1321,7 +1321,7 @@ final class AnalysisResultCache
             $hasExplicitVisibility,
             $line,
             $isMagic,
-            $parameterNames,
+            $overridableParameterNames,
         ] = $method;
 
         if (
@@ -1335,7 +1335,7 @@ final class AnalysisResultCache
             || ! is_bool($hasExplicitVisibility)
             || ! is_int($line)
             || ! is_bool($isMagic)
-            || ! $this->isStringArray($parameterNames)
+            || ! $this->isStringArray($overridableParameterNames)
         ) {
             return null;
         }
@@ -1351,7 +1351,7 @@ final class AnalysisResultCache
             hasExplicitVisibility: $hasExplicitVisibility,
             line:                  $line,
             isMagic:               $isMagic,
-            parameterNames:        array_values($parameterNames),
+            overridableParameterNames: array_values($overridableParameterNames),
         );
     }
 
