@@ -121,7 +121,7 @@ return Architecture::define()
     );
 ```
 
-## Reading Method Parameter Names In A Custom Rule
+## Reading Overridable Method Parameter Names In A Custom Rule
 
 Every `MethodNode` in `$classNode->methods` carries `$overridableParameterNames`: the names a child method has to keep when it overrides the method, without the `$`, in declaration order.
 
