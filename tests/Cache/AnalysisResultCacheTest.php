@@ -858,7 +858,8 @@ final class AnalysisResultCacheTest extends TestCase
                 isReadonly:            true,
                 dependencies:          ['App\BaseHandler', 'App\Contract'],
                 methods:               [
-                    new MethodNode('__construct', 'public', false, false, 1, 1, 3, true, 8, true, ['clock']),
+                    new MethodNode('__construct', 'public', false, false, 1, 1, 3, true, 8, true),
+                    new MethodNode('handle', 'public', true, false, 2, 1, 3, true, 12, false, ['event', 'at']),
                 ],
                 constants:             [new ConstantNode('LIMIT', 'public', true, 9)],
                 properties:            [new PropertyNode('clock', 'private', true, 8)],

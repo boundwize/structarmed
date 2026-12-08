@@ -129,9 +129,11 @@ The list has data only for a public or protected method that is not a constructo
 
 | Method | `$overridableParameterNames` |
 | --- | --- |
-| Public or protected method, static or not, abstract or not | the parameter names |
+| Public or protected method, static or not, abstract or not, `final` or not | the parameter names |
 | Private method | always `[]`: a child class cannot override it |
 | Constructor (`__construct`), whatever its visibility | always `[]`: a child constructor may declare its own parameters |
+
+A `final` method keeps its names: it cannot be overridden, but it may itself override a parent method or implement an interface method.
 
 A variadic parameter is left out, because it collects named arguments instead of being addressed by one, while `$paramCount` still counts it.
 
