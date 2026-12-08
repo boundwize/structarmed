@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\File;
 
 use Boundwize\StructArmed\Util\Path;
+use UnexpectedValueException;
 
 use function dirname;
 use function filetype;
 use function realpath;
 use function scandir;
+use function sprintf;
 use function str_ends_with;
 
 use const PHP_OS_FAMILY;
@@ -50,7 +52,14 @@ final readonly class PhpFileCollector
         SkipPathMatcher $skipPathMatcher,
         bool $isCanonical
     ): void {
-        foreach (scandir($directory, SCANDIR_SORT_NONE) ?: [] as $name) {
+        $names = scandir($directory, SCANDIR_SORT_NONE);
+
+        // A directory left out silently would pass the analysis with files missing.
+        if ($names === false) {
+            throw new UnexpectedValueException(sprintf('Failed to read directory [%s].', $directory));
+        }
+
+        foreach ($names as $name) {
             if ($name === '.' || $name === '..') {
                 continue;
             }
