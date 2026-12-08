@@ -27,6 +27,7 @@ use Boundwize\StructArmed\Preset\Presets\Psr1Preset;
 use Boundwize\StructArmed\Preset\Presets\Psr4Preset;
 use Boundwize\StructArmed\Preset\Presets\YagniPreset;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
+use Boundwize\StructArmed\Rule\AbstractLayerAwareRule;
 use Boundwize\StructArmed\Rule\AnonymousClassRuleInterface;
 use Boundwize\StructArmed\Rule\AnonymousFunctionRuleInterface;
 use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
@@ -8166,6 +8167,60 @@ class Order {
         $violations = $ruleViolationCollection->forRule('domain.not_depend_infrastructure');
         $this->assertCount(1, $violations);
         $this->assertStringContainsString('Infrastructure', $violations[0]->message);
+    }
+
+    public function testLayerAwareRuleDoesNotKeepClassNodeMapAfterAnalysis(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/Domain/Order.php'    => <<<'PHP'
+<?php
+
+namespace Acme\Domain;
+
+class Order
+{
+}
+PHP,
+            'src/Domain/Customer.php' => <<<'PHP'
+<?php
+
+namespace Acme\Domain;
+
+class Customer
+{
+}
+PHP,
+        ]);
+
+        $rule = new class extends AbstractLayerAwareRule implements RuleInterface {
+            public int $scannedClassCountDuringEvaluation = 0;
+
+            public function appliesTo(ClassNode $classNode): bool
+            {
+                return true;
+            }
+
+            public function evaluate(ClassNode $classNode): ?RuleViolation
+            {
+                $this->scannedClassCountDuringEvaluation = $this->scannedClassCount();
+
+                return null;
+            }
+
+            public function scannedClassCount(): int
+            {
+                return count($this->classNodeMap);
+            }
+        };
+
+        $architecture = Architecture::define()
+            ->layer('Domain', 'src/Domain/')
+            ->rule('domain.layer_aware', $rule);
+
+        (new Analyser($basePath))->analyse($architecture, [], null, AnalyserOptions::sequential());
+
+        $this->assertSame(2, $rule->scannedClassCountDuringEvaluation);
+        $this->assertSame(0, $rule->scannedClassCount());
     }
 
     public function testMayNotDependOnRuleDetectsViolationWhenDependencyMatchesSecondaryLayer(): void
