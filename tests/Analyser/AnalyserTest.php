@@ -796,6 +796,73 @@ final class AnalyserTest extends TestCase
         $this->assertCount(1, $ruleViolationCollection->forRule('psr1.symbols'));
     }
 
+    #[DataProvider('provideProjectRuleOnlyAnalyserOptions')]
+    public function testProjectRulesAloneDoNotExtractAnalysisNodes(AnalyserOptions $analyserOptions): void
+    {
+        $basePath = $this->makeTempProject([
+            'composer.json'   => <<<'JSON'
+                {"autoload": {"psr-4": {"App\\": "src/", "App\\Missing\\": "missing/"}}}
+                JSON,
+            'src/Service.php' => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                final class Service
+                {
+                }
+                PHP,
+        ]);
+
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->rule('composer.directory_exists', new Psr4DirectoryExistsRule(sourcePaths: ['src/']));
+
+        $progressHandler = new class implements ProgressHandlerInterface {
+            /** @var list<int|string> */
+            public array $calls = [];
+
+            public function start(int $total): void
+            {
+                $this->calls[] = $total;
+            }
+
+            public function advance(string $file): void
+            {
+                $this->calls[] = $file;
+            }
+
+            public function finish(): void
+            {
+                $this->calls[] = 'finish';
+            }
+        };
+
+        $analysisResultCache = new AnalysisResultCache($basePath, new FileHashProvider(), 'cache');
+
+        // Cold, then again over whatever the first run left in the node cache.
+        foreach ([1, 2] as $run) {
+            $progressHandler->calls  = [];
+            $ruleViolationCollection = (new Analyser($basePath, $analysisResultCache, 'config'))->analyse(
+                $architecture,
+                progressHandler: $progressHandler,
+                analyserOptions: $analyserOptions,
+            );
+
+            $this->assertCount(1, $ruleViolationCollection->forRule('composer.directory_exists'), 'run ' . $run);
+            $this->assertSame([2, 'finish'], $progressHandler->calls, 'run ' . $run);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{AnalyserOptions}>
+     */
+    public static function provideProjectRuleOnlyAnalyserOptions(): iterable
+    {
+        yield 'sequential' => [AnalyserOptions::sequential()];
+        yield 'parallel' => [AnalyserOptions::parallel()];
+    }
+
     public function testPsr1RulesKeepIndependentSourcePaths(): void
     {
         $basePath = $this->makeTempProject([

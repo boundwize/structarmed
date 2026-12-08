@@ -219,19 +219,36 @@ final readonly class Analyser
         $files               ??= $this->filesForAnalysis($architecture, $scanPaths, $layers);
         $withFileAnalysis      = $fileAnalysisRules !== [];
         $hasClassLikeUsageRule = $hasExtendedClassAwareRule || $hasUsedInterfaceAwareRule || $hasUsedTraitAwareRule;
-        $extractionResult      = $this->collectAnalysisNodes(
-            $files,
-            $progressHandler,
-            $layers,
-            $layerPatterns,
-            $chainLayerResolver,
-            $analyserOptions ?? AnalyserOptions::parallel(),
-            $withFileAnalysis,
-            $layerExcludePaths,
-            $withSignatures,
-            $hasClassLikeUsageRule || $hasUsedFunctionAwareRule,
-        );
-        $classNodes            = $extractionResult->classNodes;
+
+        // Project rules read the project themselves: when they are the only
+        // active checks, nothing reads the node graph, so no file is parsed.
+        $ruleset             = $architecture->getRuleset();
+        $hasOnlyProjectRules = $projectRuleViolations !== []
+            && $nodeRules === []
+            && ! $withFileAnalysis
+            && $ruleset === [];
+
+        if ($hasOnlyProjectRules) {
+            $progressHandler?->start(count($files));
+            $progressHandler?->finish();
+
+            $extractionResult = new ExtractionResult([], []);
+        } else {
+            $extractionResult = $this->collectAnalysisNodes(
+                $files,
+                $progressHandler,
+                $layers,
+                $layerPatterns,
+                $chainLayerResolver,
+                $analyserOptions ?? AnalyserOptions::parallel(),
+                $withFileAnalysis,
+                $layerExcludePaths,
+                $withSignatures,
+                $hasClassLikeUsageRule || $hasUsedFunctionAwareRule,
+            );
+        }
+
+        $classNodes = $extractionResult->classNodes;
 
         // Node rules may query inheritance and resolved function calls.
         // Declarative ruleset checks use separate dependency resolution.
@@ -282,7 +299,7 @@ final readonly class Analyser
 
         // Evaluate declarative ruleset alongside class rules, but buffer its
         // violations so report ordering remains class rules before ruleset.
-        $rulesetAllowedLayerMaps = $this->rulesetAllowedLayerMaps($architecture->getRuleset());
+        $rulesetAllowedLayerMaps = $this->rulesetAllowedLayerMaps($ruleset);
 
         $classViolationSkipMaps = [];
 
