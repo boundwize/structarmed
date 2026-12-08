@@ -13,6 +13,7 @@ use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\CachePathFactory;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
+use PhpParser\ParserFactory;
 use RuntimeException;
 
 use function array_fill;
@@ -138,6 +139,12 @@ final readonly class ParallelAnalysisNodeExtractor
             static fn (string $function): bool => ! function_exists($function),
             // phpcs:enable
         ) === [];
+
+        if ($canFork) {
+            // Loaded once here, the parser grammar is inherited by every forked
+            // worker instead of being compiled again by each of them.
+            (new ParserFactory())->createForNewestSupportedVersion();
+        }
 
         foreach ($this->buildWorkerBuckets($files, $workerCount) as $chunk) {
             $payload = [

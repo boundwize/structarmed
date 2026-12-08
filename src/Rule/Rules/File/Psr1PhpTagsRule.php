@@ -29,8 +29,6 @@ use const T_OPEN_TAG;
 
 final readonly class Psr1PhpTagsRule implements FileAnalysisRuleInterface, FixableInterface
 {
-    private Parser $parser;
-
     private PhpFileFinder $phpFileFinder;
 
     /**
@@ -41,7 +39,6 @@ final readonly class Psr1PhpTagsRule implements FileAnalysisRuleInterface, Fixab
         ?PhpFileFinder $phpFileFinder = null,
     ) {
         $this->phpFileFinder = $phpFileFinder ?? new PhpFileFinder($sourcePaths);
-        $this->parser        = (new ParserFactory())->createForNewestSupportedVersion();
     }
 
     public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
@@ -114,8 +111,11 @@ final readonly class Psr1PhpTagsRule implements FileAnalysisRuleInterface, Fixab
             return false;
         }
 
+        // Created only to fix: the parser grammar is the largest file a run
+        // loads, and a run that fixes nothing has no use for it.
+        $parser    = (new ParserFactory())->createForNewestSupportedVersion();
         $code      = (string) file_get_contents($ruleViolation->file);
-        $fixedCode = $this->fixInvalidTagOnLine($code, $ruleViolation->line);
+        $fixedCode = $this->fixInvalidTagOnLine($parser, $code, $ruleViolation->line);
 
         if ($fixedCode === null || $fixedCode === $code) {
             return false;
@@ -123,23 +123,23 @@ final readonly class Psr1PhpTagsRule implements FileAnalysisRuleInterface, Fixab
 
         // The violation is file-level and reports only the first invalid tag,
         // so normalize every remaining invalid tag in the same fix pass.
-        while (($remainingFixedCode = $this->fixInvalidTagOnLine($fixedCode, null)) !== null) {
+        while (($remainingFixedCode = $this->fixInvalidTagOnLine($parser, $fixedCode, null)) !== null) {
             $fixedCode = $remainingFixedCode;
         }
 
         return file_put_contents($ruleViolation->file, $fixedCode) !== false;
     }
 
-    private function fixInvalidTagOnLine(string $code, ?int $line): ?string
+    private function fixInvalidTagOnLine(Parser $parser, string $code, ?int $line): ?string
     {
         try {
-            $this->parser->parse($code);
+            $parser->parse($code);
         } catch (Error) {
             // Tokens remain available when parsing fails, allowing this file-level
             // fixer to normalize tags independently of unrelated syntax errors.
         }
 
-        foreach ($this->parser->getTokens() as $token) {
+        foreach ($parser->getTokens() as $token) {
             // What follows `__halt_compiler();` is raw data PHP never parses.
             if ($token->id === T_HALT_COMPILER) {
                 break;
