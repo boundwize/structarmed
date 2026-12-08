@@ -246,8 +246,14 @@ final readonly class AnalysisNodeExtractor
             array_push($functionNodes, ...$cachedResult['functionNodes']);
             array_push($anonymousFunctionNodes, ...$cachedResult['anonymousFunctionNodes']);
 
-            $fileReferences[$file]     = $cachedResult['fileReferences'];
-            $fileInstantiations[$file] = $cachedResult['fileInstantiations'];
+            // Sparse like the collector: a file without any is left out.
+            if ($cachedResult['fileReferences'] !== []) {
+                $fileReferences[$file] = $cachedResult['fileReferences'];
+            }
+
+            if ($cachedResult['fileInstantiations'] !== []) {
+                $fileInstantiations[$file] = $cachedResult['fileInstantiations'];
+            }
 
             if (isset($cachedResult['fileAnalysis'])) {
                 $fileAnalyses[$file] = $cachedResult['fileAnalysis'];
