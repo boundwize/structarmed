@@ -1032,6 +1032,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      */
     private function collectSetHookSignatures(ClassLikeAnalysis $classLikeAnalysis, Property|Param $node): void
     {
+        if ($node->hooks === []) {
+            return;
+        }
+
         $visibility = match (true) {
             $node->isPrivateSet()   => 'private',
             $node->isProtectedSet() => 'protected',
