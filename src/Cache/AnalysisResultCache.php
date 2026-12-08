@@ -129,6 +129,10 @@ final class AnalysisResultCache
             return null;
         }
 
+        if (! $this->areComposerFilesStillMissing($payload['missingComposerFiles'] ?? null)) {
+            return null;
+        }
+
         return $ruleViolationCollection;
     }
 
@@ -148,11 +152,29 @@ final class AnalysisResultCache
             $composerFiles[$composerFile] = $this->fileHashProvider->hash($composerFile);
         }
 
+        // The nearest composer.json lookup also depends on the ones it probed
+        // and did not find: creating one of them moves the nearest base path.
         file_put_contents($this->path($key), json_encode([
-            'metadata'      => $metadata,
-            'composerFiles' => $composerFiles,
-            'violations'    => $ruleViolationCollection->toArray(),
+            'metadata'             => $metadata,
+            'composerFiles'        => $composerFiles,
+            'missingComposerFiles' => $this->composerJsonProvider->missingFiles(),
+            'violations'           => $ruleViolationCollection->toArray(),
         ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
+    }
+
+    private function areComposerFilesStillMissing(mixed $missingComposerFiles): bool
+    {
+        if (! is_array($missingComposerFiles)) {
+            return false;
+        }
+
+        foreach ($missingComposerFiles as $missingComposerFile) {
+            if (! is_string($missingComposerFile) || file_exists($missingComposerFile)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function areComposerFilesUnchanged(mixed $composerFiles): bool

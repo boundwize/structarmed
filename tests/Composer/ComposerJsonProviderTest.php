@@ -84,6 +84,21 @@ final class ComposerJsonProviderTest extends TestCase
         );
         $this->assertSame($basePath, $composerJsonProvider->nearestBasePath($basePath . '/modules'));
 
+        // Every composer.json probed and not found is a candidate; the found ones are not.
+        $missingFiles = [
+            $basePath . '/modules/Billing/src/Domain/composer.json',
+            $basePath . '/modules/Billing/src/composer.json',
+            $basePath . '/modules/composer.json',
+        ];
+
+        $this->assertSame($missingFiles, $composerJsonProvider->missingFiles());
+
+        // A memoised lookup keeps the candidates walked the first time.
+        $composerJsonProvider->nearestBasePath($basePath . '/modules/Billing/src/Domain');
+        $composerJsonProvider->nearestBasePath($basePath . '/modules/Billing/src');
+
+        $this->assertSame($missingFiles, (new ComposerJsonProvider())->missingFiles());
+
         // Directories walked on the way up are served from the memo until cleared.
         unlink($basePath . '/modules/Billing/composer.json');
 
@@ -98,6 +113,7 @@ final class ComposerJsonProviderTest extends TestCase
 
         $composerJsonProvider->clear();
 
+        $this->assertSame([], $composerJsonProvider->missingFiles());
         $this->assertSame($basePath, $composerJsonProvider->nearestBasePath($basePath . '/modules/Billing/src'));
 
         // No composer.json up to the filesystem root, and paths without a directory.
