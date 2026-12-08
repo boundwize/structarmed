@@ -76,7 +76,7 @@ final class StructArmedExtension implements Extension
             );
 
             if ($analysisResultCache->shouldInvalidate()) {
-                $analysisResultCache->clear();
+                $analysisResultCache->clear(keepAnalysisNodes: true);
             }
         }
 

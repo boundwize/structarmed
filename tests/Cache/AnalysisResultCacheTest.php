@@ -506,6 +506,65 @@ final class AnalysisResultCacheTest extends TestCase
         }
     }
 
+    public function testClearKeepingAnalysisNodesLeavesStaleFilesUntilTheRunOverwritesOrRemovesThem(): void
+    {
+        $cacheDirectory      = $this->createTempDirectory();
+        $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
+        $otherFile           = __DIR__ . '/FileHashProviderTest.php';
+        $violationKey        = hash('xxh128', 'key');
+
+        try {
+            $analysisResultCache->storeAnalysisNodes(__FILE__, 'namespace', [$this->makeClassNode(__FILE__)]);
+            $analysisResultCache->storeAnalysisNodes($otherFile, 'namespace', [$this->makeClassNode($otherFile)]);
+            $analysisResultCache->store($violationKey, [], new RuleViolationCollection());
+
+            $analysisResultCache->clear(keepAnalysisNodes: true);
+
+            $this->assertFileDoesNotExist($cacheDirectory . '/_metadata.json');
+            $this->assertFileDoesNotExist($cacheDirectory . '/' . $violationKey . '.json');
+            $this->assertCount(2, (array) glob($cacheDirectory . '/analysis-nodes-*.json'));
+            $this->assertNull($analysisResultCache->loadAnalysisNodes(__FILE__, 'namespace'));
+
+            // the run overwrites the payload of each file it analyses; the
+            // marker waits, so an interrupted run is cleared again
+            $analysisResultCache->storeAnalysisNodes(__FILE__, 'namespace', [$this->makeClassNode(__FILE__)]);
+
+            $this->assertFileDoesNotExist($cacheDirectory . '/_metadata.json');
+            $this->assertTrue($analysisResultCache->shouldInvalidate());
+
+            $analysisResultCache->removeStaleAnalysisNodes([__FILE__], 'namespace');
+
+            $this->assertCount(1, (array) glob($cacheDirectory . '/analysis-nodes-*.json'));
+            $this->assertFalse($analysisResultCache->shouldInvalidate());
+            $this->assertNotNull($analysisResultCache->loadAnalysisNodes(__FILE__, 'namespace'));
+            $this->assertNull($analysisResultCache->loadAnalysisNodes($otherFile, 'namespace'));
+        } finally {
+            $this->removeTempDirectory($cacheDirectory);
+        }
+    }
+
+    public function testClearKeepingAnalysisNodesOnMissingDirectoryWritesMarkerAfterTheRun(): void
+    {
+        $cacheDirectory      = $this->createTempDirectory();
+        $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
+
+        $this->removeTempDirectory($cacheDirectory);
+
+        try {
+            $analysisResultCache->clear(keepAnalysisNodes: true);
+            $analysisResultCache->storeAnalysisNodes(__FILE__, 'namespace', [$this->makeClassNode(__FILE__)]);
+
+            $this->assertFileDoesNotExist($cacheDirectory . '/_metadata.json');
+
+            $analysisResultCache->removeStaleAnalysisNodes([__FILE__], 'namespace');
+
+            $this->assertFileExists($cacheDirectory . '/_metadata.json');
+            $this->assertNotNull($analysisResultCache->loadAnalysisNodes(__FILE__, 'namespace'));
+        } finally {
+            $this->removeTempDirectory($cacheDirectory);
+        }
+    }
+
     public function testCacheMetadataIsNotDifferentWhenCacheDirectoryIsMissing(): void
     {
         $cacheDirectory      = $this->createTempDirectory();

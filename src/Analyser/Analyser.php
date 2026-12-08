@@ -1600,6 +1600,8 @@ final readonly class Analyser
             ))->extract($files, $progressHandler, $withFileAnalysis, $withSignatures, $withFileReferences);
         }
 
+        $this->analysisResultCache?->removeStaleAnalysisNodes($files, $this->analysisNodeCacheNamespace);
+
         $progressHandler?->finish();
 
         return $extractionResult;

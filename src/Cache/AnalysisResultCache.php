@@ -43,6 +43,7 @@ use function preg_match;
 use function rmdir;
 use function rtrim;
 use function sprintf;
+use function str_starts_with;
 use function unlink;
 
 use const GLOB_NOSORT;
@@ -76,6 +77,12 @@ final class AnalysisResultCache
     private readonly string $composerHash;
 
     private bool $isCacheInitialised = false;
+
+    /**
+     * Whether clear() kept the node payloads: they are never loaded, the run
+     * overwrites them, and removeStaleAnalysisNodes() removes the rest.
+     */
+    private bool $isStale = false;
 
     public function __construct(
         string $basePath,
@@ -203,9 +210,15 @@ final class AnalysisResultCache
         $this->composerJsonProvider->clear();
     }
 
-    public function clear(): void
+    /**
+     * With $keepAnalysisNodes, node payloads stay on disk as stale files for the
+     * analysis about to run to overwrite, which is far cheaper than deleting
+     * and creating thousands of files; removeStaleAnalysisNodes() completes it.
+     */
+    public function clear(bool $keepAnalysisNodes = false): void
     {
         $this->isCacheInitialised = false;
+        $this->isStale            = $keepAnalysisNodes;
         $this->forgetFileState();
 
         if (! is_dir($this->cacheDirectory)) {
@@ -226,6 +239,11 @@ final class AnalysisResultCache
             }
 
             $filename = basename($path);
+
+            if ($keepAnalysisNodes && str_starts_with($filename, 'analysis-nodes-')) {
+                continue;
+            }
+
             if (
                 $filename === self::METADATA_FILE
                 || preg_match(
@@ -240,6 +258,36 @@ final class AnalysisResultCache
         // only remove the cache directory if it is empty: rmdir() refuses a
         // non-empty directory atomically, so a concurrent run's files keep it
         @rmdir($this->cacheDirectory);
+    }
+
+    /**
+     * Removes the stale node payloads the analysis of $files did not overwrite,
+     * then writes the metadata marker: an interrupted run leaves no marker, so
+     * its cache is cleared again.
+     *
+     * @param list<string> $files
+     */
+    public function removeStaleAnalysisNodes(array $files, string $namespace): void
+    {
+        if (! $this->isStale) {
+            return;
+        }
+
+        $current = [];
+
+        foreach ($files as $file) {
+            $current[$this->path($this->analysisNodesKey($file, $namespace))] = true;
+        }
+
+        foreach (glob($this->cacheDirectory . '/analysis-nodes-*.json', GLOB_NOSORT) ?: [] as $path) {
+            if (! isset($current[$path])) {
+                unlink($path);
+            }
+        }
+
+        $this->isStale            = false;
+        $this->isCacheInitialised = false;
+        $this->ensureCacheInitialised();
     }
 
     public function getCacheDirectory(): string
@@ -290,7 +338,7 @@ final class AnalysisResultCache
 
         $metadataFile = $this->cacheDirectory . '/' . self::METADATA_FILE;
 
-        if (! file_exists($metadataFile)) {
+        if (! $this->isStale && ! file_exists($metadataFile)) {
             file_put_contents($metadataFile, json_encode([
                 'version'                      => self::FORMAT_VERSION,
                 'configHash'                   => $this->configHash,
@@ -390,6 +438,10 @@ final class AnalysisResultCache
     /** @return array<string, mixed>|null */
     private function analysisNodePayload(string $file, string $namespace): ?array
     {
+        if ($this->isStale) {
+            return null;
+        }
+
         $payload = $this->read($this->analysisNodesKey($file, $namespace));
 
         if ($payload === null || ($payload['metadata'] ?? null) !== $this->fileHashProvider->hash($file)) {

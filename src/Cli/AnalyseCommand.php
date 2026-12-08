@@ -240,7 +240,7 @@ final readonly class AnalyseCommand
             );
 
             if (isset($options['clear-cache']) || $analysisResultCache->shouldInvalidate()) {
-                $analysisResultCache->clear();
+                $analysisResultCache->clear(keepAnalysisNodes: true);
             }
         }
 
