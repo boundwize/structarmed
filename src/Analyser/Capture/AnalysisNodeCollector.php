@@ -2133,8 +2133,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
     private function collectClassLike(ClassLike $classLike, ClassLikeAnalysis $classLikeAnalysis): void
     {
+        /** @var string $className a named class-like: anonymous classes go to collectAnonymousClass() */
+        $className            = $classLikeAnalysis->name;
         $analysis             = $this->collectClassLikeAnalysis($classLikeAnalysis);
-        $className            = $this->resolveClassName($classLike);
         [$layer, $layers]     = $this->resolveLayerData($className);
         $implements           = $this->collectImplements($classLike);
         $interfaceExtends     = $this->collectInterfaceExtends($classLike);
@@ -2148,7 +2149,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             extends:            $classLikeAnalysis->parent,
             isAbstract:        $classLike instanceof Class_ && $classLike->isAbstract(),
             isFinal:            $classLike instanceof Class_ && $classLike->isFinal(),
-            isInterface:        $classLike instanceof Interface_,
+            isInterface:        $classLikeAnalysis->isInterface,
             isReadonly:         $classLike instanceof Class_ && $classLike->isReadonly(),
             isTrait:            $classLike instanceof Trait_,
             dependencies:       $analysis['dependencies'],
