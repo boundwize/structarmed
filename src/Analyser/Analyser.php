@@ -325,17 +325,25 @@ final readonly class Analyser
         // hierarchy, so they take no part in the declarative ruleset below; a
         // rule only sees the node kind whose interface it implements, so each
         // node collection is paired with the rules grouped for its kind above.
-        $this->evaluateNodeRules(
-            [
-                [$classNodes, $classNodeRules],
-                [$extractionResult->functionNodes, $functionNodeRules],
-                [$extractionResult->anonymousFunctionNodes, $anonymousFunctionNodeRules],
-                [$extractionResult->anonymousClassNodes, $anonymousClassNodeRules],
-            ],
-            $globalSkipPathMatcher,
-            $ruleSkipMatchers,
-            $ruleViolationCollection
-        );
+        try {
+            $this->evaluateNodeRules(
+                [
+                    [$classNodes, $classNodeRules],
+                    [$extractionResult->functionNodes, $functionNodeRules],
+                    [$extractionResult->anonymousFunctionNodes, $anonymousFunctionNodeRules],
+                    [$extractionResult->anonymousClassNodes, $anonymousClassNodeRules],
+                ],
+                $globalSkipPathMatcher,
+                $ruleSkipMatchers,
+                $ruleViolationCollection
+            );
+        } finally {
+            // The rules outlive this call with the architecture; left in place,
+            // the maps would keep the whole class node graph alive after it.
+            foreach ($layerAwareRules as $layerAwareRule) {
+                $layerAwareRule->injectClassNodeMap([], []);
+            }
+        }
 
         // Declarative ruleset dependency checks, per class node.
         foreach ($hasRuleset ? $classNodes : [] as $classNode) {
