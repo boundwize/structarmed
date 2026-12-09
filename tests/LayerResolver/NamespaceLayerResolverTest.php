@@ -247,6 +247,38 @@ final class NamespaceLayerResolverTest extends TestCase
         $this->assertSame([], $namespaceLayerResolver->resolveAll('App\\Logger\\Factory\\LoggerFactory', $factoryFile));
     }
 
+    public function testExcludedLayerWithOverlappingPathsFallsBackToParentLayer(): void
+    {
+        $namespaceLayerResolver = new NamespaceLayerResolver(
+            layers: [
+                'Domain' => ['src/Domain/', 'src/Domain/Generated/'],
+                'Source' => 'src/',
+            ],
+            basePath: $this->basePath,
+            layerExcludePaths: ['Domain' => ['src/Domain/Generated/']]
+        );
+        $filePath               = $this->basePath . '/src/Domain/Generated/Order.php';
+
+        $this->assertSame('Source', $namespaceLayerResolver->resolve('App\\Domain\\Generated\\Order', $filePath));
+        $this->assertSame(['Source'], $namespaceLayerResolver->resolveAll('App\\Domain\\Generated\\Order', $filePath));
+    }
+
+    public function testOverlappingPathsUseMostSpecificMatchAndReturnLayerOnlyOnce(): void
+    {
+        $namespaceLayerResolver = new NamespaceLayerResolver(
+            layers: [
+                'Domain' => ['src/', 'src/Domain/Entities/'],
+                'Other'  => 'src/Domain/',
+            ],
+            basePath: $this->basePath,
+            layerExcludePaths: ['Domain' => ['src/Domain/Generated/']]
+        );
+        $filePath               = $this->basePath . '/src/Domain/Entities/Order.php';
+
+        $this->assertSame('Domain', $namespaceLayerResolver->resolve(Order::class, $filePath));
+        $this->assertSame(['Domain', 'Other'], $namespaceLayerResolver->resolveAll(Order::class, $filePath));
+    }
+
     public function testExcludePathDoesNotExcludeSiblingPathWithSamePrefix(): void
     {
         $namespaceLayerResolver = new NamespaceLayerResolver(
