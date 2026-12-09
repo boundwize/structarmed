@@ -11,6 +11,7 @@ use Boundwize\StructArmed\Cache\FileHashProvider;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RequiresFunction;
 use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
@@ -1033,6 +1034,67 @@ PHP);
             $GLOBALS['mock_missing_functions']     = [];
             $GLOBALS['mock_tracked_tempnam_files'] = [];
         }
+    }
+
+    public function testExtractUsesProcOpenWorkerWhenJitIsEnabled(): void
+    {
+        $GLOBALS['mock_opcache_status'] = ['jit' => ['enabled' => true]];
+
+        $dir  = $this->makeTemporaryDirectory('structarmed-parallel-test');
+        $file = $dir . '/Foo.php';
+        file_put_contents($file, '<?php class Foo {}');
+
+        $trackedFiles = count((array) $GLOBALS['mock_tracked_tempnam_files']);
+
+        try {
+            $this->assertCount(1, (new ParallelAnalysisNodeExtractor($dir, [], [], 2))->extract([$file])->classNodes);
+
+            // input, output and stderr files: only an exec'd worker needs all three
+            $this->assertCount($trackedFiles + 3, (array) $GLOBALS['mock_tracked_tempnam_files']);
+        } finally {
+            $GLOBALS['mock_opcache_status']        = false;
+            $GLOBALS['mock_tracked_tempnam_files'] = [];
+        }
+    }
+
+    /**
+     * @param array<string, mixed>|false $status
+     * @param list<string> $missingFunctions
+     */
+    #[DataProvider('opcacheStatusWithoutJitProvider')]
+    #[RequiresFunction('pcntl_fork')]
+    #[RequiresFunction('posix_kill')]
+    public function testExtractForksWorkerWhenJitIsNotEnabled(array|false $status, array $missingFunctions): void
+    {
+        $GLOBALS['mock_opcache_status']    = $status;
+        $GLOBALS['mock_missing_functions'] = $missingFunctions;
+
+        $dir  = $this->makeTemporaryDirectory('structarmed-parallel-test');
+        $file = $dir . '/Foo.php';
+        file_put_contents($file, '<?php class Foo {}');
+
+        $trackedFiles = count((array) $GLOBALS['mock_tracked_tempnam_files']);
+
+        try {
+            $this->assertCount(1, (new ParallelAnalysisNodeExtractor($dir, [], [], 2))->extract([$file])->classNodes);
+
+            // only the output file: a forked worker inherits its payload
+            $this->assertCount($trackedFiles + 1, (array) $GLOBALS['mock_tracked_tempnam_files']);
+        } finally {
+            $GLOBALS['mock_opcache_status']        = false;
+            $GLOBALS['mock_missing_functions']     = [];
+            $GLOBALS['mock_tracked_tempnam_files'] = [];
+        }
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>|false, list<string>}>
+     */
+    public static function opcacheStatusWithoutJitProvider(): iterable
+    {
+        yield 'opcache not loaded' => [false, ['opcache_get_status']];
+        yield 'opcache off' => [false, []];
+        yield 'opcache on, JIT off' => [['opcache_enabled' => true, 'jit' => ['enabled' => false]], []];
     }
 
     #[RequiresFunction('pcntl_fork')]
