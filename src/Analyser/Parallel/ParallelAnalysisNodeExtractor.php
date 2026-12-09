@@ -364,6 +364,18 @@ final readonly class ParallelAnalysisNodeExtractor
                 } catch (RuntimeException $runtimeException) {
                     $failures[] = sprintf('[worker #%d] %s', $key + 1, $runtimeException->getMessage());
                 } finally {
+                    // Release the merged worker's array containers before loading the next payload.
+                    unset(
+                        $result,
+                        $workerNodes,
+                        $workerFileAnalyses,
+                        $workerAnonymousClassNodes,
+                        $workerFileReferences,
+                        $workerFileInstantiations,
+                        $workerFunctionNodes,
+                        $workerAnonymousFunctionNodes,
+                    );
+
                     $this->cleanup([
                         $worker['inputFile'],
                         $worker['outputFile'],
