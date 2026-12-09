@@ -52,7 +52,7 @@ final readonly class PhpFileCollector
         SkipPathMatcher $skipPathMatcher,
         bool $isCanonical
     ): void {
-        $names = scandir($directory, SCANDIR_SORT_NONE);
+        $names = @scandir($directory, SCANDIR_SORT_NONE);
 
         // A directory left out silently would pass the analysis with files missing.
         if ($names === false) {
