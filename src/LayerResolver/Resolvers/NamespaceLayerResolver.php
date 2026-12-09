@@ -56,12 +56,18 @@ final readonly class NamespaceLayerResolver implements LayerResolverInterface
         $matchedLength = -1;
 
         foreach ($this->normalisedLayers as $layerName => $layerPaths) {
-            if ($this->isExcluded($layerName, $pathWithSlash)) {
-                continue;
-            }
+            $exclusionsChecked = false;
 
             foreach ($layerPaths as $layerPath) {
                 if (str_starts_with($pathWithSlash, $layerPath)) {
+                    if (! $exclusionsChecked) {
+                        if ($this->isExcluded($layerName, $pathWithSlash)) {
+                            break;
+                        }
+
+                        $exclusionsChecked = true;
+                    }
+
                     $length = strlen($layerPath);
 
                     // A Source layer represents preset source scope: on an equally
@@ -91,13 +97,12 @@ final readonly class NamespaceLayerResolver implements LayerResolverInterface
         $matched       = [];
 
         foreach ($this->normalisedLayers as $layerName => $layerPaths) {
-            if ($this->isExcluded($layerName, $pathWithSlash)) {
-                continue;
-            }
-
             foreach ($layerPaths as $layerPath) {
                 if (str_starts_with($pathWithSlash, $layerPath)) {
-                    $matched[] = $layerName;
+                    if (! $this->isExcluded($layerName, $pathWithSlash)) {
+                        $matched[] = $layerName;
+                    }
+
                     break;
                 }
             }
