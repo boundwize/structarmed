@@ -56,10 +56,16 @@ final readonly class NamespaceLayerResolver implements LayerResolverInterface
         $matchedLength = -1;
 
         foreach ($this->normalisedLayers as $layerName => $layerPaths) {
+            $exclusionsChecked = false;
+
             foreach ($layerPaths as $layerPath) {
                 if (str_starts_with($pathWithSlash, $layerPath)) {
-                    if ($this->isExcluded($layerName, $pathWithSlash)) {
-                        break;
+                    if (! $exclusionsChecked) {
+                        if ($this->isExcluded($layerName, $pathWithSlash)) {
+                            break;
+                        }
+
+                        $exclusionsChecked = true;
                     }
 
                     $length = strlen($layerPath);
