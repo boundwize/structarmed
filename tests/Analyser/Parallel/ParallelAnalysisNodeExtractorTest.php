@@ -1064,10 +1064,14 @@ PHP);
     #[DataProvider('opcacheStatusWithoutJitProvider')]
     #[RequiresFunction('pcntl_fork')]
     #[RequiresFunction('posix_kill')]
-    public function testExtractForksWorkerWhenJitIsNotEnabled(array|false $status, array $missingFunctions): void
-    {
-        $GLOBALS['mock_opcache_status']    = $status;
-        $GLOBALS['mock_missing_functions'] = $missingFunctions;
+    public function testExtractForksWorkerWhenJitIsNotEnabled(
+        array|false $status,
+        array $missingFunctions,
+        bool $apiRestricted,
+    ): void {
+        $GLOBALS['mock_opcache_status']         = $status;
+        $GLOBALS['mock_missing_functions']      = $missingFunctions;
+        $GLOBALS['mock_opcache_api_restricted'] = $apiRestricted;
 
         $dir  = $this->makeTemporaryDirectory('structarmed-parallel-test');
         $file = $dir . '/Foo.php';
@@ -1081,20 +1085,22 @@ PHP);
             // only the output file: a forked worker inherits its payload
             $this->assertCount($trackedFiles + 1, (array) $GLOBALS['mock_tracked_tempnam_files']);
         } finally {
-            $GLOBALS['mock_opcache_status']        = false;
-            $GLOBALS['mock_missing_functions']     = [];
-            $GLOBALS['mock_tracked_tempnam_files'] = [];
+            $GLOBALS['mock_opcache_status']         = false;
+            $GLOBALS['mock_missing_functions']      = [];
+            $GLOBALS['mock_opcache_api_restricted'] = false;
+            $GLOBALS['mock_tracked_tempnam_files']  = [];
         }
     }
 
     /**
-     * @return iterable<string, array{array<string, mixed>|false, list<string>}>
+     * @return iterable<string, array{array<string, mixed>|false, list<string>, bool}>
      */
     public static function opcacheStatusWithoutJitProvider(): iterable
     {
-        yield 'opcache not loaded' => [false, ['opcache_get_status']];
-        yield 'opcache off' => [false, []];
-        yield 'opcache on, JIT off' => [['opcache_enabled' => true, 'jit' => ['enabled' => false]], []];
+        yield 'opcache not loaded' => [false, ['opcache_get_status'], false];
+        yield 'opcache off' => [false, [], false];
+        yield 'opcache API restricted' => [false, [], true];
+        yield 'opcache on, JIT off' => [['opcache_enabled' => true, 'jit' => ['enabled' => false]], [], false];
     }
 
     #[RequiresFunction('pcntl_fork')]

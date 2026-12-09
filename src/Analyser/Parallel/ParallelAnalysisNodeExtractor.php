@@ -408,7 +408,9 @@ final readonly class ParallelAnalysisNodeExtractor
             return false;
         }
 
-        $status = opcache_get_status(false);
+        // suppressed: opcache_get_status() emits an E_WARNING and returns false when the
+        // opcache.restrict_api ini setting forbids the call, which is handled below as "no JIT"
+        $status = @opcache_get_status(false);
         // phpcs:enable
 
         return is_array($status)
