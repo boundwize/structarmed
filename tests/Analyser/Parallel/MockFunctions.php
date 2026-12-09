@@ -14,7 +14,9 @@ use function pcntl_exec;
 use function serialize;
 use function sprintf;
 use function str_replace;
+use function trigger_error;
 
+use const E_USER_WARNING;
 use const PCNTL_EINTR;
 
 // phpcs:disable
@@ -31,6 +33,7 @@ $GLOBALS['mock_pcntl_waitpid_errors']      = [];
 $GLOBALS['mock_pcntl_last_error']          = null;
 $GLOBALS['mock_missing_functions']         = [];
 $GLOBALS['mock_opcache_status']            = false;
+$GLOBALS['mock_opcache_api_restricted']    = false;
 // phpcs:enable
 
 /**
@@ -82,6 +85,13 @@ function function_exists(string $function): bool
  */
 function opcache_get_status(bool $includeScripts = true): array|false
 {
+    // what PHP does when opcache.restrict_api does not allow the calling script
+    if ($GLOBALS['mock_opcache_api_restricted'] === true) {
+        trigger_error('Zend OPcache API is restricted by "restrict_api" configuration directive', E_USER_WARNING);
+
+        return false;
+    }
+
     /** @var array<string, mixed>|false $status */
     $status = $GLOBALS['mock_opcache_status'];
 
