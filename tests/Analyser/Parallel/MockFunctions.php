@@ -30,6 +30,7 @@ $GLOBALS['mock_posix_kill']                = false;
 $GLOBALS['mock_pcntl_waitpid_errors']      = [];
 $GLOBALS['mock_pcntl_last_error']          = null;
 $GLOBALS['mock_missing_functions']         = [];
+$GLOBALS['mock_opcache_status']            = false;
 // phpcs:enable
 
 /**
@@ -67,7 +68,24 @@ function function_exists(string $function): bool
         return false;
     }
 
+    if ($function === 'opcache_get_status') {
+        return true;
+    }
+
     return \function_exists($function);
+}
+
+/**
+ * Tests see no JIT unless they set a status, so the worker path does not depend on the php.ini of the run.
+ *
+ * @return array<string, mixed>|false
+ */
+function opcache_get_status(bool $includeScripts = true): array|false
+{
+    /** @var array<string, mixed>|false $status */
+    $status = $GLOBALS['mock_opcache_status'];
+
+    return $status;
 }
 
 function tempnam(string $directory, string $prefix): string|false
