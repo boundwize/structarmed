@@ -30,6 +30,18 @@ final class UnconditionallyDeclaredFunctionsTest extends TestCase
             }
         }
 
+        {
+            function inBlock(): void
+            {
+            }
+
+            {
+                function inNestedBlock(): void
+                {
+                }
+            }
+        }
+
         function outer(): void
         {
             function nested(): void
@@ -62,7 +74,13 @@ final class UnconditionallyDeclaredFunctionsTest extends TestCase
         $nodes         = $nodeTraverser->traverse($parser->parse($code) ?? []);
 
         $this->assertSame(
-            ['app\toplevel' => true, 'app\indeclare' => true, 'app\outer' => true],
+            [
+                'app\toplevel'      => true,
+                'app\indeclare'     => true,
+                'app\inblock'       => true,
+                'app\innestedblock' => true,
+                'app\outer'         => true,
+            ],
             UnconditionallyDeclaredFunctions::names($nodes)
         );
     }
