@@ -206,6 +206,57 @@ final class AppendCommandTest extends TestCase
         }
     }
 
+    public function testAppendCommandAppendsPresetThatOnlyPartialFunctionApplicationOfItsFactoryNames(): void
+    {
+        $basePath   = sys_get_temp_dir() . '/structarmed-append-' . bin2hex(random_bytes(6));
+        $configFile = $basePath . '/structarmed.php';
+
+        mkdir($basePath);
+        // not loaded nor tokenized by PHP itself, as the syntax needs PHP 8.6
+        file_put_contents($configFile, <<<'PHP'
+            <?php
+
+            use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\Preset\Preset;
+
+            $enumFactory = Preset::ENUM(?);
+
+            $presets = [Preset::PSR4()];
+
+            return Architecture::define()
+                ->withPresets(...$presets);
+
+            PHP);
+
+        try {
+            [$exitCode, $output] = $this->runApplication(['structarmed', 'append', '--preset=enum'], $basePath);
+
+            $this->assertSame(0, $exitCode);
+            $this->assertSame("Appended Preset::ENUM() to structarmed.php\n", $output);
+            $this->assertSame(
+                <<<'PHP'
+                    <?php
+
+                    use Boundwize\StructArmed\Architecture;
+                    use Boundwize\StructArmed\Preset\Preset;
+
+                    $enumFactory = Preset::ENUM(?);
+
+                    $presets = [Preset::PSR4()];
+
+                    return Architecture::define()
+                        ->withPresets(...$presets)
+                        ->withPreset(Preset::ENUM());
+
+                    PHP,
+                file_get_contents($configFile)
+            );
+        } finally {
+            unlink($configFile);
+            rmdir($basePath);
+        }
+    }
+
     public function testAppendCommandLeavesConfigItCannotAppendToUntouched(): void
     {
         foreach ($this->rejectedCases() as $description => [$source, $expectedOutput]) {
@@ -512,6 +563,16 @@ final class AppendCommandTest extends TestCase
                 <?php
 
                 return (new Configurator())->configure(...);
+
+                PHP,
+            "Error: could not append to a callable other than a closure or an arrow function in structarmed.php.\n",
+        ];
+
+        yield 'a returned partial function application' => [
+            <<<'PHP'
+                <?php
+
+                return (new Configurator())->configure(?);
 
                 PHP,
             "Error: could not append to a callable other than a closure or an arrow function in structarmed.php.\n",

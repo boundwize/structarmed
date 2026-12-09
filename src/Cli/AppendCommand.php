@@ -246,8 +246,8 @@ final class AppendCommand
                 $staticCall->class instanceof Name
                 && $staticCall->name instanceof Identifier
                 && $staticCall->class->toLowerString() === strtolower(self::PRESET_CLASS)
-                // Preset::ENUM(...) only names the factory, it does not create the preset
-                && ! $staticCall->isFirstClassCallable()
+                // Preset::ENUM(...) or Preset::ENUM(?) only names the factory, it does not create the preset
+                && ! $staticCall->isPartialFunctionApplication()
             ) {
                 $applied[$staticCall->name->toLowerString()] = true;
             }
@@ -392,6 +392,6 @@ final class AppendCommand
             || $expr instanceof ArrowFunction
             || $expr instanceof String_
             || $expr instanceof Array_
-            || ($expr instanceof CallLike && $expr->isFirstClassCallable());
+            || ($expr instanceof CallLike && $expr->isPartialFunctionApplication());
     }
 }
