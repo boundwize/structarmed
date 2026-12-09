@@ -131,7 +131,7 @@ final readonly class ParallelAnalysisNodeExtractor
 
         // A forked child inherits the loaded code, config and cache, so it skips the PHP
         // boot, autoload and payload (un)serialisation an exec'd worker pays for.
-        $canFork = array_filter(
+        $canFork = ! $this->isJitEnabled() && array_filter(
             self::FORK_REQUIRED_FUNCTIONS,
             // phpcs:disable SlevomatCodingStandard.Namespaces.ReferenceUsedNamesOnly.ReferenceViaFallbackGlobalName
             // to avoid error in test that mock it
@@ -393,6 +393,27 @@ final readonly class ParallelAnalysisNodeExtractor
             $functionNodes,
             $anonymousFunctionNodes,
         );
+    }
+
+    /**
+     * Forked workers share the JIT buffer of the coordinator. With the tracing JIT, a worker
+     * can die with SIGILL when two workers compile traces at the same time:
+     * https://github.com/php/php-src/issues/26189
+     */
+    private function isJitEnabled(): bool
+    {
+        // phpcs:disable SlevomatCodingStandard.Namespaces.ReferenceUsedNamesOnly.ReferenceViaFallbackGlobalName
+        // to avoid error in test that mock it
+        if (! function_exists('opcache_get_status')) {
+            return false;
+        }
+
+        $status = opcache_get_status(false);
+        // phpcs:enable
+
+        return is_array($status)
+            && is_array($status['jit'] ?? null)
+            && ($status['jit']['enabled'] ?? false) === true;
     }
 
     /**
