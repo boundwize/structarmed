@@ -15,7 +15,6 @@ use Boundwize\JsonRecast\NodeVisitor\NodeJsonVisitor;
 use Boundwize\JsonRecast\NodeVisitor\NodeJsonVisitorAbstract;
 use Boundwize\StructArmed\Util\Path;
 
-use function array_keys;
 use function count;
 use function in_array;
 use function trim;
@@ -60,7 +59,7 @@ final class RemoveAutoloadFilePathVisitor extends NodeJsonVisitorAbstract
         $changedLists = [];
 
         foreach ($this->changedLists as $section => $lists) {
-            foreach (array_keys($lists) as $key) {
+            foreach ($lists as $key => $value) {
                 $changedLists[] = $section . ' ' . $key;
             }
         }

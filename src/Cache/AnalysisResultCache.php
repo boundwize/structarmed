@@ -19,7 +19,6 @@ use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Rule\RuleViolationCollection;
 
 use function array_is_list;
-use function array_keys;
 use function array_map;
 use function array_values;
 use function basename;
@@ -1574,7 +1573,7 @@ final class AnalysisResultCache
      */
     private function hasOnlyStringKeys(array $array): bool
     {
-        foreach (array_keys($array) as $key) {
+        foreach ($array as $key => $value) {
             if (! is_string($key)) {
                 return false;
             }

@@ -23,7 +23,6 @@ use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
 use PhpParser\PrettyPrinter\Standard;
 
-use function array_keys;
 use function basename;
 use function count;
 use function dirname;
@@ -203,7 +202,7 @@ final class PhpParserFixerProcessor
             }
         }
 
-        foreach (array_keys($basePaths) as $basePath) {
+        foreach ($basePaths as $basePath => $value) {
             $composerFile = $basePath . '/composer.json';
 
             if (! $this->mayListFile($composerFile, $file)) {

@@ -7,7 +7,6 @@ namespace Boundwize\StructArmed\Rule\Rules\Composer;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Util\Path;
 
-use function array_keys;
 use function is_array;
 use function is_string;
 use function rtrim;
@@ -44,7 +43,7 @@ final readonly class Psr4EmptyNamespacePrefixRule extends AbstractComposerBasePa
                 continue;
             }
 
-            foreach (array_keys($psr4) as $namespace) {
+            foreach ($psr4 as $namespace => $paths) {
                 if (! is_string($namespace)) {
                     continue;
                 }
