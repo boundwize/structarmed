@@ -80,6 +80,10 @@ Explore community projects built around StructArmed.
     <td nowrap><a href="https://llaville.github.io/sarif-php-converters/1.9/converter/structarmed/">SARIF PHP Converters for StructArmed</a></td>
     <td nowrap>Convert the StructArmed JSON report to SARIF for code scanning tools and SARIF viewers.</td>
   </tr>
+  <tr>
+    <td nowrap><a href="https://github.com/jakzal/toolbox">Jakzal's PHP Toolbox</a></td>
+    <td nowrap>Use StructArmed alongside other PHP QA tools, listed under architecture tools.</td>
+  </tr>
 </table>
 
 ## Contributing
