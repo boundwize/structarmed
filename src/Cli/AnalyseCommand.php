@@ -30,6 +30,7 @@ use Boundwize\StructArmed\Rule\RuleViolationCollection;
 use Boundwize\StructArmed\Util\Path;
 use InvalidArgumentException;
 use RuntimeException;
+use UnexpectedValueException;
 
 use function count;
 use function explode;
@@ -203,7 +204,11 @@ final readonly class AnalyseCommand
             );
 
             if (isset($options['clear-cache']) || $analysisResultCache->shouldInvalidate()) {
-                $analysisResultCache->clear();
+                try {
+                    $analysisResultCache->clear();
+                } catch (UnexpectedValueException $exception) {
+                    return $this->reportError($exception);
+                }
             }
         }
 

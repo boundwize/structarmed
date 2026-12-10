@@ -22,6 +22,8 @@ use PHPUnit\Framework\TestCase;
 use function basename;
 use function bin2hex;
 use function chdir;
+use function chmod;
+use function clearstatcache;
 use function dirname;
 use function file_exists;
 use function file_get_contents;
@@ -30,6 +32,7 @@ use function getcwd;
 use function getenv;
 use function glob;
 use function is_dir;
+use function is_readable;
 use function json_decode;
 use function mkdir;
 use function ob_end_clean;
@@ -145,6 +148,45 @@ PHP, $import));
             $this->assertSame(0, $exitCode);
             $this->assertStringContainsString('StructArmed cache cleared.', $output);
         } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
+    public function testCommandsReportUnreadableCacheDirectory(): void
+    {
+        $basePath       = $this->createTempDirectory();
+        $cacheDirectory = $basePath . '/cache';
+        mkdir($cacheDirectory);
+        file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+use Boundwize\StructArmed\Architecture;
+
+return Architecture::define()->cacheDirectory('cache');
+PHP);
+
+        try {
+            chmod($cacheDirectory, 0000);
+            clearstatcache();
+            if (is_readable($cacheDirectory)) {
+                $this->markTestSkipped('Directory permissions do not prevent reading in this environment.');
+            }
+
+            $commands = [
+                ['--clear-cache'],
+                ['analyse', '--clear-cache'],
+                ['analyse'],
+            ];
+
+            foreach ($commands as $arguments) {
+                [$exitCode, $output] = $this->runApplication(['structarmed', ...$arguments], $basePath);
+
+                $this->assertSame(1, $exitCode, $output);
+                $this->assertSame('Error: Failed to read directory [' . $cacheDirectory . '].' . PHP_EOL, $output);
+            }
+        } finally {
+            chmod($cacheDirectory, 0700);
+            rmdir($cacheDirectory);
             $this->removeTempDirectory($basePath);
         }
     }

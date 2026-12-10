@@ -27,12 +27,15 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
+use UnexpectedValueException;
 
 use function array_column;
 use function array_filter;
 use function array_values;
 use function basename;
 use function bin2hex;
+use function chmod;
+use function clearstatcache;
 use function file_exists;
 use function file_get_contents;
 use function file_put_contents;
@@ -43,6 +46,7 @@ use function hash_final;
 use function hash_init;
 use function hash_update;
 use function is_dir;
+use function is_readable;
 use function json_decode;
 use function json_encode;
 use function mkdir;
@@ -402,6 +406,28 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertDirectoryExists($cacheDirectory);
             $this->assertFalse($analysisResultCache->shouldInvalidate());
         } finally {
+            $this->removeTempDirectory($cacheDirectory);
+        }
+    }
+
+    public function testClearThrowsWhenCacheDirectoryCannotBeRead(): void
+    {
+        $cacheDirectory      = $this->createTempDirectory();
+        $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
+
+        try {
+            chmod($cacheDirectory, 0000);
+            clearstatcache();
+            if (is_readable($cacheDirectory)) {
+                $this->markTestSkipped('Directory permissions do not prevent reading in this environment.');
+            }
+
+            $this->expectException(UnexpectedValueException::class);
+            $this->expectExceptionMessage('Failed to read directory [' . $cacheDirectory . '].');
+
+            $analysisResultCache->clear();
+        } finally {
+            chmod($cacheDirectory, 0700);
             $this->removeTempDirectory($cacheDirectory);
         }
     }
