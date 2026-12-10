@@ -62,22 +62,26 @@ final readonly class ClearCacheCommand
             }
         }
 
+        $configFile     = $options['config'] ?? null;
         $cacheDirectory = null;
 
-        try {
-            $configFile     = $options['config'] ?? ConfigLoader::discover($workingDirectory, $basePath);
-            $cacheDirectory = ConfigLoader::load($configFile)->getCacheDirectory();
-        } catch (RuntimeException $runtimeException) {
-            if (isset($options['config'])) {
-                echo 'Error: ' . $runtimeException->getMessage() . PHP_EOL;
+        if ($configFile === null) {
+            try {
+                $configFile = ConfigLoader::discover($workingDirectory, $basePath);
+            } catch (RuntimeException) {
+                // no config file, so the default cache directory is cleared
+            }
+        }
+
+        if ($configFile !== null) {
+            try {
+                $cacheDirectory = ConfigLoader::load($configFile)->getCacheDirectory();
+            } catch (RuntimeException | InvalidArgumentException $exception) {
+                // the config file was found but is invalid, so its cache directory is unknown
+                echo 'Error: ' . $exception->getMessage() . PHP_EOL;
 
                 return 1;
             }
-        } catch (InvalidArgumentException $invalidArgumentException) {
-            // the config file was found but is invalid, so its cache directory is unknown
-            echo 'Error: ' . $invalidArgumentException->getMessage() . PHP_EOL;
-
-            return 1;
         }
 
         (new AnalysisResultCache($basePath, new FileHashProvider(), $cacheDirectory))->clear();
