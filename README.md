@@ -36,6 +36,18 @@ StructArmed turns architecture decisions into executable checks. It's already us
 
 Start with presets for PSR, MVC, DDD, or SOLID-inspired design checks, then tune or extend the rules in native PHP.
 
+## Sponsors
+
+Support StructArmed's development and have **your company's logo** featured here. Learn more about [sponsorship opportunities](SPONSORSHIP.md).
+
+<!-- Replace the placeholders and uncomment when adding a sponsor.
+<p align="center">
+  <a href="SPONSOR_WEBSITE_URL">
+    <img src="./docs/assets/images/sponsors/SPONSOR_LOGO.svg" alt="SPONSOR_NAME" width="180">
+  </a>
+</p>
+-->
+
 ## See It in Action
 
 Spot architecture violations directly in your terminal:
