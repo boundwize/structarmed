@@ -17,6 +17,7 @@ use Boundwize\StructArmed\Analyser\PropertyNode;
 use Boundwize\StructArmed\Composer\ComposerJsonProvider;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Rule\RuleViolationCollection;
+use UnexpectedValueException;
 
 use function array_is_list;
 use function array_map;
@@ -221,7 +222,12 @@ final class AnalysisResultCache
         //
         // scandir() reads the directory literally: glob() would treat "[" or "]"
         // in the cache directory as a pattern and match a neighbouring directory
-        foreach (@scandir($this->cacheDirectory, SCANDIR_SORT_NONE) ?: [] as $filename) {
+        $filenames = @scandir($this->cacheDirectory, SCANDIR_SORT_NONE);
+        if ($filenames === false) {
+            throw new UnexpectedValueException(sprintf('Failed to read directory [%s].', $this->cacheDirectory));
+        }
+
+        foreach ($filenames as $filename) {
             $path = $this->cacheDirectory . '/' . $filename;
             if (! is_file($path)) {
                 continue;

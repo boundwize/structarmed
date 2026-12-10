@@ -167,6 +167,32 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         $this->assertStringContainsString('Invalid report type: xml', $output);
     }
 
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function conflictingCacheOptionsProvider(): iterable
+    {
+        yield 'analyse no-cache first' => [['analyse', '--no-cache', '--clear-cache']];
+        yield 'analyse clear-cache first' => [['analyse', '--clear-cache', '--no-cache']];
+        yield 'analyze no-cache first' => [['analyze', '--no-cache', '--clear-cache']];
+        yield 'analyze clear-cache first' => [['analyze', '--clear-cache', '--no-cache']];
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    #[DataProvider('conflictingCacheOptionsProvider')]
+    public function testRejectsConflictingCacheOptionsBeforeLoadingConfig(array $arguments): void
+    {
+        [$exitCode, $output] = $this->runApplication(
+            ['structarmed', ...$arguments, '--config=' . self::BASE_PATH . '/missing.php'],
+            self::BASE_PATH
+        );
+
+        $this->assertSame(1, $exitCode);
+        $this->assertSame("Error: --no-cache and --clear-cache cannot be used together.\n", $output);
+    }
+
     public function testAnalyseCommandRejectsUnknownOption(): void
     {
         [$exitCode, $output] = $this->runApplication(['structarmed', 'analyse', '--bad-option'], self::BASE_PATH);

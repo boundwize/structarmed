@@ -10,6 +10,7 @@ use Boundwize\StructArmed\Config\ConfigLoader;
 use Boundwize\StructArmed\Util\Path;
 use InvalidArgumentException;
 use RuntimeException;
+use UnexpectedValueException;
 
 use function count;
 use function explode;
@@ -84,7 +85,13 @@ final readonly class ClearCacheCommand
             }
         }
 
-        (new AnalysisResultCache($basePath, new FileHashProvider(), $cacheDirectory))->clear();
+        try {
+            (new AnalysisResultCache($basePath, new FileHashProvider(), $cacheDirectory))->clear();
+        } catch (UnexpectedValueException $unexpectedValueException) {
+            echo 'Error: ' . $unexpectedValueException->getMessage() . PHP_EOL;
+
+            return 1;
+        }
 
         echo "StructArmed cache cleared.\n";
 
