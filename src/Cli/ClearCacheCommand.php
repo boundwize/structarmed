@@ -87,8 +87,8 @@ final readonly class ClearCacheCommand
 
         try {
             (new AnalysisResultCache($basePath, new FileHashProvider(), $cacheDirectory))->clear();
-        } catch (UnexpectedValueException $exception) {
-            echo 'Error: ' . $exception->getMessage() . PHP_EOL;
+        } catch (UnexpectedValueException $unexpectedValueException) {
+            echo 'Error: ' . $unexpectedValueException->getMessage() . PHP_EOL;
 
             return 1;
         }
