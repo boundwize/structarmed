@@ -21,12 +21,10 @@ use Boundwize\StructArmed\Rule\RuleViolationCollection;
 use function array_is_list;
 use function array_map;
 use function array_values;
-use function basename;
 use function count;
 use function file_exists;
 use function file_get_contents;
 use function file_put_contents;
-use function glob;
 use function hash;
 use function is_array;
 use function is_bool;
@@ -41,13 +39,14 @@ use function mkdir;
 use function preg_match;
 use function rmdir;
 use function rtrim;
+use function scandir;
 use function sprintf;
 use function unlink;
 
-use const GLOB_NOSORT;
 use const JSON_INVALID_UTF8_SUBSTITUTE;
 use const JSON_PRESERVE_ZERO_FRACTION;
 use const JSON_THROW_ON_ERROR;
+use const SCANDIR_SORT_NONE;
 
 /**
  * @internal
@@ -219,12 +218,15 @@ final class AnalysisResultCache
         // - analysis-nodes-0a489b7052209b1aa6ce9a7c07ce0627.json per-file payloads (0.17.0+)
         // - class-nodes-0a489b7052209b1aa6ce9a7c07ce0627.json    per-file payloads (pre 0.17.0: to be cleared later)
         // - structarmed-worker-*                                 worker temp files left by an interrupted run
-        foreach (glob($this->cacheDirectory . '/*', GLOB_NOSORT) ?: [] as $path) {
+        //
+        // scandir() reads the directory literally: glob() would treat "[" or "]"
+        // in the cache directory as a pattern and match a neighbouring directory
+        foreach (@scandir($this->cacheDirectory, SCANDIR_SORT_NONE) ?: [] as $filename) {
+            $path = $this->cacheDirectory . '/' . $filename;
             if (! is_file($path)) {
                 continue;
             }
 
-            $filename = basename($path);
             if (
                 $filename === self::METADATA_FILE
                 || preg_match(

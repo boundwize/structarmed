@@ -474,7 +474,11 @@ final class AnalysisResultCacheTest extends TestCase
 
     public function testClearRemovesOnlyCacheFilesAndKeepsDirectoryWithOtherEntries(): void
     {
-        $cacheDirectory      = $this->createTempDirectory();
+        // square brackets are glob metacharacters: "cache[1]" as a pattern
+        // matches the neighbouring "cache1", which must stay untouched
+        $baseDirectory       = $this->createTempDirectory();
+        $cacheDirectory      = $baseDirectory . '/cache[1]';
+        $neighbourDirectory  = $baseDirectory . '/cache1';
         $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
         $hash                = hash('xxh128', 'key');
         $cacheFiles          = [
@@ -485,8 +489,12 @@ final class AnalysisResultCacheTest extends TestCase
             'structarmed-worker-abc123',
         ];
 
+        mkdir($cacheDirectory);
+        mkdir($neighbourDirectory);
+
         foreach ($cacheFiles as $cacheFile) {
             file_put_contents($cacheDirectory . '/' . $cacheFile, '{}');
+            file_put_contents($neighbourDirectory . '/' . $cacheFile, '{}');
         }
 
         file_put_contents($cacheDirectory . '/keep.json', '{}');
@@ -497,12 +505,22 @@ final class AnalysisResultCacheTest extends TestCase
 
             foreach ($cacheFiles as $cacheFile) {
                 $this->assertFileDoesNotExist($cacheDirectory . '/' . $cacheFile);
+                $this->assertFileExists($neighbourDirectory . '/' . $cacheFile);
             }
 
             $this->assertFileExists($cacheDirectory . '/keep.json');
             $this->assertDirectoryExists($cacheDirectory . '/nested');
         } finally {
-            $this->removeTempDirectory($cacheDirectory);
+            foreach ($cacheFiles as $cacheFile) {
+                @unlink($cacheDirectory . '/' . $cacheFile);
+                @unlink($neighbourDirectory . '/' . $cacheFile);
+            }
+
+            unlink($cacheDirectory . '/keep.json');
+            rmdir($cacheDirectory . '/nested');
+            rmdir($cacheDirectory);
+            rmdir($neighbourDirectory);
+            rmdir($baseDirectory);
         }
     }
 
