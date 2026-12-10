@@ -1,6 +1,6 @@
 # Sponsor StructArmed
 
-Place your company's logo in the [Sponsors section of the StructArmed README](README.md#sponsors) and support the project's ongoing development and maintenance.
+Support StructArmed's ongoing development and maintenance, and get **your company's logo** featured in the [Sponsors section of the README](README.md#sponsors).
 
 ## Project sponsorship
 
