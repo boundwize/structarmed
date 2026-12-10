@@ -25,14 +25,11 @@ use function implode;
 use function is_dir;
 use function mkdir;
 use function realpath;
-use function restore_error_handler;
-use function set_error_handler;
 use function sort;
 use function sprintf;
 use function str_replace;
 use function symlink;
 
-use const E_WARNING;
 use const PHP_OS_FAMILY;
 
 #[CoversClass(PhpFileCollector::class)]
@@ -141,17 +138,10 @@ final class PhpFileCollectorTest extends TestCase
     {
         $basePath = $this->makeTemporaryDirectory('structarmed-collector-unreadable');
 
-        // scandir() warns before the collector throws, which PHPUnit would report as a failure.
-        set_error_handler(static fn (): bool => true, E_WARNING);
+        $this->expectException(UnexpectedValueException::class);
+        $this->expectExceptionMessage('Failed to read directory [' . $basePath . '/missing].');
 
-        try {
-            $this->expectException(UnexpectedValueException::class);
-            $this->expectExceptionMessage('Failed to read directory [' . $basePath . '/missing].');
-
-            (new PhpFileCollector())->collect($basePath . '/missing', SkipPathMatcher::compile($basePath, []));
-        } finally {
-            restore_error_handler();
-        }
+        (new PhpFileCollector())->collect($basePath . '/missing', SkipPathMatcher::compile($basePath, []));
     }
 
     public function testCollectsEmptyFiles(): void
