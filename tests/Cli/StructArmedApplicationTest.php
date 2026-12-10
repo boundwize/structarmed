@@ -157,6 +157,27 @@ PHP, $import));
         }
     }
 
+    public function testApplicationReportsInvalidDiscoveredClearCacheConfig(): void
+    {
+        $basePath = $this->createTempDirectory();
+
+        try {
+            file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+return [];
+PHP);
+
+            [$exitCode, $output] = $this->runApplication(['structarmed', '--clear-cache'], $basePath);
+
+            $this->assertSame(1, $exitCode, $output);
+            $this->assertStringContainsString('must return an instance of', $output);
+            $this->assertStringNotContainsString('StructArmed cache cleared.', $output);
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
     public function testApplicationClearsConfiguredCacheWithoutAnalyseCommand(): void
     {
         $basePath       = $this->createProjectDirectory();
