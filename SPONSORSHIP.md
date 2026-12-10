@@ -11,8 +11,8 @@ This sponsorship enquiry process is for companies interested in supporting Struc
 ## Sponsor benefits
 
 - Your company's logo and website link placed in the StructArmed GitHub README.
-- A GitHub Sponsor badge on your GitHub profile (through GitHub Sponsors).
-- Visibility as one of the supporters of the development and sustainability of an open-source project.
+- A GitHub Sponsor badge on your GitHub profile (for public sponsorships through GitHub Sponsors).
+- Public recognition as a supporter of sustainable open-source development, helping ensure the continued maintenance and evolution of StructArmed.
 - Priority handling of StructArmed bug reports (for monthly sponsorships).
 
 ## Sponsorship tiers and logo placement
