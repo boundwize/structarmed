@@ -97,7 +97,7 @@ Explore community projects built around StructArmed.
     <td nowrap>Use StructArmed alongside other PHP QA tools, listed under architecture tools.</td>
   </tr>
   <tr>
-    <td nowrap><a href="https://packagist.org/packages/mammatus/structarmed">Mammatus StructArmed</a></td>
+    <td nowrap><a href="https://github.com/MammatusPHP/structarmed">Mammatus StructArmed</a></td>
     <td nowrap>StructArmed preset, architectures, and rules for Mammatus applications.</td>
   </tr>
 </table>
