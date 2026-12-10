@@ -6,7 +6,14 @@ Support StructArmed's ongoing development and maintenance, and get **your compan
 
 StructArmed helps PHP teams define and enforce architecture rules. Sponsorship supports work on the project, including maintenance, compatibility, documentation, and improvements to architecture analysis.
 
-This sponsorship enquiry process is for companies interested in supporting StructArmed specifically and receiving logo placement in its README.
+This sponsorship enquiry process is for companies interested in supporting StructArmed specifically and receiving the sponsor benefits below.
+
+## Sponsor benefits
+
+- Your company's logo and website link placed in the StructArmed GitHub README.
+- A GitHub Sponsor badge on your GitHub profile (through GitHub Sponsors).
+- Visibility as one of the supporters of the development and sustainability of an open-source project.
+- Priority handling of StructArmed bug reports (for monthly sponsorships).
 
 ## Sponsorship tiers and logo placement
 
