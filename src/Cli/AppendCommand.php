@@ -47,12 +47,11 @@ use function file_get_contents;
 use function file_put_contents;
 use function implode;
 use function in_array;
+use function is_file;
 use function is_string;
 use function realpath;
 use function sprintf;
-use function str_starts_with;
 use function strcasecmp;
-use function strlen;
 use function strspn;
 use function strtolower;
 use function strtoupper;
@@ -75,19 +74,16 @@ final class AppendCommand
      */
     public function run(array $arguments, string $basePath): int
     {
-        $preset  = '';
+        $options = [];
         $counter = count($arguments);
 
         for ($i = 0; $i < $counter; $i++) {
-            $argument = $arguments[$i];
+            $argument       = $arguments[$i];
+            $optionAndValue = explode('=', $argument, 2);
+            $option         = $optionAndValue[0];
 
-            if (str_starts_with($argument, '--preset=')) {
-                $preset = strtolower(substr($argument, strlen('--preset=')));
-                continue;
-            }
-
-            if ($argument === '--preset') {
-                $preset = strtolower($arguments[++$i] ?? '');
+            if ($option === '--preset' || $option === '--config') {
+                $options[$option] = $optionAndValue[1] ?? $arguments[++$i] ?? '';
                 continue;
             }
 
@@ -97,6 +93,8 @@ final class AppendCommand
             return 1;
         }
 
+        $preset = strtolower($options['--preset'] ?? '');
+
         if ($preset !== 'all' && ! in_array($preset, PresetName::ALL, true)) {
             echo sprintf("Invalid preset: %s\n\n", $preset);
             echo Usage::render();
@@ -105,9 +103,15 @@ final class AppendCommand
         }
 
         try {
-            $configFile = ConfigLoader::discover($basePath);
+            $configFile = $options['--config'] ?? ConfigLoader::discover($basePath);
         } catch (RuntimeException $runtimeException) {
             echo 'Error: ' . $runtimeException->getMessage() . PHP_EOL;
+
+            return 1;
+        }
+
+        if (! is_file($configFile)) {
+            echo sprintf("Error: StructArmed config file not found at [%s].\n", $configFile);
 
             return 1;
         }

@@ -75,6 +75,72 @@ final class AppendCommandTest extends TestCase
         $this->assertStringContainsString('Error: Could not find a structarmed.php config file', $output);
     }
 
+    public function testAppendCommandReportsMissingConfigOption(): void
+    {
+        [$exitCode, $output] = $this->runApplication(
+            ['structarmed', 'append', '--preset=codequality', '--config=/not-exists/structarmed.php'],
+            self::BASE_PATH
+        );
+
+        $this->assertSame(1, $exitCode);
+        $this->assertSame("Error: StructArmed config file not found at [/not-exists/structarmed.php].\n", $output);
+    }
+
+    public function testAppendCommandUpdatesConfigOption(): void
+    {
+        $basePath   = sys_get_temp_dir() . '/structarmed-append-' . bin2hex(random_bytes(6));
+        $configFile = $basePath . '/custom.dist.php';
+
+        mkdir($basePath);
+        file_put_contents($configFile, <<<'PHP'
+            <?php
+
+            use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\Preset\Preset;
+
+            return Architecture::define()
+                ->withPreset(Preset::PSR4());
+
+            PHP);
+
+        try {
+            // the config file is outside of the base path, so only the option finds it
+            [$exitCode, $output] = $this->runApplication(
+                ['structarmed', 'append', '--preset=solid', '--config=' . $configFile],
+                self::BASE_PATH
+            );
+
+            $this->assertSame(0, $exitCode);
+            $this->assertSame("Appended Preset::SOLID() to custom.dist.php\n", $output);
+
+            [$exitCode, $output] = $this->runApplication(
+                ['structarmed', 'append', '--config', $configFile, '--preset', 'enum'],
+                self::BASE_PATH
+            );
+
+            $this->assertSame(0, $exitCode);
+            $this->assertSame("Appended Preset::ENUM() to custom.dist.php\n", $output);
+            $this->assertSame(
+                <<<'PHP'
+                    <?php
+
+                    use Boundwize\StructArmed\Architecture;
+                    use Boundwize\StructArmed\Preset\Preset;
+
+                    return Architecture::define()
+                        ->withPreset(Preset::PSR4())
+                        ->withPreset(Preset::SOLID())
+                        ->withPreset(Preset::ENUM());
+
+                    PHP,
+                file_get_contents($configFile)
+            );
+        } finally {
+            unlink($configFile);
+            rmdir($basePath);
+        }
+    }
+
     public function testAppendCommandUpdatesConfig(): void
     {
         foreach ($this->appendCases() as $description => [$fileName, $preset, $source, $expectedOutput, $expected]) {
