@@ -19,6 +19,7 @@ Usage:
     [--no-progress] [--clear-cache] [--no-cache] [--disable-parallel] [--fix]
     [--generate-baseline=structarmed-baseline.php] [--baseline-info]
     [--fail-on-stale-baseline] [--prune-baseline]
+  structarmed graph [--config=path/to/structarmed.php] [-d|--basepath=path/to/project]
   structarmed --clear-cache [--config=path/to/structarmed.php] [-d|--basepath=path/to/project]
 
 TXT;

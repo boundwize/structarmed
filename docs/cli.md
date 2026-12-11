@@ -7,7 +7,7 @@ nav_order: 8
 # CLI
 {: .no_toc }
 
-StructArmed provides commands for initialization, analysis, reports, baselines, help, and version output.
+StructArmed provides commands for initialization, analysis, reports, the layer dependency graph, baselines, help, and version output.
 
 ## Contents
 {: .no_toc }
@@ -177,6 +177,55 @@ The `console` and `github` reports then end with the same table, after the list 
     "elapsed": 0.34
 }
 ```
+
+## Graph Command
+
+`graph` prints the layers of the config and what the [ruleset](../layers-and-rulesets/#declarative-rulesets) allows between them, as a [Mermaid](https://mermaid.js.org/) flowchart ready for an architecture document or a pull request description:
+
+```bash
+vendor/bin/structarmed graph
+vendor/bin/structarmed graph > layers.mmd
+
+# With an explicit config file or project root.
+vendor/bin/structarmed graph --config=path/to/structarmed.php
+vendor/bin/structarmed graph --basepath=path/to/project
+```
+
+For this config:
+
+```php
+return Architecture::define()
+    ->layer('Http', 'src/Http/')
+    ->layer('Application', 'src/Application/')
+    ->layer('Domain', 'src/Domain/')
+    ->layer('Shared', 'src/Shared/')
+    ->ruleset([
+        'Http'        => ['+Application'],
+        'Application' => ['Domain'],
+        'Domain'      => [],
+    ]);
+```
+
+it prints:
+
+```text
+flowchart LR
+    %% Box: a layer. A rounded box is a layer the ruleset does not restrict.
+    %% Link: the layer may depend on the other one.
+    %% Thick link: it may also depend on everything the other one may depend on.
+    Http["Http"]
+    Application["Application"]
+    Domain["Domain"]
+    Shared(["Shared"])
+    Http ==> Application
+    Application --> Domain
+```
+
+- **Boxes** are the layers of the config, followed by the layers only the ruleset names. A layer the ruleset does not list may depend on anything, and is drawn rounded. The `Source` layers are left out: they are scan scopes, not layers of the architecture.
+- **Links** are the dependencies the ruleset allows. A `+Layer` entry, which also allows [everything that layer may depend on](../layers-and-rulesets/#inheriting-allowed-layers), is a thick link.
+- A layer name that Mermaid cannot take as an id, such as one with a space or the keyword `end`, gets a generated id (`layer_3`) and keeps its name as the label.
+
+The command reads the config only: it scans no file, evaluates no rule, and does not tell which dependencies the code really has. Use `analyse` to find the ones that break the ruleset.
 
 ## Baseline Commands
 
