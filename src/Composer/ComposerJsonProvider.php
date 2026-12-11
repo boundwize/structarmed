@@ -58,11 +58,7 @@ final class ComposerJsonProvider
      */
     public function nearestBasePath(string $directory): ?string
     {
-        if (array_key_exists($directory, self::$basePathByDirectory)) {
-            return self::$basePathByDirectory[$directory];
-        }
-
-        $visited  = [];
+        $visited = [];
         $basePath = null;
 
         while ($directory !== '' && $directory !== '.') {
