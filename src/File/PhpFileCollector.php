@@ -66,7 +66,8 @@ final readonly class PhpFileCollector
 
             $path = $directory . '/' . $name;
             // One lstat() per entry: a symlink is reported as "link", so it is neither walked nor collected.
-            $type = filetype($path);
+            // Nor is a Windows junction, reported as "unknown" next to a notice, hence the silencing.
+            $type = @filetype($path);
 
             if ($type !== 'dir' && ($type !== 'file' || ! str_ends_with($name, '.php'))) {
                 continue;
