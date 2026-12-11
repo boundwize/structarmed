@@ -15,6 +15,7 @@ use RecursiveCallbackFilterIterator;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use SplFileInfo;
+use UnexpectedValueException;
 
 use function dirname;
 use function escapeshellarg;
@@ -131,6 +132,16 @@ final class PhpFileCollectorTest extends TestCase
             ],
             $collected
         );
+    }
+
+    public function testThrowsWhenDirectoryCannotBeRead(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-collector-unreadable');
+
+        $this->expectException(UnexpectedValueException::class);
+        $this->expectExceptionMessage('Failed to read directory [' . $basePath . '/missing].');
+
+        (new PhpFileCollector())->collect($basePath . '/missing', SkipPathMatcher::compile($basePath, []));
     }
 
     public function testCollectsEmptyFiles(): void

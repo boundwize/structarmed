@@ -121,6 +121,33 @@ return Architecture::define()
     );
 ```
 
+## Reading Overridable Method Parameter Names In A Custom Rule
+
+Every `MethodNode` in `$classNode->methods` carries `$overridableParameterNames`: the names a child method has to keep when it overrides the method, without the `$`, in declaration order.
+
+The list has data only for a public or protected method that is not a constructor:
+
+| Method | `$overridableParameterNames` |
+| --- | --- |
+| Public or protected method, static or not, abstract or not, `final` or not | the parameter names |
+| Private method | always `[]`: a child class cannot override it |
+| Constructor (`__construct`), whatever its visibility | always `[]`: a child constructor may declare its own parameters |
+
+A `final` method keeps its names: it cannot be overridden, but it may itself override a parent method or implement an interface method.
+
+A variadic parameter is left out, because it collects named arguments instead of being addressed by one, while `$paramCount` still counts it.
+
+```php
+foreach ($classNode->methods as $method) {
+    // public function find(int $id, bool $lock = false, string ...$with) gives ['id', 'lock']
+    // private function load(int $id) gives []
+    // public function __construct(private int $id) gives []
+    $method->overridableParameterNames;
+}
+```
+
+The built-in [`OverriddenMethodMustPreserveParameterNamesRule`](../available-rules/#OverriddenMethodMustPreserveParameterNamesRule) compares these names with the ones of the parent method.
+
 ## Reading @api And @internal Tags In A Custom Rule
 
 Each `ClassNode` records whether the docblock of its class, interface, trait, or enum declaration carries an `@api` or `@internal` tag:
@@ -568,6 +595,45 @@ One rule class can also implement several of these interfaces at once; PHP then 
 
 `RuleViolation::$className` is required, so a function rule passes the function name there (and, optionally, in the dedicated `functionName` field, which the JSON report emits as `"function"`); an anonymous-function or anonymous-class rule passes `enclosingScopeName()`, which is the enclosing class-like or named function, or `FILE_SCOPE` (`'file scope'`) for one in top-level procedural code.
 
+## Checking Nested composer.json Files
+
+`Boundwize\StructArmed\Rule\ComposerBasePathsAwareRuleInterface` extends `ComposerJsonRuleInterface` for rules that check the project's `composer.json` and nested ones. Its `composerBasePaths(string $basePath): array` method lists their directories, project first, so StructArmed can count the analysed files.
+
+Extend `AbstractComposerBasePathsRule` to resolve and iterate these directories automatically. It already implements the interface:
+
+```php
+use Boundwize\StructArmed\Rule\Rules\Composer\AbstractComposerBasePathsRule;
+use Boundwize\StructArmed\Rule\RuleViolation;
+
+final readonly class ComposerMustDeclarePackageNameRule extends AbstractComposerBasePathsRule
+{
+    /** @return list<RuleViolation> */
+    protected function evaluateComposerJson(string $basePath): array
+    {
+        $composer = $this->psr4PathResolver->composerConfig($basePath);
+
+        if ($composer === null || ! empty($composer['name'])) {
+            return [];
+        }
+
+        return [new RuleViolation(
+            message: 'composer.json must declare a package name.',
+            file: $basePath . '/composer.json',
+            line: 1,
+            className: '',
+        )];
+    }
+}
+```
+
+Pass `sourcePaths` when creating your rule:
+
+```php
+new ComposerMustDeclarePackageNameRule(sourcePaths: ['packages/Billing/src/']);
+```
+
+This checks the project file and the nearest nested `composer.json` for each source path. Without `sourcePaths`, it checks only the project file.
+
 ## Making A Custom Rule Fixable
 
 Use `Boundwize\StructArmed\Rule\FixableInterface` when a custom rule can safely rewrite the offending source file.
@@ -620,6 +686,15 @@ Built-in rules follow the same pattern: `MustBeFinalRule` returns `AddFinalClass
 - `createFixerVisitor()` should return a `PhpParser\NodeVisitor` that safely no-ops when the violation does not contain enough data to fix.
 - Return `true` only when the source file was actually changed.
 - The console report marks those violations as fixable and shows a `--fix` hint.
+
+{: .warning }
+> When a rule has more than one violation in a file, they are fixed in a single traversal shared by their visitors. A fixer visitor **must not** return:
+>
+> - `NodeVisitor::DONT_TRAVERSE_CHILDREN`
+> - `NodeVisitor::DONT_TRAVERSE_CURRENT_AND_CHILDREN`
+> - `NodeVisitor::STOP_TRAVERSAL`
+>
+> The other visitors would never reach the skipped nodes, so the fix throws a `RuntimeException`. Check inside the visitor which nodes to leave alone instead; returning a changed node, or `null` for an untouched one, is still fine. A visitor also sees the tree before the other visitors' `leaveNode()` changes, not after.
 
 Keep fixers deterministic and narrowly scoped. A failed or skipped fix should return `false` so StructArmed can leave the violation in the report.
 

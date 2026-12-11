@@ -51,6 +51,7 @@ use function is_string;
 use function realpath;
 use function sprintf;
 use function str_starts_with;
+use function strcasecmp;
 use function strlen;
 use function strspn;
 use function strtolower;
@@ -245,9 +246,9 @@ final class AppendCommand
             if (
                 $staticCall->class instanceof Name
                 && $staticCall->name instanceof Identifier
-                && $staticCall->class->toLowerString() === strtolower(self::PRESET_CLASS)
-                // Preset::ENUM(...) only names the factory, it does not create the preset
-                && ! $staticCall->isFirstClassCallable()
+                && strcasecmp($staticCall->class->toString(), self::PRESET_CLASS) === 0
+                // Preset::ENUM(...) or Preset::ENUM(?) only names the factory, it does not create the preset
+                && ! $staticCall->isPartialFunctionApplication()
             ) {
                 $applied[$staticCall->name->toLowerString()] = true;
             }
@@ -392,6 +393,6 @@ final class AppendCommand
             || $expr instanceof ArrowFunction
             || $expr instanceof String_
             || $expr instanceof Array_
-            || ($expr instanceof CallLike && $expr->isFirstClassCallable());
+            || ($expr instanceof CallLike && $expr->isPartialFunctionApplication());
     }
 }

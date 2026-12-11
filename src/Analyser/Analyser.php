@@ -18,6 +18,7 @@ use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
 use Boundwize\StructArmed\Rule\AbstractLayerAwareRule;
 use Boundwize\StructArmed\Rule\AnonymousClassRuleInterface;
 use Boundwize\StructArmed\Rule\AnonymousFunctionRuleInterface;
+use Boundwize\StructArmed\Rule\ComposerBasePathsAwareRuleInterface;
 use Boundwize\StructArmed\Rule\ComposerJsonRuleInterface;
 use Boundwize\StructArmed\Rule\ExtendedClassAwareRuleInterface;
 use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
@@ -324,17 +325,25 @@ final readonly class Analyser
         // hierarchy, so they take no part in the declarative ruleset below; a
         // rule only sees the node kind whose interface it implements, so each
         // node collection is paired with the rules grouped for its kind above.
-        $this->evaluateNodeRules(
-            [
-                [$classNodes, $classNodeRules],
-                [$extractionResult->functionNodes, $functionNodeRules],
-                [$extractionResult->anonymousFunctionNodes, $anonymousFunctionNodeRules],
-                [$extractionResult->anonymousClassNodes, $anonymousClassNodeRules],
-            ],
-            $globalSkipPathMatcher,
-            $ruleSkipMatchers,
-            $ruleViolationCollection
-        );
+        try {
+            $this->evaluateNodeRules(
+                [
+                    [$classNodes, $classNodeRules],
+                    [$extractionResult->functionNodes, $functionNodeRules],
+                    [$extractionResult->anonymousFunctionNodes, $anonymousFunctionNodeRules],
+                    [$extractionResult->anonymousClassNodes, $anonymousClassNodeRules],
+                ],
+                $globalSkipPathMatcher,
+                $ruleSkipMatchers,
+                $ruleViolationCollection
+            );
+        } finally {
+            // The rules outlive this call with the architecture; left in place,
+            // the maps would keep the whole class node graph alive after it.
+            foreach ($layerAwareRules as $layerAwareRule) {
+                $layerAwareRule->injectClassNodeMap([], []);
+            }
+        }
 
         // Declarative ruleset dependency checks, per class node.
         foreach ($hasRuleset ? $classNodes : [] as $classNode) {
@@ -1626,11 +1635,11 @@ final readonly class Analyser
         $layers        ??= $this->resolveLayers($architecture);
         $files           = [];
         $skipPathMatcher = SkipPathMatcher::compile($this->basePath, $architecture->getSkipPaths());
-        $scanPaths       = $this->scanPaths($layers, $scanPaths);
 
-        if ($this->shouldAnalyseComposerJson($architecture)) {
-            $scanPaths[] = 'composer.json';
-        }
+        // Explicit scan paths count only what they name; composer.json rules
+        // are still evaluated, and fixed, without their files being listed.
+        $composerFiles = $scanPaths === [] ? $this->composerFilesForAnalysis($architecture) : [];
+        $scanPaths     = $this->scanPaths($layers, $scanPaths);
 
         foreach (array_unique($scanPaths) as $layerPath) {
             $fullPath = Path::normalise(
@@ -1659,14 +1668,26 @@ final readonly class Analyser
             }
         }
 
+        foreach ($composerFiles as $composerFile) {
+            $files[] = $composerFile;
+        }
+
         return array_values(array_unique($files));
     }
 
-    private function shouldAnalyseComposerJson(Architecture $architecture): bool
+    /**
+     * The composer.json files the active composer.json rules evaluate: the
+     * project one and any nested one a rule resolves from its source paths.
+     * Each file is listed once, unless every rule reading it skips it.
+     *
+     * @return list<string>
+     */
+    private function composerFilesForAnalysis(Architecture $architecture): array
     {
         $skippedRuleKeys = array_fill_keys($architecture->getSkippedRuleKeys(), true);
         $globalSkipPaths = $architecture->getSkipPaths();
         $ruleSkipPaths   = $architecture->getRuleSkipPaths();
+        $composerFiles   = [];
 
         foreach ($architecture->getRules() as $key => $rule) {
             if (array_key_exists($key, $skippedRuleKeys)) {
@@ -1677,32 +1698,32 @@ final readonly class Analyser
                 continue;
             }
 
-            if (
-                $this->isComposerJsonSkippedByRule(
-                    $this->mergedSkipPaths($globalSkipPaths, $ruleSkipPaths[$key] ?? [])
-                )
-            ) {
-                continue;
+            $basePaths       = $rule instanceof ComposerBasePathsAwareRuleInterface
+                ? $rule->composerBasePaths($this->basePath)
+                : [$this->basePath];
+            $skipPathMatcher = SkipPathMatcher::compile(
+                $this->basePath,
+                $this->mergedSkipPaths($globalSkipPaths, $ruleSkipPaths[$key] ?? [])
+            );
+
+            foreach ($basePaths as $basePath) {
+                $composerFile = Path::normalise(Path::resolve('composer.json', $basePath), canonicalise: true);
+
+                if (isset($composerFiles[$composerFile])) {
+                    continue;
+                }
+
+                if ($skipPathMatcher->isSkipped($composerFile)) {
+                    continue;
+                }
+
+                if (is_file($composerFile)) {
+                    $composerFiles[$composerFile] = $composerFile;
+                }
             }
-
-            return true;
         }
 
-        return false;
-    }
-
-    /**
-     * @param list<string> $skipPaths
-     */
-    private function isComposerJsonSkippedByRule(array $skipPaths): bool
-    {
-        if ($skipPaths === []) {
-            return false;
-        }
-
-        return SkipPathMatcher::compile($this->basePath, $skipPaths)->isSkipped(
-            Path::resolve('composer.json', $this->basePath)
-        );
+        return array_values($composerFiles);
     }
 
     /**

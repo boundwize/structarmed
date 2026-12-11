@@ -353,6 +353,64 @@ PHP);
         $this->assertSame([[], []], $extract(false));
     }
 
+    public function testExtractKeepsFileReferenceMapsOfCachedFilesAsSparseAsParsedOnes(): void
+    {
+        $dir           = $this->makeTemporaryDirectory('structarmed-extractor-test');
+        $cacheDir      = $this->makeTemporaryDirectory('structarmed-extractor-cache');
+        $emptyFile     = $dir . '/Plain.php';
+        $referenceFile = $dir . '/reference.php';
+        $newFile       = $dir . '/bootstrap.php';
+
+        file_put_contents($emptyFile, <<<'PHP'
+<?php
+
+namespace App;
+
+final class Plain
+{
+}
+PHP);
+        file_put_contents($referenceFile, <<<'PHP'
+<?php
+
+echo \App\Plain::class;
+PHP);
+        file_put_contents($newFile, <<<'PHP'
+<?php
+
+new \App\Plain();
+PHP);
+
+        $files                 = [$emptyFile, $referenceFile, $newFile];
+        $analysisNodeExtractor = new AnalysisNodeExtractor(
+            new NamespaceLayerResolver(['Source' => ''], $dir),
+            analysisResultCache: new AnalysisResultCache($dir, new FileHashProvider(), $cacheDir),
+            analysisNodeCacheNamespace: 'config',
+        );
+        $extract               = static function (bool $withReferences) use ($analysisNodeExtractor, $files): array {
+            $extractionResult = $analysisNodeExtractor->extract(
+                $files,
+                withFileAnalysis: false,
+                withFileReferences: $withReferences,
+            );
+
+            return [$extractionResult->fileReferences, $extractionResult->fileInstantiations];
+        };
+        $expected              = [
+            [$referenceFile => ['App\Plain'], $newFile => ['App\Plain']],
+            [$newFile => ['App\Plain']],
+        ];
+
+        // Parsed: files without any stay out of both maps.
+        $this->assertSame($expected, $extract(true));
+
+        // Hydrated from the cache, not requested: nothing comes back, whatever the cache holds.
+        $this->assertSame([[], []], $extract(false));
+
+        // Hydrated from the cache, requested: as sparse as the parsed run.
+        $this->assertSame($expected, $extract(true));
+    }
+
     public function testExtractAdvancesProgressHandler(): void
     {
         $dir  = $this->makeTemporaryDirectory('structarmed-extractor-test');

@@ -17,6 +17,7 @@ use function sort;
 
 use const JSON_INVALID_UTF8_SUBSTITUTE;
 use const JSON_THROW_ON_ERROR;
+use const SORT_STRING;
 
 /**
  * @internal
@@ -34,7 +35,7 @@ final readonly class AnalysisCacheMetadataFactory
      */
     public function metadata(string $basePath, string $configPath, array $scanPaths, array $files): array
     {
-        sort($files);
+        sort($files, SORT_STRING);
 
         return [
             'version'                      => 5,

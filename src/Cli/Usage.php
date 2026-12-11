@@ -12,12 +12,14 @@ final class Usage
 Usage:
   structarmed --version
   structarmed [command] -h|--help
-  structarmed init [--preset=ddd|mvc|psr4|psr1|psr12|per|psr15|yagni|codequality|stability|enum|all]
-  structarmed append --preset=ddd|mvc|psr4|psr1|psr12|per|psr15|yagni|codequality|stability|enum|all
+  structarmed init [--preset=ddd|mvc|psr4|psr1|psr12|per|psr15|yagni|codequality|stability|enum|solid|all]
+  structarmed append --preset=ddd|mvc|psr4|psr1|psr12|per|psr15|yagni|codequality|stability|enum|solid|all
   structarmed analyse|analyze [path ...] [--config=path/to/structarmed.php]
     [-d|--basepath=path/to/project] [--report=console|json|github|summary] [--summary]
     [--no-progress] [--clear-cache] [--no-cache] [--disable-parallel] [--fix]
     [--generate-baseline=structarmed-baseline.php] [--baseline-info]
+    [--fail-on-stale-baseline] [--prune-baseline]
+  structarmed graph [--config=path/to/structarmed.php] [-d|--basepath=path/to/project]
   structarmed --clear-cache [--config=path/to/structarmed.php] [-d|--basepath=path/to/project]
 
 TXT;

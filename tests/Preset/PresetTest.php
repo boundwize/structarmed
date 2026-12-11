@@ -6,6 +6,7 @@ namespace Boundwize\StructArmed\Tests\Preset;
 
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\EnumCaseNode;
+use Boundwize\StructArmed\Analyser\MethodNode;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Preset\Preset;
 use Boundwize\StructArmed\Preset\Presets\CodeQualityPreset;
@@ -18,8 +19,11 @@ use Boundwize\StructArmed\Preset\Presets\Psr15Preset;
 use Boundwize\StructArmed\Preset\Presets\Psr1Preset;
 use Boundwize\StructArmed\Preset\Presets\Psr4Preset;
 use Boundwize\StructArmed\Preset\Presets\ResolvesSourceLayerNameTrait;
+use Boundwize\StructArmed\Preset\Presets\SolidPreset;
 use Boundwize\StructArmed\Preset\Presets\StabilityPreset;
 use Boundwize\StructArmed\Preset\Presets\YagniPreset;
+use Boundwize\StructArmed\Rule\FixableInterface;
+use Boundwize\StructArmed\Rule\RuleInterface;
 use Boundwize\StructArmed\Rule\Rules\Class_\ApiMayNotBeInternalRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\ApiMayNotExposeInternalRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\ApiMayNotExtendInternalRule;
@@ -27,10 +31,15 @@ use Boundwize\StructArmed\Rule\Rules\Class_\EnumCaseMustBeOnOwnLineRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\EnumCaseValueMustNotBeEmptyRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\EnumCaseValueMustNotHaveSurroundingWhitespaceRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\ExtendedClassMustBeAbstractOrInstantiatedRule;
+use Boundwize\StructArmed\Rule\Rules\Class_\MaxDependencyCountRule;
+use Boundwize\StructArmed\Rule\Rules\Class_\MaxExposedMethodCountRule;
+use Boundwize\StructArmed\Rule\Rules\Class_\MaxInterfaceMethodCountRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MayNotExtendClassRule;
+use Boundwize\StructArmed\Rule\Rules\Class_\MustBeFinalRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MustBeUsedAbstractClassRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MustBeUsedInterfaceRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MustBeUsedTraitRule;
+use Boundwize\StructArmed\Rule\Rules\Class_\OverriddenMethodMustPreserveParameterNamesRule;
 use Boundwize\StructArmed\Rule\Rules\File\AttributeMayNotHaveEmptyParenthesesRule;
 use Boundwize\StructArmed\Rule\Rules\File\LargeNumericLiteralMustUseSeparatorRule;
 use Boundwize\StructArmed\Rule\Rules\Function_\MustBeStaticAnonymousFunctionRule;
@@ -39,6 +48,8 @@ use Boundwize\StructArmed\Rule\RuleViolation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
+use function array_filter;
+use function array_keys;
 use function array_map;
 
 #[CoversClass(Preset::class)]
@@ -52,6 +63,7 @@ use function array_map;
 #[CoversClass(Psr15Preset::class)]
 #[CoversClass(Psr4Preset::class)]
 #[CoversClass(ResolvesSourceLayerNameTrait::class)]
+#[CoversClass(SolidPreset::class)]
 #[CoversClass(StabilityPreset::class)]
 #[CoversClass(YagniPreset::class)]
 final class PresetTest extends TestCase
@@ -234,6 +246,159 @@ final class PresetTest extends TestCase
         $sourceEnum = $this->makeStringBackedEnum('Source');
         $this->assertFalse($enumRule->appliesTo($sourceEnum));
         $this->assertFalse($whitespaceRule->appliesTo($sourceEnum));
+    }
+
+    public function testSolidPresetRegistersOneRulePerPrincipleInPrincipleOrder(): void
+    {
+        $architecture = Architecture::define();
+
+        $solidPreset = Preset::SOLID(sourcePaths: ['src/']);
+        $solidPreset->apply($architecture);
+
+        $this->assertInstanceOf(SolidPreset::class, $solidPreset);
+        $this->assertSame(['Source' => ['src/']], $architecture->getLayers());
+        $this->assertSame(
+            [
+                'solid.class.max_exposed_method_count'       => MaxExposedMethodCountRule::class,
+                'solid.class.must_be_final'                  => MustBeFinalRule::class,
+                'solid.method.must_preserve_parameter_names' => OverriddenMethodMustPreserveParameterNamesRule::class,
+                'solid.interface.max_method_count'           => MaxInterfaceMethodCountRule::class,
+                'solid.class.max_dependency_count'           => MaxDependencyCountRule::class,
+            ],
+            array_map(static fn (object $rule): string => $rule::class, $architecture->getRules())
+        );
+        $this->assertSame(
+            [
+                SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT,
+                SolidPreset::CLASS_MUST_BE_FINAL,
+                SolidPreset::OVERRIDDEN_METHOD_MUST_PRESERVE_PARAMETER_NAMES,
+                SolidPreset::INTERFACE_MAX_METHOD_COUNT,
+                SolidPreset::CLASS_MAX_DEPENDENCY_COUNT,
+            ],
+            array_keys($architecture->getRules())
+        );
+    }
+
+    public function testSolidPresetAppliesDefaultAndCustomThresholds(): void
+    {
+        // [preset, methods of a class, methods of an interface, constructor dependencies] just over each limit
+        foreach (
+            [
+                [Preset::SOLID(), 21, 6, 6],
+                [Preset::SOLID(maxExposedMethodCount: 2, maxInterfaceMethodCount: 1, maxDependencyCount: 0), 3, 2, 1],
+            ] as [$solidPreset, $methodCount, $interfaceMethodCount, $dependencyCount]
+        ) {
+            $architecture = Architecture::define();
+            $solidPreset->apply($architecture);
+
+            // A null source path list defers to Composer-discovered PSR-4 paths.
+            $this->assertSame(['Source' => []], $architecture->getLayers());
+
+            $rules = $architecture->getRules();
+
+            foreach (
+                [
+                    [
+                        SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT,
+                        $this->makeNodeWithMethods('Source', $methodCount),
+                        $this->makeNodeWithMethods('Source', $methodCount - 1),
+                    ],
+                    [
+                        SolidPreset::INTERFACE_MAX_METHOD_COUNT,
+                        $this->makeNodeWithMethods('Source', $interfaceMethodCount, isInterface: true),
+                        $this->makeNodeWithMethods('Source', $interfaceMethodCount - 1, isInterface: true),
+                    ],
+                    [
+                        SolidPreset::CLASS_MAX_DEPENDENCY_COUNT,
+                        $this->makeNodeWithMethods('Source', 1, constructorParamCount: $dependencyCount),
+                        $this->makeNodeWithMethods('Source', 1, constructorParamCount: $dependencyCount - 1),
+                    ],
+                ] as [$ruleKey, $over, $atLimit]
+            ) {
+                $rule = $rules[$ruleKey];
+                $this->assertInstanceOf(RuleInterface::class, $rule);
+
+                $this->assertTrue($rule->appliesTo($over), $ruleKey);
+                $this->assertInstanceOf(RuleViolation::class, $rule->evaluate($over), $ruleKey);
+                $this->assertNotInstanceOf(RuleViolation::class, $rule->evaluate($atLimit), $ruleKey);
+            }
+        }
+    }
+
+    public function testSolidPresetTargetsItsOwnSourceLayerBesideOtherPresets(): void
+    {
+        $architecture = Architecture::define()
+            ->layer('Domain', 'src/Domain/')
+            ->rule('domain.final', new MustBeFinalRule('Domain'))
+            ->withPresets(
+                Preset::PER(sourcePaths: ['src/']),
+                Preset::YAGNI(sourcePaths: ['src/']),
+                Preset::STABILITY(sourcePaths: ['src/']),
+                Preset::CODEQUALITY(sourcePaths: ['src/']),
+                Preset::MVC(),
+                Preset::DDD(),
+                Preset::SOLID(sourcePaths: ['lib/']),
+            );
+        $before       = Architecture::define()
+            ->layer('Domain', 'src/Domain/')
+            ->rule('domain.final', new MustBeFinalRule('Domain'))
+            ->withPresets(
+                Preset::PER(sourcePaths: ['src/']),
+                Preset::YAGNI(sourcePaths: ['src/']),
+                Preset::STABILITY(sourcePaths: ['src/']),
+                Preset::CODEQUALITY(sourcePaths: ['src/']),
+                Preset::MVC(),
+                Preset::DDD(),
+            );
+
+        // Nothing another preset or the user registered is replaced
+        $this->assertSame(
+            $before->getLayers() + ['Source[lib/]' => ['lib/']],
+            $architecture->getLayers()
+        );
+        $this->assertSame(
+            [
+                ...array_keys($before->getRules()),
+                ...array_keys(Architecture::define()->withPreset(Preset::SOLID())->getRules()),
+            ],
+            array_keys($architecture->getRules())
+        );
+
+        $rule = $architecture->getRules()[SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT];
+        $this->assertInstanceOf(MaxExposedMethodCountRule::class, $rule);
+        $this->assertTrue($rule->appliesTo($this->makeNodeWithMethods('Source[lib/]', 1)));
+        $this->assertFalse($rule->appliesTo($this->makeNodeWithMethods('Source', 1)));
+    }
+
+    public function testSolidPresetRulesCanBeReplacedAndSkipped(): void
+    {
+        $architecture = Architecture::define()
+            ->withPreset(Preset::SOLID())
+            ->replaceRule(
+                SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT,
+                new MaxExposedMethodCountRule(layer: 'Source', maxCount: 30),
+            )
+            ->skipRule(SolidPreset::CLASS_MUST_BE_FINAL);
+
+        $rule = $architecture->getRules()[SolidPreset::CLASS_MAX_EXPOSED_METHOD_COUNT];
+        $this->assertInstanceOf(MaxExposedMethodCountRule::class, $rule);
+        $this->assertNotInstanceOf(RuleViolation::class, $rule->evaluate($this->makeNodeWithMethods('Source', 30)));
+        $this->assertInstanceOf(RuleViolation::class, $rule->evaluate($this->makeNodeWithMethods('Source', 31)));
+        $this->assertCount(5, $architecture->getRules());
+        $this->assertContains(SolidPreset::CLASS_MUST_BE_FINAL, $architecture->getSkippedRuleKeys());
+    }
+
+    public function testSolidPresetOnlyFixableRuleIsMustBeFinal(): void
+    {
+        $architecture = Architecture::define()->withPreset(Preset::SOLID());
+
+        $this->assertSame(
+            [SolidPreset::CLASS_MUST_BE_FINAL],
+            array_keys(array_filter(
+                $architecture->getRules(),
+                static fn (object $rule): bool => $rule instanceof FixableInterface
+            ))
+        );
     }
 
     public function testCodeQualityPresetUsesComposerSourcePathsByDefault(): void
@@ -707,6 +872,37 @@ final class PresetTest extends TestCase
         $this->assertSame(
             '/(?:^|\\\\)Models?(?:\\\\|$)/',
             $architecture->getLayerPatterns()['Model']['pattern']
+        );
+    }
+
+    private function makeNodeWithMethods(
+        string $layer,
+        int $methodCount,
+        bool $isInterface = false,
+        int $constructorParamCount = 0,
+    ): ClassNode {
+        $methods = [];
+
+        // The constructor is one of the counted methods
+        for ($index = 1; $index < $methodCount; ++$index) {
+            $methods[] = new MethodNode('method' . $index, 'public', true, false, 0, 1, 3);
+        }
+
+        if ($methodCount > 0) {
+            $methods[] = new MethodNode('__construct', 'public', false, false, $constructorParamCount, 1, 3);
+        }
+
+        return new ClassNode(
+            className:   'App\Subject',
+            file:        '/fake.php',
+            line:        1,
+            layer:       $layer,
+            extends:     null,
+            isAbstract:  false,
+            isFinal:     true,
+            isInterface: $isInterface,
+            isReadonly:  false,
+            methods:     $methods,
         );
     }
 

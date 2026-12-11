@@ -12,6 +12,15 @@ final readonly class MethodNode
 {
     use PropertyUnserializeTrait;
 
+    /**
+     * @param list<string> $overridableParameterNames Names an overriding method has to keep, in
+     *                                                declaration order. Only a public or protected
+     *                                                method that is not a constructor has them: a
+     *                                                private method and a constructor always get
+     *                                                []. A variadic parameter is left out, since it
+     *                                                collects named arguments instead of being
+     *                                                addressed by one.
+     */
     public function __construct(
         public string $name,
         public string $visibility, // public, protected, private
@@ -23,6 +32,7 @@ final readonly class MethodNode
         public bool $hasExplicitVisibility = false,
         public int $line = 0,
         public bool $isMagic = false,
+        public array $overridableParameterNames = [],
     ) {
     }
 

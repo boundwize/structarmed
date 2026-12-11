@@ -20,7 +20,6 @@ use Boundwize\StructArmed\Rule\RuleViolationCollection;
 use UnexpectedValueException;
 
 use function array_is_list;
-use function array_keys;
 use function array_map;
 use function array_values;
 use function count;
@@ -68,7 +67,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 26;
+    public const FORMAT_VERSION = 28;
 
     private readonly string $cacheDirectory;
 
@@ -129,6 +128,10 @@ final class AnalysisResultCache
             return null;
         }
 
+        if (! $this->areComposerFilesStillMissing($payload['missingComposerFiles'] ?? null)) {
+            return null;
+        }
+
         return $ruleViolationCollection;
     }
 
@@ -148,11 +151,29 @@ final class AnalysisResultCache
             $composerFiles[$composerFile] = $this->fileHashProvider->hash($composerFile);
         }
 
+        // The nearest composer.json lookup also depends on the ones it probed
+        // and did not find: creating one of them moves the nearest base path.
         file_put_contents($this->path($key), json_encode([
-            'metadata'      => $metadata,
-            'composerFiles' => $composerFiles,
-            'violations'    => $ruleViolationCollection->toArray(),
+            'metadata'             => $metadata,
+            'composerFiles'        => $composerFiles,
+            'missingComposerFiles' => $this->composerJsonProvider->missingFiles(),
+            'violations'           => $ruleViolationCollection->toArray(),
         ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
+    }
+
+    private function areComposerFilesStillMissing(mixed $missingComposerFiles): bool
+    {
+        if (! is_array($missingComposerFiles)) {
+            return false;
+        }
+
+        foreach ($missingComposerFiles as $missingComposerFile) {
+            if (! is_string($missingComposerFile) || file_exists($missingComposerFile)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function areComposerFilesUnchanged(mixed $composerFiles): bool
@@ -170,11 +191,21 @@ final class AnalysisResultCache
         return true;
     }
 
+    /**
+     * Forgets the memoised file hashes and composer.json contents and keeps
+     * every payload: files changed on disk during the run, e.g. by a fixer,
+     * then miss their payload by content hash, while the others still hit.
+     */
+    public function forgetFileState(): void
+    {
+        $this->fileHashProvider->clear();
+        $this->composerJsonProvider->clear();
+    }
+
     public function clear(): void
     {
         $this->isCacheInitialised = false;
-        $this->fileHashProvider->clear();
-        $this->composerJsonProvider->clear();
+        $this->forgetFileState();
 
         if (! is_dir($this->cacheDirectory)) {
             return;
@@ -1179,7 +1210,7 @@ final class AnalysisResultCache
      * FORMAT_VERSION, or a same-length reorder would load silently with
      * the wrong values.
      *
-     * @return array{string, string, bool, bool, int, int, int, bool, int, bool}
+     * @return array{string, string, bool, bool, int, int, int, bool, int, bool, list<string>}
      */
     private function methodNodeToArray(MethodNode $methodNode): array
     {
@@ -1194,6 +1225,7 @@ final class AnalysisResultCache
             $methodNode->hasExplicitVisibility,
             $methodNode->line,
             $methodNode->isMagic,
+            $methodNode->overridableParameterNames,
         ];
     }
 
@@ -1281,7 +1313,7 @@ final class AnalysisResultCache
      */
     private function methodNodeFromArray(array $method): ?MethodNode
     {
-        if (count($method) !== 10 || ! array_is_list($method)) {
+        if (count($method) !== 11 || ! array_is_list($method)) {
             return null;
         }
 
@@ -1296,6 +1328,7 @@ final class AnalysisResultCache
             $hasExplicitVisibility,
             $line,
             $isMagic,
+            $overridableParameterNames,
         ] = $method;
 
         if (
@@ -1309,6 +1342,7 @@ final class AnalysisResultCache
             || ! is_bool($hasExplicitVisibility)
             || ! is_int($line)
             || ! is_bool($isMagic)
+            || ! $this->isStringArray($overridableParameterNames)
         ) {
             return null;
         }
@@ -1324,6 +1358,7 @@ final class AnalysisResultCache
             hasExplicitVisibility: $hasExplicitVisibility,
             line:                  $line,
             isMagic:               $isMagic,
+            overridableParameterNames: array_values($overridableParameterNames),
         );
     }
 
@@ -1546,7 +1581,7 @@ final class AnalysisResultCache
      */
     private function hasOnlyStringKeys(array $array): bool
     {
-        foreach (array_keys($array) as $key) {
+        foreach ($array as $key => $value) {
             if (! is_string($key)) {
                 return false;
             }

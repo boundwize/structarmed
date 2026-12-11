@@ -265,12 +265,14 @@ PHP);
         string $code,
         bool $withFileAnalysis = true,
         bool $withSignatures = false,
+        bool $withFileReferences = true,
     ): AnalysisNodeCollector {
         $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
         $analysisNodeCollector  = new AnalysisNodeCollector(
             $namespaceLayerResolver,
             $withFileAnalysis,
-            $withSignatures
+            $withSignatures,
+            $withFileReferences
         );
         $parser                 = (new ParserFactory())->createForNewestSupportedVersion();
         $ast                    = $parser->parse($code);
@@ -281,6 +283,155 @@ PHP);
         $nodeTraverser->traverse($ast ?? []);
 
         return $analysisNodeCollector;
+    }
+
+    public function testSkippingFileReferencesLeavesEveryOtherFactUnchanged(): void
+    {
+        $code = <<<'PHP'
+<?php
+
+namespace App;
+
+use App\Contract\Handler;
+use ReflectionClass;
+
+use function App\Support\imported;
+
+if (! function_exists('App\\' . 'helper')) {
+    function helper(): string
+    {
+        return strlen('App\Service') . local() . missing() . \trim(' ');
+    }
+}
+
+function local(): string
+{
+    exit(status: trim('1'));
+
+    return \App\Util\Text::class . 'App\\' . 'Nested\\' . 'Name';
+}
+
+missing();
+\strlen('x');
+\App\Support\boot();
+new \App\Kernel();
+new ('App\\' . 'Dynamic');
+$handler = 'App\Handler::run';
+$runtime = __NAMESPACE__ . '\Runtime' . $handler;
+(new ReflectionClass(Handler::class))->newInstance();
+(new ReflectionClass('App\Reflected'))->run();
+
+#[\App\Attribute\Top()]
+const LIMIT = 10;
+
+#[\App\Attribute\Marker]
+final class Service implements Handler
+{
+    public const NAME = self::class . 'Suffix';
+
+    #[\App\Attribute\Route()]
+    public function run(Handler $next, int $count = 0x10): ?object
+    {
+        if (function_exists('App\optional')) {
+            return (new ReflectionClass(self::class))->newInstanceWithoutConstructor();
+        }
+
+        $closure = static fn (): string => missing() . imported() . \strtoupper('App\Closure');
+
+        return TRUE ? new static() : new ('App\Model\\' . $closure() . 'Entity');
+    }
+}
+PHP;
+
+        $with    = $this->makeCollector($code, withSignatures: true);
+        $without = $this->makeCollector($code, withSignatures: true, withFileReferences: false);
+
+        $facts = static fn (AnalysisNodeCollector $analysisNodeCollector): array => [
+            $analysisNodeCollector->getClassNodes(),
+            $analysisNodeCollector->getAnonymousClassNodes(),
+            $analysisNodeCollector->getFunctionNodes(),
+            $analysisNodeCollector->getAnonymousFunctionNodes(),
+            $analysisNodeCollector->getFileFunctions(),
+            $analysisNodeCollector->getNonCanonicalKeywordConstants(),
+            $analysisNodeCollector->getNumericLiterals(),
+            $analysisNodeCollector->getAttributesWithEmptyParentheses(),
+        ];
+
+        $this->assertEquals($facts($with), $facts($without));
+
+        // The fixture exercises every fact compared above, and every kind of
+        // reference the run without them skips.
+        $this->assertSame(
+            ['?App\strlen', 'App\local', '?App\missing', 'trim'],
+            $with->getFunctionNodes()[0]->functionCalls
+        );
+        $this->assertTrue($with->getFunctionNodes()[0]->isConditional);
+        $this->assertSame(['exit'], $with->getFunctionNodes()[1]->languageConstructs);
+        $this->assertSame(
+            ['?App\function_exists', '?App\missing', 'App\Support\imported', 'strtoupper'],
+            $with->getClassNodes()[0]->functionCalls
+        );
+        $this->assertCount(1, $with->getClassNodes()[0]->signatures);
+        $this->assertCount(1, $with->getAnonymousFunctionNodes());
+        $this->assertSame(['app\local' => true], $with->getFileFunctions());
+        $this->assertSame([[51, 'TRUE']], $with->getNonCanonicalKeywordConstants());
+        $this->assertSame([[35, '10', 10], [43, '0x10', 16]], $with->getNumericLiterals());
+        $this->assertSame(
+            [[34, 'App\Attribute\Top'], [42, 'App\Attribute\Route']],
+            $with->getAttributesWithEmptyParentheses()
+        );
+
+        $this->assertSame(
+            [
+                '?App\function_exists',
+                'App\Service',
+                '!App\Service',
+                'App\Util\Text',
+                'App\Util\TextApp\Nested\Name',
+                '!App\Util\TextApp\Nested\Name',
+                '?App\missing',
+                '!strlen',
+                'x',
+                '!x',
+                '!App\Support\boot',
+                'App\Kernel',
+                'App\Dynamic',
+                '!App\Dynamic',
+                'App\Handler',
+                'App\Runtime',
+                '!App\Runtime',
+                'ReflectionClass',
+                'App\Contract\Handler',
+                'App\Reflected',
+                '!App\Reflected',
+                'App\Attribute\Top',
+                'App\ServiceSuffix',
+                '!App\ServiceSuffix',
+                'App\Closure',
+                '!App\Closure',
+                'Entity',
+                '!Entity',
+                '!trim',
+            ],
+            $with->getFileReferences()['/fake/path/Foo.php']
+        );
+        $this->assertSame(
+            [
+                'App\Kernel',
+                'App\Dynamic',
+                'ReflectionClass',
+                'App\Contract\Handler',
+                'App\Attribute\Top',
+                'App\Attribute\Marker',
+                'App\Attribute\Route',
+                'App\Service',
+                'static@App\Service',
+            ],
+            $with->getFileInstantiations()['/fake/path/Foo.php']
+        );
+
+        $this->assertSame([], $without->getFileReferences());
+        $this->assertSame([], $without->getFileInstantiations());
     }
 
     public function testSeparatesResolvedFunctionReferencesFromClassReferences(): void
@@ -2776,6 +2927,55 @@ PHP;
         $this->assertCount(1, $classNode->methods);
         $this->assertTrue($classNode->methods[0]->hasReturnType);
         $this->assertSame('bar', $classNode->methods[0]->name);
+    }
+
+    public function testCollectsOverridableParameterNamesInDeclarationOrderWithoutTheVariadicOne(): void
+    {
+        $classNode = $this->collect(<<<'PHP'
+            <?php
+
+            abstract class Foo
+            {
+                public function __construct(private int $id, protected string $label = '')
+                {
+                }
+
+                abstract protected static function find(int $id, array &$found, ?string $type = null): ?object;
+
+                public function push(string $first, string ...$rest): void
+                {
+                }
+
+                public function all(...$items): array
+                {
+                    return $items;
+                }
+
+                public function none(): void
+                {
+                }
+
+                private function hidden(int $id): void
+                {
+                }
+            }
+
+            PHP);
+
+        // A private method and a constructor are never compared with a parent's
+        $this->assertSame(
+            [
+                '__construct' => [],
+                'find'        => ['id', 'found', 'type'],
+                'push'        => ['first'],
+                'all'         => [],
+                'none'        => [],
+                'hidden'      => [],
+            ],
+            array_column($classNode->methods, 'overridableParameterNames', 'name')
+        );
+        // The variadic parameter still counts as a parameter
+        $this->assertSame(2, $classNode->methods[2]->paramCount);
     }
 
     public function testCollectsMagicMethodFlag(): void

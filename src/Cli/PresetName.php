@@ -22,5 +22,6 @@ final class PresetName
         'codequality',
         'stability',
         'enum',
+        'solid',
     ];
 }

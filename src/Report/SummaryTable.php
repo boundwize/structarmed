@@ -6,13 +6,10 @@ namespace Boundwize\StructArmed\Report;
 
 use Boundwize\StructArmed\Rule\RuleViolationCollection;
 
-use function array_keys;
-use function array_map;
 use function max;
 use function str_pad;
 use function str_repeat;
 use function strlen;
-use function strval;
 
 use const STR_PAD_LEFT;
 
@@ -33,10 +30,14 @@ final class SummaryTable
     {
         // A passing result still renders a table, with a single zero row.
         $countByRule = $ruleViolationCollection->countByRule() ?: [self::NO_RULE => 0];
-        $ruleKeys    = array_map(strval(...), array_keys($countByRule));
-        $ruleWidth   = max(strlen(self::RULE_HEADING), ...array_map(strlen(...), $ruleKeys));
-        $countWidth  = max(strlen(self::COUNT_HEADING), strlen((string) $ruleViolationCollection->count()));
-        $separator   = str_repeat('─', $ruleWidth + 2 + $countWidth);
+        $ruleWidth   = strlen(self::RULE_HEADING);
+
+        foreach ($countByRule as $ruleKey => $count) {
+            $ruleWidth = max($ruleWidth, strlen((string) $ruleKey));
+        }
+
+        $countWidth = max(strlen(self::COUNT_HEADING), strlen((string) $ruleViolationCollection->count()));
+        $separator  = str_repeat('─', $ruleWidth + 2 + $countWidth);
 
         $lines = [
             str_pad(self::RULE_HEADING, $ruleWidth)

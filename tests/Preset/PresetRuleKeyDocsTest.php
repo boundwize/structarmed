@@ -28,6 +28,7 @@ final class PresetRuleKeyDocsTest extends TestCase
             Preset::CODEQUALITY(),
             Preset::STABILITY(),
             Preset::ENUM(),
+            Preset::SOLID(),
         );
 
         $docs = (string) file_get_contents(__DIR__ . '/../../docs/available-rules.md');

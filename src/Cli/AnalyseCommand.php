@@ -35,6 +35,7 @@ use UnexpectedValueException;
 use function count;
 use function explode;
 use function getenv;
+use function implode;
 use function in_array;
 use function is_dir;
 use function is_file;
@@ -57,7 +58,9 @@ use const PHP_EOL;
  *     no-cache?: true,
  *     disable-parallel?: true,
  *     fix?: true,
- *     baseline-info?: true
+ *     baseline-info?: true,
+ *     fail-on-stale-baseline?: true,
+ *     prune-baseline?: true
  * }
  * @phpstan-import-type BaselineInfo from Baseline
  */
@@ -72,13 +75,15 @@ final readonly class AnalyseCommand
     ];
 
     private const FLAG_OPTIONS = [
-        '--no-progress'      => 'no-progress',
-        '--summary'          => 'summary',
-        '--clear-cache'      => 'clear-cache',
-        '--no-cache'         => 'no-cache',
-        '--disable-parallel' => 'disable-parallel',
-        '--fix'              => 'fix',
-        '--baseline-info'    => 'baseline-info',
+        '--no-progress'            => 'no-progress',
+        '--summary'                => 'summary',
+        '--clear-cache'            => 'clear-cache',
+        '--no-cache'               => 'no-cache',
+        '--disable-parallel'       => 'disable-parallel',
+        '--fix'                    => 'fix',
+        '--baseline-info'          => 'baseline-info',
+        '--fail-on-stale-baseline' => 'fail-on-stale-baseline',
+        '--prune-baseline'         => 'prune-baseline',
     ];
 
     /**
@@ -120,6 +125,20 @@ final readonly class AnalyseCommand
 
         if (isset($options['no-cache'], $options['clear-cache'])) {
             echo "Error: --no-cache and --clear-cache cannot be used together.\n";
+
+            return 1;
+        }
+
+        if (isset($options['prune-baseline'], $options['generate-baseline'])) {
+            echo "Error: --prune-baseline and --generate-baseline cannot be used together.\n";
+
+            return 1;
+        }
+
+        // On a narrowed scan, a baselined violation of a file left out of the
+        // scan cannot be told from one that is gone, and would be pruned too.
+        if (isset($options['prune-baseline']) && $scanPaths !== []) {
+            echo "Error: --prune-baseline needs a full analysis, it cannot be used with paths.\n";
 
             return 1;
         }
@@ -176,6 +195,24 @@ final readonly class AnalyseCommand
             echo sprintf("Error: Baseline file [%s] does not exist.\n", $baseline);
 
             return 1;
+        }
+
+        $baselineToPrune = null;
+
+        if (isset($options['prune-baseline'])) {
+            if ($baseline === null) {
+                echo "Error: --prune-baseline needs a baseline configured with ->baseline().\n";
+
+                return 1;
+            }
+
+            if ($missingBaselineWarning !== null) {
+                echo sprintf("Error: Baseline file [%s] does not exist.\n", $baseline);
+
+                return 1;
+            }
+
+            $baselineToPrune = $baseline;
         }
 
         $start                        = microtime(true);
@@ -265,6 +302,11 @@ final readonly class AnalyseCommand
             // To clear the in-memory Composer configuration between fix passes
             // when the persistent analysis cache is disabled.
             $composerJsonProvider = new ComposerJsonProvider();
+            // A fix that deletes a file drops it from the project composer.json
+            // too, which only this command can point the processor at.
+            PhpParserFixerProcessor::$projectBasePath = $basePath;
+            $isCacheEnabled                           = $analysisResultCache instanceof AnalysisResultCache;
+
             // Removal fixers can cascade: deleting an unused child abstraction
             // may leave its parent unused, so fix and re-analyse until a pass
             // fixes nothing. The pass cap only guards against a fixer that
@@ -277,8 +319,22 @@ final readonly class AnalyseCommand
                 }
 
                 $violationCountBeforePass = $ruleViolationCollection->count();
-                if ($analysisResultCache instanceof AnalysisResultCache) {
-                    $analysisResultCache->clear();
+                if ($isCacheEnabled) {
+                    // Node payloads are validated by content hash, so the files
+                    // no fix touched are read back instead of parsed again.
+                    $analysisResultCache->forgetFileState();
+
+                    // The payloads store layers resolved from the config and the
+                    // project composer.json: once a fix changed one of those,
+                    // none of them can be reused.
+                    $passNodeCacheNamespace = $analysisCacheMetadataFactory->analysisNodeCacheNamespace(
+                        $basePath,
+                        $analysisCacheMetadataFactory->configHash($configFile, $architecture->getImportedFiles())
+                    );
+
+                    if ($passNodeCacheNamespace !== $analysisNodeCacheNamespace) {
+                        $analysisResultCache->clear();
+                    }
                 } else {
                     // With --no-cache there is no result cache to drop the composer.json
                     // memo, so a fixer that rewrote composer.json would be re-analysed
@@ -295,7 +351,7 @@ final readonly class AnalyseCommand
                     $files
                 );
 
-                if ($analysisResultCache instanceof AnalysisResultCache) {
+                if ($isCacheEnabled) {
                     $metadata = $analysisCacheMetadataFactory->metadata(
                         $basePath,
                         $configFile,
@@ -336,8 +392,28 @@ final readonly class AnalyseCommand
             }
         }
 
+        // Taken and emptied in one go, so a later run in the same process
+        // does not report the composer.json files of this one, nor clean
+        // the project composer.json of this one.
+        $autoloadChangedComposerFiles                          = PhpParserFixerProcessor::$autoloadChangedComposerFiles;
+        PhpParserFixerProcessor::$autoloadChangedComposerFiles = [];
+        PhpParserFixerProcessor::$projectBasePath              = null;
+
         if ($reportType !== 'json' && $fixedCount > 0) {
             echo PHP_EOL . $this->fixedViolationMessage($fixedCount) . PHP_EOL;
+
+            // The generated autoloader still lists a file a fix deleted, and
+            // fails on a "files" entry, until it is dumped again.
+            foreach ($autoloadChangedComposerFiles as $composerFile => $removedFiles) {
+                echo PHP_EOL . WarningLine::render(sprintf(
+                    '%s autoload changed: run "composer dump-autoload"',
+                    Path::relativeTo($composerFile, Path::normalise($basePath, canonicalise: true))
+                )) . PHP_EOL;
+
+                foreach ($removedFiles as $removedFile => $lists) {
+                    echo sprintf('  - %s removed from %s', $removedFile, implode(', ', $lists)) . PHP_EOL;
+                }
+            }
         }
 
         if ($shouldGenerateBaseline) {
@@ -363,9 +439,21 @@ final readonly class AnalyseCommand
             return 0;
         }
 
-        $withSummary = isset($options['summary']);
+        $prunedCount = null;
+
+        if ($baselineToPrune !== null) {
+            try {
+                $prunedCount = $this->baseline->prune($unfilteredRuleViolationCollection, $baselineToPrune, $basePath);
+            } catch (RuntimeException $runtimeException) {
+                return $this->reportError($runtimeException);
+            }
+        }
+
+        $withSummary          = isset($options['summary']);
+        $failsOnStaleBaseline = isset($options['fail-on-stale-baseline']);
         // A missing baseline has nothing to tell beyond its own warning below.
-        $baselineInfo = isset($options['baseline-info']) && $missingBaselineWarning === null
+        // Failing on a stale baseline has to tell why, so it implies the info.
+        $baselineInfo = (isset($options['baseline-info']) || $failsOnStaleBaseline) && $missingBaselineWarning === null
             ? $this->baseline->info(
                 $baseline,
                 $basePath,
@@ -391,6 +479,22 @@ final readonly class AnalyseCommand
         } elseif ($baselineInfo !== null && $reportType !== 'json') {
             // An extra line would break the json output: the json report carries it under a `baseline` key.
             echo PHP_EOL . $this->baselineInfoLine($baselineInfo) . PHP_EOL;
+        }
+
+        // Left out of the json report, whose output an extra line would break.
+        if ($prunedCount !== null && $reportType !== 'json') {
+            echo PHP_EOL . sprintf(
+                'Pruned baseline [%s]: %d violation%s no longer found removed.',
+                $baselineToPrune,
+                $prunedCount,
+                $prunedCount === 1 ? '' : 's'
+            ) . PHP_EOL;
+        }
+
+        // A stale baseline has no violation to annotate, so it fails the run
+        // for every report type, the github one included.
+        if ($failsOnStaleBaseline && ($baselineInfo['no_longer_found'] ?? 0) > 0) {
+            return 1;
         }
 
         // The github report surfaces violations as pull request annotations,
@@ -519,6 +623,15 @@ final readonly class AnalyseCommand
 
                     if ($lineCountChanged) {
                         $lineShiftedFiles[$file] = true;
+                    }
+
+                    // A fix that deleted its file may have rewritten a
+                    // composer.json too, whose remaining violations are
+                    // then as stale as those of a line-shifted file.
+                    if ($rule instanceof AbstractPhpParserFixableRule) {
+                        foreach (PhpParserFixerProcessor::$lastFixChangedComposerFiles as $composerFile) {
+                            $lineShiftedFiles[$composerFile] = true;
+                        }
                     }
                 }
             }

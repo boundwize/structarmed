@@ -31,14 +31,8 @@ final class Path
 
     public static function normalise(string $path, bool $canonicalise = false): string
     {
-        $cacheKey = ($canonicalise ? "1\0" : "0\0") . $path;
-
-        if (isset(self::$normalisedPaths[$cacheKey])) {
-            return self::$normalisedPaths[$cacheKey];
-        }
-
         if ($canonicalise) {
-            $path = realpath($path) ?: $path;
+            return self::$normalisedPaths[$path] ??= self::normalise(realpath($path) ?: $path);
         }
 
         $isUnc = str_starts_with($path, '\\\\') || str_starts_with($path, '//');
@@ -60,16 +54,16 @@ final class Path
             }
         }
 
-        return self::$normalisedPaths[$cacheKey] = rtrim($path, '/');
+        return rtrim($path, '/');
     }
 
     public static function resolve(string $path, string $basePath): string
     {
-        $cacheKey = $basePath . "\0" . $path;
+        if (self::isAbsolute($path)) {
+            return $path;
+        }
 
-        return self::$resolvedPaths[$cacheKey] ?? self::$resolvedPaths[$cacheKey] = self::isAbsolute($path)
-            ? $path
-            : rtrim($basePath, '/\\') . '/' . $path;
+        return self::$resolvedPaths[$basePath . "\0" . $path] ??= rtrim($basePath, '/\\') . '/' . $path;
     }
 
     public static function isAnalysableFile(string $path, string $basePath): bool

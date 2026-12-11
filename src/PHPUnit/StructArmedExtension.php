@@ -11,6 +11,7 @@ use Boundwize\StructArmed\Cache\AnalysisCacheMetadataFactory;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\FileHashProvider;
 use Boundwize\StructArmed\Config\ConfigLoader;
+use Boundwize\StructArmed\Exception\StaleBaselineException;
 use Boundwize\StructArmed\Exception\ViolationsFoundException;
 use Boundwize\StructArmed\Progress\ConsoleProgressBar;
 use Boundwize\StructArmed\Report\Reports\ConsoleReport;
@@ -113,12 +114,15 @@ final class StructArmedExtension implements Extension
 
         $baselinePath           = $architecture->getBaseline();
         $missingBaselineWarning = (new BaselineFilter())->missingWarning($baselinePath, $basePath);
+        $failsOnStaleBaseline   = $this->isFailOnStaleBaselineEnabled($parameters);
+        $noLongerFoundCount     = 0;
 
         // The blank line after either line keeps it apart from the PHPUnit output that follows.
         if ($missingBaselineWarning !== null) {
             echo WarningLine::render($missingBaselineWarning) . "\n\n";
-        } elseif ($this->isBaselineInfoEnabled($parameters)) {
+        } elseif ($this->isBaselineInfoEnabled($parameters) || $failsOnStaleBaseline) {
             // Same line as the --baseline-info option of the analyse command.
+            // Failing on a stale baseline has to tell why, so it implies the line.
             $baseline     = new Baseline();
             $baselineInfo = $baseline->info(
                 $baselinePath,
@@ -127,8 +131,10 @@ final class StructArmedExtension implements Extension
             );
             $line         = $baseline->infoLine($baselineInfo);
 
+            $noLongerFoundCount = (int) $baselineInfo['no_longer_found'];
+
             // Only a baseline that went stale is worth a warning.
-            echo ($baselineInfo['no_longer_found'] > 0 ? WarningLine::render($line) : $line) . "\n\n";
+            echo ($noLongerFoundCount > 0 ? WarningLine::render($line) : $line) . "\n\n";
         }
 
         if ($ruleViolationCollection->hasViolations()) {
@@ -140,6 +146,26 @@ final class StructArmedExtension implements Extension
                 $violationCount === 1 ? '' : 's'
             ));
         }
+
+        if ($failsOnStaleBaseline && $noLongerFoundCount > 0) {
+            throw new StaleBaselineException(sprintf(
+                'StructArmed found %d baselined violation%s no longer found. '
+                    . 'Prune the baseline with "structarmed analyse --prune-baseline" before running tests.',
+                $noLongerFoundCount,
+                $noLongerFoundCount === 1 ? '' : 's'
+            ));
+        }
+    }
+
+    /**
+     * The extension's "fail-on-stale-baseline" bootstrap parameter fails the run
+     * when baselined violations are no longer found; a missing or non boolean
+     * value leaves the run as it is.
+     */
+    private function isFailOnStaleBaselineEnabled(ParameterCollection $parameterCollection): bool
+    {
+        return $parameterCollection->has('fail-on-stale-baseline')
+            && filter_var($parameterCollection->get('fail-on-stale-baseline'), FILTER_VALIDATE_BOOLEAN);
     }
 
     /**

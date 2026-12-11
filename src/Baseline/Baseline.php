@@ -194,6 +194,46 @@ final readonly class Baseline
         }
     }
 
+    /**
+     * Drops the baselined violations the analysis did not produce anymore, and
+     * returns how many. Unlike generate(), a violation the baseline does not
+     * hold yet is never added to it.
+     */
+    public function prune(
+        RuleViolationCollection $ruleViolationCollection,
+        string $baselinePath,
+        string $basePath
+    ): int {
+        $normalisedBasePath  = Path::normalise($basePath, canonicalise: true);
+        $messagePathPrefixes = $this->messagePathPrefixes($basePath, $normalisedBasePath);
+        $signatures          = $this->loadSignatures(
+            $baselinePath,
+            $basePath,
+            $normalisedBasePath,
+            $messagePathPrefixes,
+        );
+        $baselinedCount      = array_sum($signatures);
+        $stillFound          = new RuleViolationCollection();
+
+        foreach ($ruleViolationCollection as $violation) {
+            $signature = $this->signature($violation, $normalisedBasePath, $messagePathPrefixes);
+
+            if (($signatures[$signature] ?? 0) > 0) {
+                --$signatures[$signature];
+                $stillFound->add($violation);
+            }
+        }
+
+        $noLongerFoundCount = $baselinedCount - $stillFound->count();
+
+        // A baseline with nothing to drop is left as it is written.
+        if ($noLongerFoundCount > 0) {
+            $this->generate($stillFound, $baselinePath, $basePath);
+        }
+
+        return $noLongerFoundCount;
+    }
+
     private function prettyPrintArray(Array_ $array): string
     {
         return (new class extends Standard {
