@@ -34,11 +34,16 @@ final class GraphCommandTest extends TestCase
             Http["Http"]
             Domain["Domain"]
             layer_2["legacy #quot;code#quot;"]
+            Source["Source"]
             Vendor(["Vendor"])
             Undefined(["Undefined"])
+            layer_6(["+Domain"])
             Http ==> Domain
             Http --> Undefined
             Domain --> layer_2
+            Domain --> Source
+            Source --> Domain
+            Source ==> layer_6
 
         MERMAID;
 
@@ -50,7 +55,7 @@ final class GraphCommandTest extends TestCase
         $this->assertSame(self::GRAPH, $output);
     }
 
-    public function testPrintsUnrestrictedLayersWithoutRuleset(): void
+    public function testPrintsUnrestrictedLayersWithoutRulesetAndLeavesSourceOut(): void
     {
         $basePath = $this->makeProject(<<<'PHP'
             <?php
@@ -61,7 +66,8 @@ final class GraphCommandTest extends TestCase
 
             return Architecture::define()
                 ->layer('Http', 'src/Http/')
-                ->layer('7', 'src/Seven/');
+                ->layer('7', 'src/Seven/')
+                ->layer('Source', 'src/');
 
             PHP);
 
@@ -134,8 +140,9 @@ final class GraphCommandTest extends TestCase
     {
         $basePath = $this->makeTemporaryDirectory('structarmed-graph');
 
-        // The 'Source' layer is a scan scope: neither it nor its links are drawn.
+        // The ruleset names the 'Source' layer, so it is drawn like any other one.
         // 'Vendor' is not in the ruleset, and 'Undefined' is only named by it.
+        // Only the first `+` marks a reference: `++Domain` refers to a '+Domain' layer.
         file_put_contents($basePath . '/structarmed.php', $config ?? <<<'PHP'
             <?php
 
@@ -153,7 +160,7 @@ final class GraphCommandTest extends TestCase
                     'Http'          => ['+Domain', 'Undefined'],
                     'Domain'        => ['legacy "code"', 'Source'],
                     'legacy "code"' => [],
-                    'Source'        => ['Domain'],
+                    'Source'        => ['Domain', '++Domain'],
                 ]);
 
             PHP);

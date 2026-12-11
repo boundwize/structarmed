@@ -221,7 +221,7 @@ flowchart LR
     Application --> Domain
 ```
 
-- **Boxes** are the layers of the config, followed by the layers only the ruleset names. A layer the ruleset does not list may depend on anything, and is drawn rounded. The `Source` layers are left out: they are scan scopes, not layers of the architecture.
+- **Boxes** are the layers of the config, followed by the layers only the ruleset names. A layer the ruleset does not list may depend on anything, and is drawn rounded. The `Source` layers are left out, as they are scan scopes and not layers of the architecture, unless the ruleset names them.
 - **Links** are the dependencies the ruleset allows. A `+Layer` entry, which also allows [everything that layer may depend on](../layers-and-rulesets/#inheriting-allowed-layers), is a thick link.
 - A layer name that Mermaid cannot take as an id, such as one with a space or the keyword `end`, gets a generated id (`layer_3`) and keeps its name as the label.
 

@@ -16,11 +16,11 @@ use function count;
 use function explode;
 use function implode;
 use function is_dir;
-use function ltrim;
 use function preg_match;
 use function sprintf;
 use function str_replace;
 use function str_starts_with;
+use function substr;
 
 use const PHP_EOL;
 
@@ -99,25 +99,42 @@ final readonly class GraphCommand
             '    %% Thick link: it may also depend on everything the other one may depend on.',
         ];
 
+        // Each link of the ruleset: [layer, allowed layer, whether it is a `+Layer` reference].
+        $links        = [];
+        $rulesetNames = [];
+
+        foreach ($ruleset as $layerName => $allowedLayers) {
+            $layerName                = (string) $layerName;
+            $rulesetNames[$layerName] = true;
+
+            foreach ($allowedLayers as $allowedLayer) {
+                // Only the first `+` is the reference marker, as in the analyser.
+                $isReference      = str_starts_with($allowedLayer, '+');
+                $allowedLayerName = $isReference ? substr($allowedLayer, 1) : $allowedLayer;
+
+                $links[]                         = [$layerName, $allowedLayerName, $isReference];
+                $rulesetNames[$allowedLayerName] = true;
+            }
+        }
+
         // Layers the ruleset names without a definition are drawn too, after the defined ones.
         $layerNames = [
             ...array_keys($architecture->getLayers()),
             ...array_keys($architecture->getLayerPatterns()),
-            ...array_keys($ruleset),
+            ...array_keys($rulesetNames),
         ];
-
-        foreach ($ruleset as $allowedLayers) {
-            foreach ($allowedLayers as $allowedLayer) {
-                $layerNames[] = ltrim($allowedLayer, '+');
-            }
-        }
 
         foreach ($layerNames as $layerName) {
             // A numeric layer name is an int as an array key.
             $layerName = (string) $layerName;
 
-            // The 'Source' layers are scan scopes, not layers of the architecture.
-            if (isset($layerIds[$layerName]) || SourceLayerName::matches($layerName)) {
+            if (isset($layerIds[$layerName])) {
+                continue;
+            }
+
+            // A 'Source' layer is a scan scope, not a layer of the architecture,
+            // unless the ruleset names it: it is then a layer the ruleset is about.
+            if (SourceLayerName::matches($layerName) && ! isset($rulesetNames[$layerName])) {
                 continue;
             }
 
@@ -134,21 +151,13 @@ final readonly class GraphCommand
             );
         }
 
-        foreach ($ruleset as $layerName => $allowedLayers) {
-            foreach ($allowedLayers as $allowedLayer) {
-                $allowedLayerName = ltrim($allowedLayer, '+');
-
-                if (! isset($layerIds[$layerName], $layerIds[$allowedLayerName])) {
-                    continue;
-                }
-
-                $lines[] = sprintf(
-                    '    %s %s %s',
-                    $layerIds[$layerName],
-                    str_starts_with($allowedLayer, '+') ? '==>' : '-->',
-                    $layerIds[$allowedLayerName]
-                );
-            }
+        foreach ($links as [$layerName, $allowedLayerName, $isReference]) {
+            $lines[] = sprintf(
+                '    %s %s %s',
+                $layerIds[$layerName],
+                $isReference ? '==>' : '-->',
+                $layerIds[$allowedLayerName]
+            );
         }
 
         return implode("\n", $lines) . "\n";
