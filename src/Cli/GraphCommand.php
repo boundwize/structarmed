@@ -90,9 +90,9 @@ final readonly class GraphCommand
 
     private function render(Architecture $architecture): string
     {
-        $ruleset = $architecture->getRuleset();
+        $ruleset  = $architecture->getRuleset();
         $layerIds = [];
-        $lines   = [
+        $lines    = [
             'flowchart LR',
             '    %% Box: a layer. A rounded box is a layer the ruleset does not restrict.',
             '    %% Link: the layer may depend on the other one.',
