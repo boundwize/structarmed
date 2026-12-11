@@ -14,6 +14,7 @@ Usage:
   structarmed [command] -h|--help
   structarmed init [--preset=ddd|mvc|psr4|psr1|psr12|per|psr15|yagni|codequality|stability|enum|solid|all]
   structarmed append --preset=ddd|mvc|psr4|psr1|psr12|per|psr15|yagni|codequality|stability|enum|solid|all
+    [--config=path/to/structarmed.php]
   structarmed analyse|analyze [path ...] [--config=path/to/structarmed.php]
     [-d|--basepath=path/to/project] [--report=console|json|github|summary] [--summary]
     [--no-progress] [--clear-cache] [--no-cache] [--disable-parallel] [--fix]

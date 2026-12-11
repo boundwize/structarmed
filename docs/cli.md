@@ -47,6 +47,12 @@ vendor/bin/structarmed append --preset=all
 
 `append` adds a `->withPreset(...)` call at the end of the returned `Architecture` chain and leaves the rest of the file as is. Presets that the config already enables are skipped, so `--preset=all` adds only the missing ones.
 
+`append` looks for `structarmed.php` or `structarmed.dist.php` in the current directory. Use `--config` when the config file lives elsewhere:
+
+```bash
+vendor/bin/structarmed append --preset=solid --config=.github/linters/structarmed.dist.php
+```
+
 ## Analyse Commands
 
 ```bash
