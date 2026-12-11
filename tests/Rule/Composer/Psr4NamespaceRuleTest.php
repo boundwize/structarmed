@@ -115,6 +115,32 @@ final class Psr4NamespaceRuleTest extends TestCase
         );
     }
 
+    public function testPassesForUncFileUnderPsr4PathAtFilesystemRoot(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-psr4-root-unc');
+
+        // "/." survives the PSR-4 path normalisation and resolves to the filesystem root,
+        // so its prefix is "/" and a UNC file keeps a leading separator after it.
+        file_put_contents($basePath . '/composer.json', json_encode([
+            'autoload' => [
+                'psr-4' => [
+                    'App\\' => '/.',
+                ],
+            ],
+        ]));
+
+        $psr4NamespaceRule = new Psr4NamespaceRule('Source');
+        $psr4NamespaceRule->evaluateProject($basePath, Architecture::define());
+
+        // Not "App\\localhost\share\Foo": the leading separator is not part of the class name.
+        $this->assertNotInstanceOf(
+            RuleViolation::class,
+            $psr4NamespaceRule->evaluate(
+                $this->makeNode('App\\localhost\\share\\Foo', '//localhost/share/Foo.php')
+            )
+        );
+    }
+
     #[DataProvider('nonClassKindProvider')]
     public function testViolationMessageNamesTheClassLikeKind(
         string $expectedKind,
