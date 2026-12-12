@@ -557,8 +557,8 @@ PHP);
 
         // Each line ends with a blank line, to stay apart from the PHPUnit output that follows.
         $this->assertStringEndsWith(
-            "\nBaseline [structarmed-baseline.php]: 2 violations filtered out, 0 no longer found.\n\n",
-            $output
+            "\nInfo: Baseline [structarmed-baseline.php]: 2 violations filtered out, 0 no longer found.\n\n",
+            $this->withoutAnsi($output)
         );
         $this->assertStringNotContainsString('Warning:', $output);
         $this->assertStringContainsString('No violations found', $outputWithoutParameter);
@@ -574,7 +574,7 @@ PHP);
         );
         $this->assertStringEndsWith("without baseline filtering.\n\n", $missingOutput);
         $this->assertStringNotContainsString('filtered out', $missingOutput);
-        $this->assertStringEndsWith("\nBaseline: not configured.\n\n", $notConfiguredOutput);
+        $this->assertStringEndsWith("\nInfo: Baseline: not configured.\n\n", $this->withoutAnsi($notConfiguredOutput));
     }
 
     public function testBootstrapThrowsOnStaleBaselineOnlyWithFailOnStaleBaselineParameter(): void
@@ -631,8 +631,8 @@ PHP);
         try {
             // The parameter implies the baseline info line, which tells why a run failed.
             $this->assertStringEndsWith(
-                "\nBaseline [structarmed-baseline.php]: 1 violation filtered out, 0 no longer found.\n\n",
-                $this->bootstrapOutput($failOnStaleBaseline)
+                "\nInfo: Baseline [structarmed-baseline.php]: 1 violation filtered out, 0 no longer found.\n\n",
+                $this->withoutAnsi($this->bootstrapOutput($failOnStaleBaseline))
             );
 
             file_put_contents($basePath . '/src/Foo.php', <<<'PHP'

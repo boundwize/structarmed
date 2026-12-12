@@ -14,6 +14,7 @@ use Boundwize\StructArmed\Config\ConfigLoader;
 use Boundwize\StructArmed\Exception\StaleBaselineException;
 use Boundwize\StructArmed\Exception\ViolationsFoundException;
 use Boundwize\StructArmed\Progress\ConsoleProgressBar;
+use Boundwize\StructArmed\Report\InfoLine;
 use Boundwize\StructArmed\Report\Reports\ConsoleReport;
 use Boundwize\StructArmed\Report\WarningLine;
 use Boundwize\StructArmed\Rule\RuleViolationCollection;
@@ -140,7 +141,9 @@ final class StructArmedExtension implements Extension
             $noLongerFoundCount = (int) $baselineInfo['no_longer_found'];
 
             // Only a baseline that went stale is worth a warning.
-            echo ($noLongerFoundCount > 0 ? WarningLine::render($line, $useColor) : $line) . "\n\n";
+            echo ($noLongerFoundCount > 0
+                ? WarningLine::render($line, $useColor)
+                : InfoLine::render($line, $useColor)) . "\n\n";
         }
 
         if ($ruleViolationCollection->hasViolations()) {
