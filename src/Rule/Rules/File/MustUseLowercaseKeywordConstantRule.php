@@ -66,7 +66,6 @@ final readonly class MustUseLowercaseKeywordConstantRule extends AbstractPhpPars
         $violations = [];
 
         foreach ($fileAnalyses as $file => $fileAnalysis) {
-
             foreach ($fileAnalysis->nonCanonicalKeywordConstants as [$line, $spelling]) {
                 $violations[] = new RuleViolation(
                     message: sprintf(

@@ -50,7 +50,6 @@ final readonly class Psr1SymbolsOrSideEffectsRule implements FileAnalysisRuleInt
         $violations = [];
 
         foreach ($fileAnalyses as $file => $fileAnalysis) {
-
             if (! $fileAnalysis->hasValidAst) {
                 continue;
             }

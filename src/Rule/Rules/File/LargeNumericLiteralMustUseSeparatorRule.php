@@ -82,7 +82,6 @@ final readonly class LargeNumericLiteralMustUseSeparatorRule extends AbstractPhp
         $violations = [];
 
         foreach ($fileAnalyses as $file => $fileAnalysis) {
-
             foreach ($fileAnalysis->numericLiterals as [$line, $literal, $value]) {
                 if (abs($value) < $this->minimum || str_contains($literal, '_')) {
                     continue;

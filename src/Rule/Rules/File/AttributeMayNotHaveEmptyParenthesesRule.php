@@ -64,7 +64,6 @@ final readonly class AttributeMayNotHaveEmptyParenthesesRule extends AbstractPhp
         $violations = [];
 
         foreach ($fileAnalyses as $file => $fileAnalysis) {
-
             foreach ($fileAnalysis->attributesWithEmptyParentheses as [$line, $attributeName]) {
                 $violations[] = new RuleViolation(
                     message: sprintf('Attribute [%s] may not have empty parentheses', $attributeName),
