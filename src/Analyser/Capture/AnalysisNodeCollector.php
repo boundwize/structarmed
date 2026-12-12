@@ -198,9 +198,6 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      */
     private const NON_CLASS_NAME_ATTRIBUTE = 'structarmedNonClassName';
 
-    /** Marks an anonymous function that fills the placeholder of a partially applied Closure::bind(). */
-    private const OBJECT_BOUND_ATTRIBUTE = 'structarmedObjectBound';
-
     /**
      * Method names of the ReflectionClass object-construction APIs. Calling
      * one chained on a `new ReflectionClass(<resolvable class name>)` receiver
@@ -295,7 +292,6 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             ConstFetch::class     => true,
             Variable::class       => true,
             FuncCall::class       => true,
-            Pipe::class           => true,
             Exit_::class          => true,
             ShellExec::class      => true,
             Include_::class       => true,
@@ -313,6 +309,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         StaticCall::class         => true,
         MethodCall::class         => true,
         NullsafeMethodCall::class => true,
+        FuncCall::class           => true,
+        Pipe::class               => true,
         ClassMethod::class        => true,
         Property::class           => true,
         Function_::class          => true,
@@ -765,6 +763,24 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 return null;
             }
 
+            // A partially applied Closure::bind() binds the anonymous function
+            // that fills its placeholder: `Closure::bind(?, $object)(fn () => 42)`
+            // or `(fn () => 42) |> Closure::bind(?, $object)`. Left after the
+            // NameResolver has resolved the class name of the static call.
+            if ($node instanceof FuncCall) {
+                if ($node->name instanceof StaticCall) {
+                    $this->collectObjectBindingRequirement($node);
+                }
+
+                return null;
+            }
+
+            if ($node instanceof Pipe) {
+                $this->collectObjectBindingRequirement($node);
+
+                return null;
+            }
+
             // The exact-class LEAVE_NODES filter and the returns above leave
             // only these three call nodes on this path.
             /** @phpstan-var StaticCall|MethodCall|NullsafeMethodCall $node */
@@ -1166,17 +1182,19 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 : $this->innermostActiveFunctionName(),
         );
 
-        $functionLikeAnalysis->requiresObjectBinding = $functionLike->hasAttribute(self::OBJECT_BOUND_ATTRIBUTE);
-
         $this->activeFunctionLikeAnalyses[] = $functionLikeAnalysis;
         $this->fileFunctionLikeAnalyses[]   = $functionLikeAnalysis;
     }
 
-    private function collectObjectBindingRequirement(StaticCall|MethodCall|NullsafeMethodCall $call): void
-    {
-        $anonymousFunction = $call instanceof StaticCall
-            ? ObjectBoundAnonymousFunction::fromStaticCall($call)
-            : ObjectBoundAnonymousFunction::fromMethodCall($call);
+    private function collectObjectBindingRequirement(
+        StaticCall|MethodCall|NullsafeMethodCall|FuncCall|Pipe $call
+    ): void {
+        $anonymousFunction = match (true) {
+            $call instanceof StaticCall => ObjectBoundAnonymousFunction::fromStaticCall($call),
+            $call instanceof FuncCall   => ObjectBoundAnonymousFunction::fromFuncCall($call),
+            $call instanceof Pipe       => ObjectBoundAnonymousFunction::fromPipe($call),
+            default                     => ObjectBoundAnonymousFunction::fromMethodCall($call),
+        };
 
         if (! $anonymousFunction instanceof Closure && ! $anonymousFunction instanceof ArrowFunction) {
             return;
@@ -1530,11 +1548,6 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $name = $node->name;
 
             if (! $name instanceof Name) {
-                // `Closure::bind(?, $object)(fn () => 42)`: the anonymous
-                // function is an argument of this call, entered after it.
-                ObjectBoundAnonymousFunction::fromFuncCall($node)
-                    ?->setAttribute(self::OBJECT_BOUND_ATTRIBUTE, true);
-
                 return;
             }
 
@@ -1592,13 +1605,11 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         }
 
         // An attribute on a global constant (`#[Deprecated] const A = 1;`) is
-        // the one attribute outside every scope, and is still collected. So is
-        // a pipe, which may bind the anonymous function on its left.
+        // the one attribute outside every scope, and is still collected.
         if (
             $this->activeClassLikeAnalyses === []
             && $this->activeFunctionLikeAnalyses === []
             && ! $node instanceof Attribute
-            && ! $node instanceof Pipe
         ) {
             return;
         }
@@ -1671,14 +1682,6 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             ) {
                 $this->fileSyntaxAnalysis->attributesWithEmptyParentheses[] = [$node->getStartLine(), $attributeName];
             }
-
-            return;
-        }
-
-        // `(fn () => 42) |> Closure::bind(?, $object)`: entered before the
-        // anonymous function on its left.
-        if ($node instanceof Pipe) {
-            ObjectBoundAnonymousFunction::fromPipe($node)?->setAttribute(self::OBJECT_BOUND_ATTRIBUTE, true);
 
             return;
         }

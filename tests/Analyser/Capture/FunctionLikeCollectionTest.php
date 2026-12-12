@@ -659,6 +659,22 @@ final class FunctionLikeCollectionTest extends TestCase
             '$closure = fn () => foo(); $closure |> ' . \Closure::class . '::bind(?, new stdClass())',
             false,
         ];
+        yield 'invoked partial bind on an aliased Closure import' => [
+            'namespace App; use Closure as Binder; Binder::bind(?, new \stdClass())(fn () => foo())',
+            true,
+        ];
+        yield 'arrow piped into partial bind on an aliased Closure import' => [
+            'namespace App; use Closure as Binder; (fn () => foo()) |> Binder::bind(?, new \stdClass())',
+            true,
+        ];
+        yield 'invoked partial bind on a namespaced class named Closure' => [
+            'namespace App; Closure::bind(?, new \stdClass())(fn () => foo())',
+            false,
+        ];
+        yield 'arrow piped into partial bind on a namespaced class named Closure' => [
+            'namespace App; (fn () => foo()) |> Closure::bind(?, new \stdClass())',
+            false,
+        ];
         yield 'indirect bindTo is outside direct AST scope' => [
             '$closure = function (): void { foo(); }; $closure->bindTo(new stdClass())',
             false,
