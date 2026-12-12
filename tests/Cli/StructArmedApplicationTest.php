@@ -2574,8 +2574,9 @@ PHP);
                     'structarmed',
                     'analyse',
                     '--config=' . $basePath . '/structarmed.php',
-                    '--no-progress',
+                    // Followed by another option, which is not read as the baseline path.
                     '--generate-baseline',
+                    '--no-progress',
                 ],
                 $basePath
             );

@@ -530,7 +530,11 @@ final readonly class AnalyseCommand
             $value          = $optionAndValue[1] ?? null;
 
             if (isset(self::VALUE_OPTIONS[$option])) {
-                $value ??= $arguments[++$index] ?? '';
+                // A bare --generate-baseline regenerates the configured baseline,
+                // so the option that follows it is not read as its value.
+                $value ??= $option === '--generate-baseline' && str_starts_with($arguments[$index + 1] ?? '', '--')
+                    ? ''
+                    : $arguments[++$index] ?? '';
 
                 $options[self::VALUE_OPTIONS[$option]] = $value;
                 continue;

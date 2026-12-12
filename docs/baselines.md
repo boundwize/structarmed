@@ -39,6 +39,8 @@ vendor/bin/structarmed analyse --generate-baseline
 
 Without a value and without a configured baseline, the command stops with `Error: Baseline path cannot be empty.`
 
+A baseline file that exists already keeps what it holds above its `return`, like a license header or a note on the baseline. The entries themselves are written again, so a comment placed inside the array is not kept.
+
 Running `vendor/bin/structarmed analyse` will now pass as long as no new violations are introduced.
 
 ```bash
