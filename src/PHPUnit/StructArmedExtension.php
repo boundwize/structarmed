@@ -50,6 +50,10 @@ final class StructArmedExtension implements Extension
 
         $architecture = ConfigLoader::load($configFile);
 
+        // PHPUnit resolved its --colors option and "colors" attribute already,
+        // so the report, warning lines and progress bar follow it.
+        $useColor = $configuration->colors();
+
         $start                        = microtime(true);
         $fileHashProvider             = new FileHashProvider();
         $analysisCacheMetadataFactory = new AnalysisCacheMetadataFactory($fileHashProvider);
@@ -94,7 +98,9 @@ final class StructArmedExtension implements Extension
         }
 
         if (! $ruleViolationCollection instanceof RuleViolationCollection) {
-            $progressHandler = $this->isProgressEnabled($configuration, $parameters) ? new ConsoleProgressBar() : null;
+            $progressHandler = $this->isProgressEnabled($configuration, $parameters)
+                ? new ConsoleProgressBar(useColor: $useColor)
+                : null;
 
             $ruleViolationCollection = $analyser->analyse(
                 $architecture,
@@ -109,7 +115,8 @@ final class StructArmedExtension implements Extension
         $unfilteredCount         = $ruleViolationCollection->count();
         $ruleViolationCollection = (new BaselineFilter())->apply($ruleViolationCollection, $architecture, $basePath);
 
-        $report = (new ConsoleReport(configFile: $configFile))->render($ruleViolationCollection, $elapsed);
+        $report = (new ConsoleReport(configFile: $configFile, useColor: $useColor))
+            ->render($ruleViolationCollection, $elapsed);
         echo $report . "\n";
 
         $baselinePath           = $architecture->getBaseline();
@@ -119,7 +126,7 @@ final class StructArmedExtension implements Extension
 
         // The blank line after either line keeps it apart from the PHPUnit output that follows.
         if ($missingBaselineWarning !== null) {
-            echo WarningLine::render($missingBaselineWarning) . "\n\n";
+            echo WarningLine::render($missingBaselineWarning, $useColor) . "\n\n";
         } elseif ($this->isBaselineInfoEnabled($parameters) || $failsOnStaleBaseline) {
             // Same line as the --baseline-info option of the analyse command.
             // Failing on a stale baseline has to tell why, so it implies the line.
@@ -134,7 +141,7 @@ final class StructArmedExtension implements Extension
             $noLongerFoundCount = (int) $baselineInfo['no_longer_found'];
 
             // Only a baseline that went stale is worth a warning.
-            echo ($noLongerFoundCount > 0 ? WarningLine::render($line) : $line) . "\n\n";
+            echo ($noLongerFoundCount > 0 ? WarningLine::render($line, $useColor) : $line) . "\n\n";
         }
 
         if ($ruleViolationCollection->hasViolations()) {

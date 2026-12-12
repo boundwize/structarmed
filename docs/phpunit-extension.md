@@ -50,6 +50,16 @@ STRUCTARMED_DISABLED=1 vendor/bin/phpunit
 
 The extension remains configured in `phpunit.xml`, but it does not analyse anything for that run. Other values do not disable StructArmed.
 
+## Colors
+
+The report, warning lines and progress bar follow PHPUnit's own color setting: the `--colors` option, or the `colors` attribute of `phpunit.xml`:
+
+```bash
+vendor/bin/phpunit --colors=never
+```
+
+Without either of them, PHPUnit prints no colors, and neither does StructArmed.
+
 ## Disable Progress Output
 
 The extension shows the same progress bar as `structarmed analyse`. PHPUnit's own `--no-progress` flag hides it together with PHPUnit's test progress:

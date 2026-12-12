@@ -396,8 +396,7 @@ PHP);
 
         try {
             $this->expectOutputRegex(
-                // The warning label is yellow when colors are supported.
-                '/No violations found.*Warning:(\e\\[0m)? Baseline file \\[missing-baseline\\.php\\] does not exist/s'
+                '/No violations found.*Warning: Baseline file \\[missing-baseline\\.php\\] does not exist/s'
             );
 
             (new StructArmedExtension())->bootstrap(
@@ -408,6 +407,40 @@ PHP);
         } finally {
             chdir($previousPath);
         }
+    }
+
+    public function testBootstrapColorsOutputOnlyWhenPhpUnitColorsAreEnabled(): void
+    {
+        $configPath         = $this->writeConfig(
+            'return ' . Architecture::class . "::define()\n"
+            . "    ->baseline('missing-baseline.php')\n"
+            . $this->cacheDirectoryCall() . ';'
+        );
+        $previousPath       = getcwd();
+        $previousForceColor = getenv('FORCE_COLOR');
+        $previousNoColor    = getenv('NO_COLOR');
+        $this->assertIsString($previousPath);
+
+        chdir($this->makeTemporaryDirectory('structarmed-extension'));
+
+        try {
+            // the environment would color the plain run and leave the colored one plain
+            putenv('NO_COLOR');
+            putenv('FORCE_COLOR=1');
+            $plain = $this->bootstrapOutput($this->parameters($configPath));
+
+            putenv('FORCE_COLOR');
+            putenv('NO_COLOR=1');
+            $colored = $this->bootstrapOutput($this->parameters($configPath), colors: true);
+        } finally {
+            putenv($previousForceColor === false ? 'FORCE_COLOR' : 'FORCE_COLOR=' . $previousForceColor);
+            putenv($previousNoColor === false ? 'NO_COLOR' : 'NO_COLOR=' . $previousNoColor);
+            chdir($previousPath);
+        }
+
+        $this->assertStringContainsString('Warning: Baseline file', $plain);
+        $this->assertSame($plain, $this->withoutAnsi($plain));
+        $this->assertStringContainsString("\033[33mWarning:\033[0m Baseline file", $colored);
     }
 
     public function testBootstrapPrintsBaselineInfoOnlyWithBaselineInfoParameter(): void
@@ -699,11 +732,12 @@ PHP);
         return $result;
     }
 
-    private function configuration(bool $noProgress = false): Configuration
+    private function configuration(bool $noProgress = false, bool $colors = false): Configuration
     {
         $reflectionClass = new ReflectionClass(Configuration::class);
         $configuration   = $reflectionClass->newInstanceWithoutConstructor();
         $reflectionClass->getProperty('noProgress')->setValue($configuration, $noProgress);
+        $reflectionClass->getProperty('colors')->setValue($configuration, $colors);
 
         return $configuration;
     }
@@ -743,12 +777,16 @@ PHP);
     /**
      * The output of one bootstrap run, to compare several runs within a test.
      */
-    private function bootstrapOutput(ParameterCollection $parameterCollection): string
+    private function bootstrapOutput(ParameterCollection $parameterCollection, bool $colors = false): string
     {
         ob_start();
 
         try {
-            (new StructArmedExtension())->bootstrap($this->configuration(), new Facade(), $parameterCollection);
+            (new StructArmedExtension())->bootstrap(
+                $this->configuration(colors: $colors),
+                new Facade(),
+                $parameterCollection
+            );
         } finally {
             $output = (string) ob_get_clean();
         }

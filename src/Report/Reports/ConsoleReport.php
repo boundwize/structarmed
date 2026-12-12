@@ -20,13 +20,16 @@ use const PHP_EOL;
 
 final readonly class ConsoleReport implements ReportInterface
 {
-    public function __construct(private bool $withSummary = false, private ?string $configFile = null)
-    {
+    public function __construct(
+        private bool $withSummary = false,
+        private ?string $configFile = null,
+        private ?bool $useColor = null
+    ) {
     }
 
     public function render(RuleViolationCollection $ruleViolationCollection, float $elapsedSeconds): string
     {
-        $useColor  = ColorSupport::detect();
+        $useColor  = $this->useColor ?? ColorSupport::detect();
         $lines     = [];
         $heading   = sprintf('StructArmed %s — Architecture Enforcement', Version::current());
         $lineWidth = strlen($heading);
