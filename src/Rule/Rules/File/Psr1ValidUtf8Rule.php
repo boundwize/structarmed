@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Rule\Rules\File;
 
-use Boundwize\StructArmed\Analyser\Capture\FileAnalysisProvider;
+use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
 
+use function array_keys;
 use function sprintf;
 
 final readonly class Psr1ValidUtf8Rule implements FileAnalysisRuleInterface
@@ -36,43 +37,44 @@ final readonly class Psr1ValidUtf8Rule implements FileAnalysisRuleInterface
      */
     public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
     {
-        return $this->evaluateFiles(
-            $this->phpFileFinder->files($basePath, $architecture, $skipPaths),
-            new FileAnalysisProvider(),
-        );
+        $fileAnalyses = $this->phpFileFinder->fileAnalyses($basePath, $architecture, $skipPaths);
+
+        return $this->evaluateFiles(array_keys($fileAnalyses), $fileAnalyses);
     }
 
     /**
+     * @param array<string, FileAnalysis> $fileAnalyses
      * @param list<string> $skipPaths
      * @return RuleViolation[]
      */
-    public function evaluateProjectAllWithProvider(
+    public function evaluateFileAnalyses(
         string $basePath,
         Architecture $architecture,
-        FileAnalysisProvider $fileAnalysisProvider,
+        array $fileAnalyses,
         array $skipPaths = [],
     ): array {
         return $this->evaluateFiles(
             $this->phpFileFinder->filesFromScope(
                 $basePath,
                 $architecture,
-                $fileAnalysisProvider->scopeFiles(),
+                array_keys($fileAnalyses),
                 $skipPaths,
             ),
-            $fileAnalysisProvider,
+            $fileAnalyses,
         );
     }
 
     /**
      * @param list<string> $files
+     * @param array<string, FileAnalysis> $fileAnalyses
      * @return list<RuleViolation>
      */
-    private function evaluateFiles(array $files, FileAnalysisProvider $fileAnalysisProvider): array
+    private function evaluateFiles(array $files, array $fileAnalyses): array
     {
         $violations = [];
 
         foreach ($files as $file) {
-            if (! $fileAnalysisProvider->hasValidUtf8($file)) {
+            if (! $fileAnalyses[$file]->hasValidUtf8) {
                 $violations[] = new RuleViolation(
                     message: sprintf('File [%s] must use valid UTF-8 encoding', $file),
                     file: $file,

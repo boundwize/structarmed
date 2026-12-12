@@ -362,10 +362,10 @@ PHP, file_get_contents($basePath . '/src/Foo.php'));
             [$sourceFile, $testFile],
         );
 
-        $violations = (new MustUseLowercaseKeywordConstantRule(['src/']))->evaluateProjectAllWithProvider(
+        $violations = (new MustUseLowercaseKeywordConstantRule(['src/']))->evaluateFileAnalyses(
             $basePath,
             Architecture::define(),
-            $fileAnalysisProvider,
+            $fileAnalysisProvider->analyses(),
         );
 
         $this->assertCount(2, $violations);

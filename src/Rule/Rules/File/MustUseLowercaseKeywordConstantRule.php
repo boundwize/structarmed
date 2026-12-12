@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Rule\Rules\File;
 
-use Boundwize\StructArmed\Analyser\Capture\FileAnalysisProvider;
+use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\AbstractPhpParserFixableRule;
@@ -12,6 +12,7 @@ use Boundwize\StructArmed\Rule\Fixer\PhpParser\ConstFetch\LowercaseKeywordConsta
 use Boundwize\StructArmed\Rule\RuleViolation;
 use PhpParser\NodeVisitor;
 
+use function array_keys;
 use function ltrim;
 use function sprintf;
 use function strtolower;
@@ -47,31 +48,32 @@ final readonly class MustUseLowercaseKeywordConstantRule extends AbstractPhpPars
      */
     public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
     {
-        $files = $this->phpFileFinder->files($basePath, $architecture, $skipPaths);
-
         // Outside the analyser the spellings come from the same traversal it
         // runs, so there is a single place that recognises them.
-        return $this->evaluateFiles($files, FileAnalysisProvider::forFiles($files));
+        $fileAnalyses = $this->phpFileFinder->fileAnalyses($basePath, $architecture, $skipPaths);
+
+        return $this->evaluateFiles(array_keys($fileAnalyses), $fileAnalyses);
     }
 
     /**
+     * @param array<string, FileAnalysis> $fileAnalyses
      * @param list<string> $skipPaths
      * @return RuleViolation[]
      */
-    public function evaluateProjectAllWithProvider(
+    public function evaluateFileAnalyses(
         string $basePath,
         Architecture $architecture,
-        FileAnalysisProvider $fileAnalysisProvider,
+        array $fileAnalyses,
         array $skipPaths = [],
     ): array {
         return $this->evaluateFiles(
             $this->phpFileFinder->filesFromScope(
                 $basePath,
                 $architecture,
-                $fileAnalysisProvider->scopeFiles(),
+                array_keys($fileAnalyses),
                 $skipPaths,
             ),
-            $fileAnalysisProvider,
+            $fileAnalyses,
         );
     }
 
@@ -82,15 +84,15 @@ final readonly class MustUseLowercaseKeywordConstantRule extends AbstractPhpPars
 
     /**
      * @param list<string> $files
+     * @param array<string, FileAnalysis> $fileAnalyses
      * @return list<RuleViolation>
      */
-    private function evaluateFiles(array $files, FileAnalysisProvider $fileAnalysisProvider): array
+    private function evaluateFiles(array $files, array $fileAnalyses): array
     {
         $violations = [];
 
         foreach ($files as $file) {
-            $fileAnalysis = $fileAnalysisProvider->analyse($file);
-            $fileAnalysisProvider->releaseAst($file);
+            $fileAnalysis = $fileAnalyses[$file];
 
             foreach ($fileAnalysis->nonCanonicalKeywordConstants as [$line, $spelling]) {
                 $violations[] = new RuleViolation(

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Rule\Rules\File;
 
+use Boundwize\StructArmed\Analyser\Capture\FileAnalysisProvider;
+use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Composer\Psr4PathResolver;
 use Boundwize\StructArmed\File\PhpFileCollector;
@@ -63,6 +65,17 @@ final readonly class PhpFileFinder
         // ensure nothing duplicated once more
         // avoid inner directory provided by multiple source paths
         return array_values(array_unique($files));
+    }
+
+    /**
+     * Analyses the configured PHP source files for a rule evaluated outside the analyser.
+     *
+     * @param list<string> $skipPaths
+     * @return array<string, FileAnalysis> Keyed by file.
+     */
+    public function fileAnalyses(string $basePath, Architecture $architecture, array $skipPaths = []): array
+    {
+        return FileAnalysisProvider::analyseFiles($this->files($basePath, $architecture, $skipPaths));
     }
 
     /**

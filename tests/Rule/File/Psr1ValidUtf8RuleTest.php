@@ -36,10 +36,10 @@ final class Psr1ValidUtf8RuleTest extends TestCase
             $analysis = (new FileAnalysisProvider())->analyse($file);
             $provider = FileAnalysisProvider::forScope([$file => $analysis], [$file]);
 
-            $violations = (new Psr1ValidUtf8Rule(['src/']))->evaluateProjectAllWithProvider(
+            $violations = (new Psr1ValidUtf8Rule(['src/']))->evaluateFileAnalyses(
                 $basePath,
                 Architecture::define(),
-                $provider,
+                $provider->analyses(),
             );
 
             $this->assertCount(1, $violations);

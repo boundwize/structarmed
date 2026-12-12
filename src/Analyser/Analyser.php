@@ -264,13 +264,13 @@ final readonly class Analyser
         }
 
         if ($withFileAnalysis) {
-            $fileAnalysisProvider = FileAnalysisProvider::forScope($extractionResult->fileAnalyses, $files);
+            $fileAnalyses = FileAnalysisProvider::forScope($extractionResult->fileAnalyses, $files)->analyses();
 
             foreach ($fileAnalysisRules as $key => $rule) {
-                $projectRuleViolations[$key] = $rule->evaluateProjectAllWithProvider(
+                $projectRuleViolations[$key] = $rule->evaluateFileAnalyses(
                     $this->basePath,
                     $architecture,
-                    $fileAnalysisProvider,
+                    $fileAnalyses,
                     $this->mergedSkipPaths($globalSkipPaths, $ruleSkipPaths[$key] ?? []),
                 );
             }

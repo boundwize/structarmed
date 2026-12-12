@@ -347,10 +347,10 @@ final class Psr1PhpTagsRuleTest extends TestCase
             );
             $fileAnalysisProvider = new FileAnalysisProvider([$canonicalFile => $fileAnalysis]);
 
-            $violations = (new Psr1PhpTagsRule(['src/']))->evaluateProjectAllWithProvider(
+            $violations = (new Psr1PhpTagsRule(['src/']))->evaluateFileAnalyses(
                 $analysisBasePath,
                 Architecture::define(),
-                $fileAnalysisProvider,
+                $fileAnalysisProvider->analyses(),
             );
 
             $this->assertCount(1, $violations);

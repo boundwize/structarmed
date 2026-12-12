@@ -13,6 +13,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 use function array_column;
+use function array_keys;
 use function base64_encode;
 use function basename;
 use function dirname;
@@ -286,7 +287,7 @@ final class FileAnalysisProviderTest extends TestCase
         $fileAnalysis = $analyses->analyse($fooFile);
         $barAnalysis  = $analyses->analyse($barFile);
 
-        $this->assertSame([], (new FileAnalysisProvider())->scopeFiles());
+        $this->assertSame([], (new FileAnalysisProvider())->analyses());
 
         $fileAnalysisProvider = FileAnalysisProvider::forScope(
             [$fooFile => $fileAnalysis, $barFile => $barAnalysis],
@@ -294,7 +295,7 @@ final class FileAnalysisProviderTest extends TestCase
         );
         $scopeFiles           = [Path::normalise($barFile), Path::normalise($fooFile)];
 
-        $this->assertSame($scopeFiles, $fileAnalysisProvider->scopeFiles());
+        $this->assertSame($scopeFiles, array_keys($fileAnalysisProvider->analyses()));
     }
 
     /** @return iterable<string, array{string, bool, bool, int|null}> */
@@ -757,7 +758,7 @@ final class FileAnalysisProviderTest extends TestCase
         $this->assertSame($hasSideEffects, $fileAnalysis->hasSideEffects);
     }
 
-    public function testForFilesCarriesFactsRecordedByAnalysisNodeTraversal(): void
+    public function testAnalyseFilesCarriesFactsRecordedByAnalysisNodeTraversal(): void
     {
         $file = $this->source(<<<'PHP'
             <?php
@@ -765,10 +766,10 @@ final class FileAnalysisProviderTest extends TestCase
             return TRUE;
             PHP);
 
-        $fileAnalysisProvider = FileAnalysisProvider::forFiles([$file]);
+        $fileAnalyses = FileAnalysisProvider::analyseFiles([$file]);
 
-        $this->assertSame([Path::normalise($file)], $fileAnalysisProvider->scopeFiles());
-        $this->assertSame([[3, 'TRUE']], $fileAnalysisProvider->analyse($file)->nonCanonicalKeywordConstants);
+        $this->assertSame([$file], array_keys($fileAnalyses));
+        $this->assertSame([[3, 'TRUE']], $fileAnalyses[$file]->nonCanonicalKeywordConstants);
     }
 
     private function source(string $contents): string

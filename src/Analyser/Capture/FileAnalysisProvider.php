@@ -52,7 +52,6 @@ use PhpParser\ParserFactory;
 use PhpParser\Token;
 
 use function array_key_exists;
-use function array_keys;
 use function file_get_contents;
 use function is_array;
 use function min;
@@ -67,6 +66,9 @@ use const T_HALT_COMPILER;
 use const T_INLINE_HTML;
 use const T_OPEN_TAG;
 
+/**
+ * @internal
+ */
 final class FileAnalysisProvider
 {
     private ?Parser $parser = null;
@@ -89,9 +91,6 @@ final class FileAnalysisProvider
     /** @var array<string, int|null> Computed eagerly at parse time so token arrays are not retained by the provider. */
     private array $invalidPhpTagLines = [];
 
-    /** @var list<string> */
-    private readonly array $scopeFiles;
-
     /**
      * Creates a provider for analyses collected from an explicit analyser scope.
      *
@@ -104,14 +103,15 @@ final class FileAnalysisProvider
     }
 
     /**
-     * Creates a provider for files analysed outside the analyser: the facts only the
-     * analysis-node traversal records come from the same extraction the analyser runs.
+     * Analyses files outside the analyser: the facts only the analysis-node traversal
+     * records come from the same extraction the analyser runs.
      *
      * @param list<string> $files
+     * @return array<string, FileAnalysis> Keyed by the file as given.
      */
-    public static function forFiles(array $files): self
+    public static function analyseFiles(array $files): array
     {
-        return new self((new AnalysisNodeExtractor())->extract($files)->fileAnalyses);
+        return (new AnalysisNodeExtractor())->extract($files)->fileAnalyses;
     }
 
     /**
@@ -137,14 +137,12 @@ final class FileAnalysisProvider
 
             $this->analyses = $scopedAnalyses;
         }
-
-        $this->scopeFiles = array_keys($this->analyses);
     }
 
-    /** @return list<string> The files represented by the analyses supplied at construction. */
-    public function scopeFiles(): array
+    /** @return array<string, FileAnalysis> Keyed by the normalised, canonical file path. */
+    public function analyses(): array
     {
-        return $this->scopeFiles;
+        return $this->analyses;
     }
 
     /**
