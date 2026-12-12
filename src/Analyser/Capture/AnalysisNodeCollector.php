@@ -41,6 +41,7 @@ use PhpParser\Node\Expr\BinaryOp\Coalesce;
 use PhpParser\Node\Expr\BinaryOp\Concat;
 use PhpParser\Node\Expr\BinaryOp\LogicalAnd;
 use PhpParser\Node\Expr\BinaryOp\LogicalOr;
+use PhpParser\Node\Expr\BinaryOp\Pipe;
 use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\ConstFetch;
@@ -308,6 +309,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         StaticCall::class         => true,
         MethodCall::class         => true,
         NullsafeMethodCall::class => true,
+        FuncCall::class           => true,
+        Pipe::class               => true,
         ClassMethod::class        => true,
         Property::class           => true,
         Function_::class          => true,
@@ -760,6 +763,24 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 return null;
             }
 
+            // A partially applied Closure::bind() binds the anonymous function
+            // that fills its placeholder: `Closure::bind(?, $object)(fn () => 42)`
+            // or `(fn () => 42) |> Closure::bind(?, $object)`. Left after the
+            // NameResolver has resolved the class name of the static call.
+            if ($node instanceof FuncCall) {
+                if ($node->name instanceof StaticCall) {
+                    $this->collectObjectBindingRequirement($node);
+                }
+
+                return null;
+            }
+
+            if ($node instanceof Pipe) {
+                $this->collectObjectBindingRequirement($node);
+
+                return null;
+            }
+
             // The exact-class LEAVE_NODES filter and the returns above leave
             // only these three call nodes on this path.
             /** @phpstan-var StaticCall|MethodCall|NullsafeMethodCall $node */
@@ -1165,11 +1186,15 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $this->fileFunctionLikeAnalyses[]   = $functionLikeAnalysis;
     }
 
-    private function collectObjectBindingRequirement(StaticCall|MethodCall|NullsafeMethodCall $call): void
-    {
-        $anonymousFunction = $call instanceof StaticCall
-            ? ObjectBoundAnonymousFunction::fromStaticCall($call)
-            : ObjectBoundAnonymousFunction::fromMethodCall($call);
+    private function collectObjectBindingRequirement(
+        StaticCall|MethodCall|NullsafeMethodCall|FuncCall|Pipe $call
+    ): void {
+        $anonymousFunction = match (true) {
+            $call instanceof StaticCall => ObjectBoundAnonymousFunction::fromStaticCall($call),
+            $call instanceof FuncCall   => ObjectBoundAnonymousFunction::fromFuncCall($call),
+            $call instanceof Pipe       => ObjectBoundAnonymousFunction::fromPipe($call),
+            default                     => ObjectBoundAnonymousFunction::fromMethodCall($call),
+        };
 
         if (! $anonymousFunction instanceof Closure && ! $anonymousFunction instanceof ArrowFunction) {
             return;
