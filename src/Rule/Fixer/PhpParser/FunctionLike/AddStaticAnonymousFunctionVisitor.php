@@ -7,7 +7,9 @@ namespace Boundwize\StructArmed\Rule\Fixer\PhpParser\FunctionLike;
 use Boundwize\StructArmed\Util\PhpParser\ObjectBoundAnonymousFunction;
 use PhpParser\Node;
 use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\BinaryOp\Pipe;
 use PhpParser\Node\Expr\Closure;
+use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\StaticCall;
@@ -92,10 +94,15 @@ final class AddStaticAnonymousFunctionVisitor extends NodeVisitorAbstract
             $node instanceof StaticCall
             || $node instanceof MethodCall
             || $node instanceof NullsafeMethodCall
+            || $node instanceof FuncCall
+            || $node instanceof Pipe
         ) {
-            $anonymousFunction = $node instanceof StaticCall
-                ? ObjectBoundAnonymousFunction::fromStaticCall($node)
-                : ObjectBoundAnonymousFunction::fromMethodCall($node);
+            $anonymousFunction = match (true) {
+                $node instanceof StaticCall => ObjectBoundAnonymousFunction::fromStaticCall($node),
+                $node instanceof FuncCall   => ObjectBoundAnonymousFunction::fromFuncCall($node),
+                $node instanceof Pipe       => ObjectBoundAnonymousFunction::fromPipe($node),
+                default                     => ObjectBoundAnonymousFunction::fromMethodCall($node),
+            };
 
             if ($anonymousFunction instanceof Closure || $anonymousFunction instanceof ArrowFunction) {
                 $this->objectBoundAnonymousFunctions[] = $anonymousFunction;

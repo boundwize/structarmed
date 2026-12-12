@@ -602,6 +602,79 @@ final class FunctionLikeCollectionTest extends TestCase
             \Closure::class . '::bind(function (): void { foo(); }, $newThis)',
             true,
         ];
+        yield 'invoked partial Closure bind with object' => [
+            \Closure::class . '::bind(?, new stdClass())(function (): void { foo(); })',
+            true,
+        ];
+        yield 'invoked partial arrow bind with object' => [
+            \Closure::class . '::bind(?, new stdClass())(fn () => foo())',
+            true,
+        ];
+        yield 'invoked partial Closure bind with object placeholder' => [
+            \Closure::class . '::bind(?, ?)(fn () => foo(), new stdClass())',
+            true,
+        ];
+        yield 'invoked first-class Closure bind with object' => [
+            \Closure::class . '::bind(...)(fn () => foo(), new stdClass())',
+            true,
+        ];
+        yield 'invoked partial Closure bind with explicit null' => [
+            \Closure::class . '::bind(?, null, Foo::class)(fn () => foo())',
+            false,
+        ];
+        yield 'invoked partial Closure bind with explicit null argument' => [
+            \Closure::class . '::bind(?, ?)(fn () => foo(), null)',
+            false,
+        ];
+        yield 'invoked Closure bind result' => [
+            \Closure::class . '::bind($closure, new stdClass())(fn () => foo())',
+            false,
+        ];
+        yield 'invoked partial unrelated static bind call' => [
+            'Other::bind(?, new stdClass())(fn () => foo())',
+            false,
+        ];
+        yield 'closure piped into partial Closure bind with object' => [
+            '(function (): void { foo(); }) |> ' . \Closure::class . '::bind(?, new stdClass())',
+            true,
+        ];
+        yield 'arrow piped into partial Closure bind with object' => [
+            '(fn () => foo()) |> ' . \Closure::class . '::bind(?, new stdClass())',
+            true,
+        ];
+        yield 'arrow piped into partial Closure bind with explicit null' => [
+            '(fn () => foo()) |> ' . \Closure::class . '::bind(?, null, Foo::class)',
+            false,
+        ];
+        yield 'arrow piped into the newThis placeholder' => [
+            '(fn () => foo()) |> ' . \Closure::class . '::bind($closure, ?)',
+            false,
+        ];
+        yield 'arrow piped into partial unrelated static bind call' => [
+            '(fn () => foo()) |> Other::bind(?, new stdClass())',
+            false,
+        ];
+        yield 'arrow piped into a function' => ['(fn () => foo()) |> bar(...)', false];
+        yield 'variable piped into partial Closure bind' => [
+            '$closure = fn () => foo(); $closure |> ' . \Closure::class . '::bind(?, new stdClass())',
+            false,
+        ];
+        yield 'invoked partial bind on an aliased Closure import' => [
+            'namespace App; use Closure as Binder; Binder::bind(?, new \stdClass())(fn () => foo())',
+            true,
+        ];
+        yield 'arrow piped into partial bind on an aliased Closure import' => [
+            'namespace App; use Closure as Binder; (fn () => foo()) |> Binder::bind(?, new \stdClass())',
+            true,
+        ];
+        yield 'invoked partial bind on a namespaced class named Closure' => [
+            'namespace App; Closure::bind(?, new \stdClass())(fn () => foo())',
+            false,
+        ];
+        yield 'arrow piped into partial bind on a namespaced class named Closure' => [
+            'namespace App; (fn () => foo()) |> Closure::bind(?, new \stdClass())',
+            false,
+        ];
         yield 'indirect bindTo is outside direct AST scope' => [
             '$closure = function (): void { foo(); }; $closure->bindTo(new stdClass())',
             false,

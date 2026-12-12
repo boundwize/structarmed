@@ -267,6 +267,18 @@ final class AddStaticAnonymousFunctionVisitorTest extends TestCase
             '(function (): void { foo(); })?->call(new stdClass())',
         ];
         yield 'nullsafe arrow call with object' => ['(fn () => foo())?->call(new stdClass())'];
+        yield 'invoked partial Closure bind with object' => [
+            \Closure::class . '::bind(?, new stdClass())(function (): void { foo(); })',
+        ];
+        yield 'invoked partial arrow bind with object' => [
+            \Closure::class . '::bind(?, new stdClass())(fn () => foo())',
+        ];
+        yield 'closure piped into partial Closure bind with object' => [
+            '(function (): void { foo(); }) |> ' . \Closure::class . '::bind(?, new stdClass())',
+        ];
+        yield 'arrow piped into partial Closure bind with object' => [
+            '(fn () => foo()) |> ' . \Closure::class . '::bind(?, new stdClass())',
+        ];
     }
 
     public function testObjectBindingLookupFindsTheClosureBeforeALaterAnonymousFunctionArgument(): void
@@ -296,6 +308,12 @@ final class AddStaticAnonymousFunctionVisitorTest extends TestCase
     /** @return iterable<string, array{string}> */
     public static function scopeOnlyAnonymousFunctionProvider(): iterable
     {
+        yield 'arrow piped into partial Closure bind with explicit null' => [
+            '(fn () => foo()) |> ' . \Closure::class . '::bind(?, null, Foo::class)',
+        ];
+        yield 'invoked partial Closure bind with explicit null' => [
+            \Closure::class . '::bind(?, null, Foo::class)(fn () => foo())',
+        ];
         yield 'Closure bind with explicit null' => [
             \Closure::class . '::bind(function (): void { foo(); }, null, Foo::class)',
         ];
