@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Tests\Rule\File;
 
+use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Rule\Rules\File\PhpFileFinder;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
@@ -11,6 +12,7 @@ use Boundwize\StructArmed\Util\Path;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
+use function array_keys;
 use function file_put_contents;
 use function mkdir;
 
@@ -45,7 +47,8 @@ final class PhpFileFinderTest extends TestCase
             $basePath . '/tests/FooTest.php',
             $basePath . '/src/composer.json',
         ];
-        $filtered   = (new PhpFileFinder(['src/', 'src/Nested/']))->filesFromScope(
+        $filtered   = $this->filesFromScope(
+            new PhpFileFinder(['src/', 'src/Nested/']),
             $basePath,
             Architecture::define(),
             $scopeFiles,
@@ -71,7 +74,8 @@ final class PhpFileFinderTest extends TestCase
         file_put_contents($basePath . '/tests/FooTest.php', '<?php');
         file_put_contents($basePath . '/Outside.php', '<?php');
 
-        $filtered = (new PhpFileFinder())->filesFromScope(
+        $filtered = $this->filesFromScope(
+            new PhpFileFinder(),
             $basePath,
             Architecture::define(),
             [
@@ -110,17 +114,16 @@ final class PhpFileFinderTest extends TestCase
         $architecture  = Architecture::define()->layer('Source', 'src');
         $phpFileFinder = new PhpFileFinder();
 
-        $this->assertSame([$sourceFile], $phpFileFinder->files($basePath, $architecture));
         $this->assertSame(
             [$sourceFile],
-            $phpFileFinder->filesFromScope($basePath, $architecture, $scopeFiles),
+            $this->filesFromScope($phpFileFinder, $basePath, $architecture, $scopeFiles),
         );
 
         // An empty Source layer is synthesised from composer.json by the
         // Analyser, so the finder keeps the same PSR-4 fallback for it.
         $this->assertCount(
             2,
-            $phpFileFinder->filesFromScope($basePath, Architecture::define()->layer('Source', []), $scopeFiles),
+            $this->filesFromScope($phpFileFinder, $basePath, Architecture::define()->layer('Source', []), $scopeFiles),
         );
     }
 
@@ -139,29 +142,11 @@ final class PhpFileFinderTest extends TestCase
 
         $this->assertSame(
             [Path::normalise($sourceFile, canonicalise: true)],
-            (new PhpFileFinder(['src/']))->filesFromScope($basePath, Architecture::define(), $scopeFiles),
+            $this->filesFromScope(new PhpFileFinder(['src/']), $basePath, Architecture::define(), $scopeFiles),
         );
         $this->assertSame(
             [Path::normalise($customFile, canonicalise: true)],
-            (new PhpFileFinder(['custom/']))->filesFromScope($basePath, Architecture::define(), $scopeFiles),
-        );
-    }
-
-    public function testIgnoresDuplicateScopeFiles(): void
-    {
-        $basePath = $this->makeTemporaryDirectory('structarmed-php-file-finder');
-        mkdir($basePath . '/src');
-
-        $sourceFile = $basePath . '/src/Foo.php';
-        file_put_contents($sourceFile, '<?php');
-
-        $this->assertSame(
-            [Path::normalise($sourceFile, canonicalise: true)],
-            (new PhpFileFinder(['src/']))->filesFromScope(
-                $basePath,
-                Architecture::define(),
-                [$sourceFile, $sourceFile],
-            ),
+            $this->filesFromScope(new PhpFileFinder(['custom/']), $basePath, Architecture::define(), $scopeFiles),
         );
     }
 
@@ -195,10 +180,10 @@ final class PhpFileFinderTest extends TestCase
         $skipPaths     = ['src/Skipped.php'];
         $phpFileFinder = new PhpFileFinder();
 
-        $this->assertSame([$fooFile, $bazFile], $phpFileFinder->files($basePath, $architecture, $skipPaths));
         $this->assertSame(
             [$fooFile, $bazFile],
-            $phpFileFinder->filesFromScope(
+            $this->filesFromScope(
+                $phpFileFinder,
                 $basePath,
                 $architecture,
                 [
@@ -210,6 +195,39 @@ final class PhpFileFinderTest extends TestCase
                 ],
                 $skipPaths,
             ),
+        );
+    }
+
+    /**
+     * @param list<string> $scopeFiles
+     * @param list<string> $skipPaths
+     * @return list<string>
+     */
+    private function filesFromScope(
+        PhpFileFinder $phpFileFinder,
+        string $basePath,
+        Architecture $architecture,
+        array $scopeFiles,
+        array $skipPaths = [],
+    ): array {
+        $fileAnalyses = [];
+
+        foreach ($scopeFiles as $scopeFile) {
+            $scopeFile                = Path::normalise($scopeFile, canonicalise: true);
+            $fileAnalyses[$scopeFile] = new FileAnalysis(
+                file: $scopeFile,
+                hasUtf8Bom: false,
+                hasValidUtf8: true,
+                invalidPhpTagLine: null,
+                hasValidAst: true,
+                declaresSymbols: false,
+                hasSideEffects: false,
+                sideEffectLine: 1,
+            );
+        }
+
+        return array_keys(
+            $phpFileFinder->fileAnalysesFromScope($basePath, $architecture, $fileAnalyses, $skipPaths),
         );
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Analyser;
 
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeCollector;
+use Boundwize\StructArmed\Analyser\Capture\FileAnalysisProvider;
 use Boundwize\StructArmed\Analyser\Extract\AnalysisNodeExtractor;
 use Boundwize\StructArmed\Analyser\Extract\ExtractionResult;
 use Boundwize\StructArmed\Analyser\Parallel\ParallelAnalysisNodeExtractor;
@@ -181,16 +182,17 @@ final readonly class Analyser
                 $withSignatures = true;
             }
 
+            if ($rule instanceof FileAnalysisRuleInterface) {
+                $projectRuleViolations[$key] = [];
+                $fileAnalysisRules[$key]     = $rule;
+                continue;
+            }
+
             if (! $rule instanceof ProjectRuleInterface) {
                 continue;
             }
 
             $projectRuleViolations[$key] = [];
-
-            if ($rule instanceof FileAnalysisRuleInterface) {
-                $fileAnalysisRules[$key] = $rule;
-                continue;
-            }
 
             $projectRuleSkipPaths = $this->mergedSkipPaths($globalSkipPaths, $ruleSkipPaths[$key] ?? []);
 
@@ -233,6 +235,32 @@ final readonly class Analyser
         );
         $classNodes            = $extractionResult->classNodes;
 
+        if ($withFileAnalysis) {
+            $fileAnalyses = FileAnalysisProvider::forScope($extractionResult->fileAnalyses, $files)->analyses();
+
+            foreach ($fileAnalysisRules as $key => $rule) {
+                $projectRuleViolations[$key] = $rule->evaluateFileAnalyses(
+                    $this->basePath,
+                    $architecture,
+                    $fileAnalyses,
+                    $this->mergedSkipPaths($globalSkipPaths, $ruleSkipPaths[$key] ?? []),
+                );
+            }
+
+            // File rules have consumed the syntax facts. Keep only the node and
+            // usage data needed by the remaining analysis passes.
+            $extractionResult = new ExtractionResult(
+                $classNodes,
+                [],
+                $extractionResult->anonymousClassNodes,
+                $extractionResult->fileReferences,
+                $extractionResult->fileInstantiations,
+                $extractionResult->functionNodes,
+                $extractionResult->anonymousFunctionNodes,
+            );
+            unset($fileAnalyses);
+        }
+
         // Node rules may query inheritance and resolved function calls.
         // Declarative ruleset checks use separate dependency resolution.
         if ($nodeRules !== []) {
@@ -262,18 +290,16 @@ final readonly class Analyser
             $this->markFunctionUsage($classNodes, $extractionResult);
         }
 
-        if ($withFileAnalysis) {
-            $fileAnalysisProvider = FileAnalysisProvider::forScope($extractionResult->fileAnalyses, $files);
+        $nodeRuleGroups = [
+            [$classNodes, $classNodeRules],
+            [$extractionResult->functionNodes, $functionNodeRules],
+            [$extractionResult->anonymousFunctionNodes, $anonymousFunctionNodeRules],
+            [$extractionResult->anonymousClassNodes, $anonymousClassNodeRules],
+        ];
 
-            foreach ($fileAnalysisRules as $key => $rule) {
-                $projectRuleViolations[$key] = $rule->evaluateProjectAllWithProvider(
-                    $this->basePath,
-                    $architecture,
-                    $fileAnalysisProvider,
-                    $this->mergedSkipPaths($globalSkipPaths, $ruleSkipPaths[$key] ?? []),
-                );
-            }
-        }
+        // File facts and usage references are no longer needed. Release them
+        // before allocating the dependency maps and evaluating node rules.
+        unset($extractionResult);
 
         foreach ($projectRuleViolations as $key => $violations) {
             $isFixable = $rules[$key] instanceof FixableInterface;
@@ -327,12 +353,7 @@ final readonly class Analyser
         // node collection is paired with the rules grouped for its kind above.
         try {
             $this->evaluateNodeRules(
-                [
-                    [$classNodes, $classNodeRules],
-                    [$extractionResult->functionNodes, $functionNodeRules],
-                    [$extractionResult->anonymousFunctionNodes, $anonymousFunctionNodeRules],
-                    [$extractionResult->anonymousClassNodes, $anonymousClassNodeRules],
-                ],
+                $nodeRuleGroups,
                 $globalSkipPathMatcher,
                 $ruleSkipMatchers,
                 $ruleViolationCollection
