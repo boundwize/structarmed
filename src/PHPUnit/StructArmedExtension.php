@@ -98,9 +98,8 @@ final class StructArmedExtension implements Extension
         }
 
         if (! $ruleViolationCollection instanceof RuleViolationCollection) {
-            $progressHandler = $this->isProgressEnabled($configuration, $parameters)
-                ? new ConsoleProgressBar(useColor: $useColor)
-                : null;
+            $isProgressEnabled = $this->isProgressEnabled($configuration, $parameters);
+            $progressHandler   = $isProgressEnabled ? new ConsoleProgressBar(useColor: $useColor) : null;
 
             $ruleViolationCollection = $analyser->analyse(
                 $architecture,
