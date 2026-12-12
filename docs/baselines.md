@@ -83,13 +83,13 @@ vendor/bin/structarmed analyse --baseline-info
 A line is printed after the report:
 
 ```text
-Baseline [structarmed-baseline.php]: 46 violations filtered out, 0 no longer found.
+Info: Baseline [structarmed-baseline.php]: 46 violations filtered out, 0 no longer found.
 ```
 
 - `filtered out` is the number of violations the baseline kept out of the report.
 - `no longer found` is the number of baselined violations the analysis did not produce anymore.
 
-When `no longer found` is above `0`, the line turns into a warning, and [pruning the baseline](#pruning-a-stale-baseline) drops those entries:
+When `no longer found` is above `0`, the `Info:` prefix turns into `Warning:`, and [pruning the baseline](#pruning-a-stale-baseline) drops those entries:
 
 ```text
 Warning: Baseline [structarmed-baseline.php]: 46 violations filtered out, 2 no longer found.
@@ -97,7 +97,7 @@ Warning: Baseline [structarmed-baseline.php]: 46 violations filtered out, 2 no l
 
 The `no longer found` count needs a full analysis. When paths are passed, as in `analyse src --baseline-info`, baselined violations of the files left out cannot be told from fixed ones, so only the `filtered out` count is printed.
 
-Without a configured baseline the line is `Baseline: not configured.`. The option does not change the exit code; [`--fail-on-stale-baseline`](#failing-on-a-stale-baseline) does.
+Without a configured baseline the line is `Info: Baseline: not configured.`. The option does not change the exit code; [`--fail-on-stale-baseline`](#failing-on-a-stale-baseline) does.
 
 The line is printed for the `console`, `summary`, and `github` reports. The `json` report cannot carry an extra line without breaking its output, so it carries the same numbers under a `baseline` key:
 
@@ -157,7 +157,7 @@ vendor/bin/structarmed analyse --prune-baseline
 The configured baseline file is rewritten with the baselined violations the analysis still produces, and a line is printed after the report:
 
 ```text
-Pruned baseline [structarmed-baseline.php]: 2 violations no longer found removed.
+Info: Pruned baseline [structarmed-baseline.php]: 2 violations no longer found removed.
 ```
 
 - New violations are never added: they are reported, and fail the run, as usual.

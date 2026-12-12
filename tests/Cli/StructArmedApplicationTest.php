@@ -2930,13 +2930,16 @@ PHP);
                 $basePath
             );
 
-            $this->assertStringContainsString(PHP_EOL . 'Baseline: not configured.' . PHP_EOL, $notConfiguredOutput);
+            $this->assertStringContainsString(
+                PHP_EOL . 'Info: Baseline: not configured.' . PHP_EOL,
+                $this->withoutAnsi($notConfiguredOutput)
+            );
             $this->assertSame(0, $exitCode, $output);
             $this->assertStringContainsString(
                 PHP_EOL
-                    . 'Baseline [structarmed-baseline.php]: 2 violations filtered out, 0 no longer found.'
+                    . 'Info: Baseline [structarmed-baseline.php]: 2 violations filtered out, 0 no longer found.'
                     . PHP_EOL,
-                $output
+                $this->withoutAnsi($output)
             );
             $this->assertStringNotContainsString('Warning:', $output);
             $this->assertStringNotContainsString('Baseline [', $outputWithoutOption);
@@ -2948,8 +2951,8 @@ PHP);
                 $this->withoutAnsi($staleOutput)
             );
             $this->assertStringContainsString(
-                PHP_EOL . 'Baseline [structarmed-baseline.php]: 1 violation filtered out.' . PHP_EOL,
-                $narrowedOutput
+                PHP_EOL . 'Info: Baseline [structarmed-baseline.php]: 1 violation filtered out.' . PHP_EOL,
+                $this->withoutAnsi($narrowedOutput)
             );
             $this->assertStringNotContainsString('Baseline [', $jsonOutput);
 
@@ -3029,9 +3032,9 @@ PHP);
             $this->assertSame(0, $freshExitCode, $freshOutput);
             $this->assertStringContainsString(
                 PHP_EOL
-                    . 'Baseline [structarmed-baseline.php]: 1 violation filtered out, 0 no longer found.'
+                    . 'Info: Baseline [structarmed-baseline.php]: 1 violation filtered out, 0 no longer found.'
                     . PHP_EOL,
-                $freshOutput
+                $this->withoutAnsi($freshOutput)
             );
         } finally {
             $this->removeTempDirectory($basePath);
@@ -3089,9 +3092,9 @@ PHP);
             $this->assertStringContainsString('Class [App\Baz] must be declared final', $output);
             $this->assertStringEndsWith(
                 PHP_EOL
-                    . 'Pruned baseline [structarmed-baseline.php]: 1 violation no longer found removed.'
+                    . 'Info: Pruned baseline [structarmed-baseline.php]: 1 violation no longer found removed.'
                     . PHP_EOL,
-                $output
+                $this->withoutAnsi($output)
             );
             $this->assertSame(<<<'PHP'
 <?php
@@ -3111,17 +3114,17 @@ return [
 PHP, $prunedBaseline);
             $this->assertStringEndsWith(
                 PHP_EOL
-                    . 'Baseline [structarmed-baseline.php]: 1 violation filtered out, 0 no longer found.'
+                    . 'Info: Baseline [structarmed-baseline.php]: 1 violation filtered out, 0 no longer found.'
                     . PHP_EOL . PHP_EOL
-                    . 'Pruned baseline [structarmed-baseline.php]: 0 violations no longer found removed.'
+                    . 'Info: Pruned baseline [structarmed-baseline.php]: 0 violations no longer found removed.'
                     . PHP_EOL,
-                $secondOutput
+                $this->withoutAnsi($secondOutput)
             );
             $this->assertStringEndsWith(
                 PHP_EOL
                     . 'Warning: Baseline [structarmed-baseline.php]: 1 violation filtered out, 1 no longer found.'
                     . PHP_EOL . PHP_EOL
-                    . 'Pruned baseline [structarmed-baseline.php]: 1 violation no longer found removed.'
+                    . 'Info: Pruned baseline [structarmed-baseline.php]: 1 violation no longer found removed.'
                     . PHP_EOL,
                 $this->withoutAnsi($infoOutput)
             );

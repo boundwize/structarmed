@@ -16,6 +16,7 @@ use Boundwize\StructArmed\Composer\ComposerJsonProvider;
 use Boundwize\StructArmed\Config\ConfigLoader;
 use Boundwize\StructArmed\Progress\ConsoleProgressBar;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
+use Boundwize\StructArmed\Report\InfoLine;
 use Boundwize\StructArmed\Report\Reports\ConsoleReport;
 use Boundwize\StructArmed\Report\Reports\GithubReport;
 use Boundwize\StructArmed\Report\Reports\JsonReport;
@@ -489,12 +490,12 @@ final readonly class AnalyseCommand
 
         // Left out of the json report, whose output an extra line would break.
         if ($prunedCount !== null && $reportType !== 'json') {
-            echo PHP_EOL . sprintf(
+            echo PHP_EOL . InfoLine::render(sprintf(
                 'Pruned baseline [%s]: %d violation%s no longer found removed.',
                 $baselineToPrune,
                 $prunedCount,
                 $prunedCount === 1 ? '' : 's'
-            ) . PHP_EOL;
+            )) . PHP_EOL;
         }
 
         // A stale baseline has no violation to annotate, so it fails the run
@@ -665,7 +666,7 @@ final readonly class AnalyseCommand
         $line = $this->baseline->infoLine($baselineInfo);
 
         // Only a baseline that went stale is worth a warning.
-        return $baselineInfo['no_longer_found'] > 0 ? WarningLine::render($line) : $line;
+        return $baselineInfo['no_longer_found'] > 0 ? WarningLine::render($line) : InfoLine::render($line);
     }
 
     private function fixedViolationMessage(int $fixedCount): string
