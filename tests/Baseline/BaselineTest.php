@@ -191,6 +191,70 @@ PHP, file_get_contents($basePath . '/baseline.php'));
         }
     }
 
+    public function testGenerateKeepsWhatAnExistingBaselineHoldsAboveItsReturnUnlessItIsBroken(): void
+    {
+        $basePath = $this->createTempDirectory();
+
+        try {
+            file_put_contents($basePath . '/baseline.php', <<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                /**
+                 * This file is part of the Acme package.
+                 */
+
+                // Violations to fix gradually.
+                return [
+                    [
+                        'rule' => 'source.must_be_final',
+                        'message' => 'Bar must be final',
+                        'file' => 'src/Bar.php',
+                        'class' => 'App\Bar',
+                        'layer' => 'Source',
+                    ],
+                ];
+
+                PHP);
+            file_put_contents($basePath . '/broken.php', <<<'PHP'
+                <?php
+
+                // Lost with the broken code below.
+                return [
+
+                PHP);
+
+            $baseline = new Baseline();
+            $baseline->generate(new RuleViolationCollection(), 'baseline.php', $basePath);
+            $baseline->generate(new RuleViolationCollection(), 'broken.php', $basePath);
+
+            $this->assertSame(<<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                /**
+                 * This file is part of the Acme package.
+                 */
+
+                // Violations to fix gradually.
+                return [];
+
+                PHP, file_get_contents($basePath . '/baseline.php'));
+            $this->assertSame(<<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                return [];
+
+                PHP, file_get_contents($basePath . '/broken.php'));
+        } finally {
+            $this->removeTempDirectory($basePath, ['baseline.php', 'broken.php']);
+        }
+    }
+
     public function testBaselineSupportsEmptyBasePath(): void
     {
         $directory               = $this->createTempDirectory();

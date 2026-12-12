@@ -8,6 +8,7 @@ use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Rule\RuleViolationCollection;
 use Boundwize\StructArmed\Util\Path;
 use PhpParser\BuilderFactory;
+use PhpParser\Error;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Stmt\Return_;
 use PhpParser\ParserFactory;
@@ -23,6 +24,7 @@ use function file_get_contents;
 use function file_put_contents;
 use function is_array;
 use function is_dir;
+use function is_file;
 use function is_int;
 use function is_scalar;
 use function json_encode;
@@ -145,7 +147,13 @@ final readonly class Baseline
         string $baselinePath,
         string $basePath
     ): void {
-        $this->write($ruleViolationCollection, $baselinePath, $basePath, self::DEFAULT_HEADER);
+        // A baseline generated again keeps what it holds above its `return`, as a prune does.
+        $this->write(
+            $ruleViolationCollection,
+            $baselinePath,
+            $basePath,
+            $this->header(Path::resolve($baselinePath, $basePath))
+        );
     }
 
     private function write(
@@ -209,8 +217,7 @@ final readonly class Baseline
     /**
      * Drops the baselined violations the analysis did not produce anymore, and
      * returns how many. Unlike generate(), a violation the baseline does not
-     * hold yet is never added to it, and what the file holds above its `return`
-     * is kept.
+     * hold yet is never added to it.
      */
     public function prune(
         RuleViolationCollection $ruleViolationCollection,
@@ -254,12 +261,22 @@ final readonly class Baseline
 
     /**
      * What the baseline file holds above its `return`, like a license or a
-     * note on the baseline, so a prune keeps it.
+     * note on the baseline, so writing it again keeps it.
      */
     private function header(string $path): string
     {
+        if (! is_file($path)) {
+            return self::DEFAULT_HEADER;
+        }
+
         $content = (string) file_get_contents($path);
-        $stmts   = (new ParserFactory())->createForNewestSupportedVersion()->parse($content) ?? [];
+
+        try {
+            $stmts = (new ParserFactory())->createForNewestSupportedVersion()->parse($content) ?? [];
+        } catch (Error) {
+            // A broken baseline is not loadable, and generating it again is the way to repair it.
+            return self::DEFAULT_HEADER;
+        }
 
         foreach ($stmts as $stmt) {
             if ($stmt instanceof Return_) {
