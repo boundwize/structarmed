@@ -638,6 +638,121 @@ PHP);
         }
     }
 
+    public function testPruneKeepsWhatTheBaselineHoldsAboveItsReturn(): void
+    {
+        $basePath = $this->createTempDirectory();
+
+        mkdir($basePath . '/src');
+        file_put_contents($basePath . '/src/Foo.php', '<?php');
+
+        try {
+            file_put_contents($basePath . '/baseline.php', <<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                /**
+                 * This file is part of the Acme package.
+                 */
+
+                /**
+                 * Baseline definition for production.
+                 *
+                 * @since Release 1.2.0
+                 */
+
+                // Violations to fix gradually.
+                return [
+                    [
+                        'rule' => 'source.must_be_final',
+                        'message' => 'Foo must be final',
+                        'file' => 'src/Foo.php',
+                        'class' => 'App\Foo',
+                        'layer' => 'Source',
+                    ],
+                    [
+                        'rule' => 'source.must_be_final',
+                        'message' => 'Bar must be final',
+                        'file' => 'src/Bar.php',
+                        'class' => 'App\Bar',
+                        'layer' => 'Source',
+                    ],
+                ];
+
+                PHP);
+
+            $ruleViolationCollection = new RuleViolationCollection();
+            $ruleViolationCollection->add($this->violation($basePath . '/src/Foo.php'));
+
+            $this->assertSame(1, (new Baseline())->prune($ruleViolationCollection, 'baseline.php', $basePath));
+            $this->assertSame(<<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                /**
+                 * This file is part of the Acme package.
+                 */
+
+                /**
+                 * Baseline definition for production.
+                 *
+                 * @since Release 1.2.0
+                 */
+
+                // Violations to fix gradually.
+                return [
+                    [
+                        'rule' => 'source.must_be_final',
+                        'message' => 'Foo must be final',
+                        'file' => 'src/Foo.php',
+                        'class' => 'App\Foo',
+                        'layer' => 'Source',
+                    ],
+                ];
+
+                PHP, file_get_contents($basePath . '/baseline.php'));
+        } finally {
+            $this->removeTempDirectory($basePath, ['baseline.php', 'src/Foo.php', 'src']);
+        }
+    }
+
+    public function testPruneWritesDefaultHeaderWhenReturnIsNotATopLevelStatement(): void
+    {
+        $basePath = $this->createTempDirectory();
+
+        try {
+            file_put_contents($basePath . '/baseline.php', <<<'PHP'
+                <?php
+
+                namespace App\Baseline;
+
+                return [
+                    [
+                        'rule' => 'source.must_be_final',
+                        'message' => 'Bar must be final',
+                        'file' => 'src/Bar.php',
+                        'class' => 'App\Bar',
+                        'layer' => 'Source',
+                    ],
+                ];
+
+                PHP);
+
+            $this->assertSame(1, (new Baseline())->prune(new RuleViolationCollection(), 'baseline.php', $basePath));
+            $this->assertSame(<<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                return [];
+
+                PHP, file_get_contents($basePath . '/baseline.php'));
+        } finally {
+            $this->removeTempDirectory($basePath, ['baseline.php']);
+        }
+    }
+
     public function testInfoLeavesNoLongerFoundCountOutWithoutBaselineOrFullAnalysis(): void
     {
         $baseline = new Baseline();
