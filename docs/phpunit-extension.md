@@ -58,7 +58,7 @@ The report, warning lines and progress bar follow PHPUnit's own color setting: t
 vendor/bin/phpunit --colors=never
 ```
 
-Without either of them, PHPUnit prints no colors, and neither does StructArmed.
+PHPUnit prints without colors by default. If you set neither the `--colors` option nor the `colors` attribute, StructArmed prints without colors too.
 
 ## Disable Progress Output
 
