@@ -439,16 +439,6 @@ final readonly class AnalyseCommand
             return 0;
         }
 
-        $prunedCount = null;
-
-        if ($baselineToPrune !== null) {
-            try {
-                $prunedCount = $this->baseline->prune($unfilteredRuleViolationCollection, $baselineToPrune, $basePath);
-            } catch (RuntimeException $runtimeException) {
-                return $this->reportError($runtimeException);
-            }
-        }
-
         $withSummary          = isset($options['summary']);
         $failsOnStaleBaseline = isset($options['fail-on-stale-baseline']);
         // A missing baseline has nothing to tell beyond its own warning below.
@@ -461,6 +451,17 @@ final readonly class AnalyseCommand
                 $scanPaths === []
             )
             : null;
+
+        // Pruned after the info is read, which then tells what the baseline held before the prune.
+        $prunedCount = null;
+
+        if ($baselineToPrune !== null) {
+            try {
+                $prunedCount = $this->baseline->prune($unfilteredRuleViolationCollection, $baselineToPrune, $basePath);
+            } catch (RuntimeException $runtimeException) {
+                return $this->reportError($runtimeException);
+            }
+        }
 
         echo match ($reportType) {
             'json' => (new JsonReport($withSummary, $baselineInfo))->render($ruleViolationCollection, $elapsed),
@@ -492,8 +493,8 @@ final readonly class AnalyseCommand
         }
 
         // A stale baseline has no violation to annotate, so it fails the run
-        // for every report type, the github one included.
-        if ($failsOnStaleBaseline && ($baselineInfo['no_longer_found'] ?? 0) > 0) {
+        // for every report type, the github one included. Not once it is pruned.
+        if ($failsOnStaleBaseline && $prunedCount === null && ($baselineInfo['no_longer_found'] ?? 0) > 0) {
             return 1;
         }
 

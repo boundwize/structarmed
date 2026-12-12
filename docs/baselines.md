@@ -154,6 +154,8 @@ Pruned baseline [structarmed-baseline.php]: 2 violations no longer found removed
 - An entry with a `count` only loses the violations that are gone, for example from `'count' => 3` to `'count' => 2`.
 - A baseline with nothing to drop is left as it is written.
 - The line is left out of the `json` report.
+- With `--baseline-info`, the baseline line tells what the baseline held before the prune, so its `no longer found` count matches the removed one.
+- With `--fail-on-stale-baseline`, a pruned baseline does not fail the run.
 
 The option needs a baseline configured with `->baseline()` whose file exists, and a full analysis. It stops with an error when paths are passed, as baselined violations of the files left out would be dropped too, and when combined with `--generate-baseline`.
 
