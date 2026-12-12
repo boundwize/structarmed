@@ -152,6 +152,7 @@ Pruned baseline [structarmed-baseline.php]: 2 violations no longer found removed
 
 - New violations are never added: they are reported, and fail the run, as usual.
 - An entry with a `count` only loses the violations that are gone, for example from `'count' => 3` to `'count' => 2`.
+- What the file holds above its `return`, like a license header or a note on the baseline, is kept. The entries themselves are written again, so a comment placed inside the array is not.
 - A baseline with nothing to drop is left as it is written.
 - The line is left out of the `json` report.
 - With `--baseline-info`, the baseline line tells what the baseline held before the prune, so its `no longer found` count matches the removed one.

@@ -9,6 +9,8 @@ use Boundwize\StructArmed\Rule\RuleViolationCollection;
 use Boundwize\StructArmed\Util\Path;
 use PhpParser\BuilderFactory;
 use PhpParser\Node\Expr\Array_;
+use PhpParser\Node\Stmt\Return_;
+use PhpParser\ParserFactory;
 use PhpParser\PrettyPrinter\Standard;
 use RuntimeException;
 
@@ -17,6 +19,7 @@ use function array_sum;
 use function array_values;
 use function dirname;
 use function file_exists;
+use function file_get_contents;
 use function file_put_contents;
 use function is_array;
 use function is_dir;
@@ -26,6 +29,7 @@ use function json_encode;
 use function rtrim;
 use function sprintf;
 use function str_replace;
+use function substr;
 
 use const JSON_INVALID_UTF8_SUBSTITUTE;
 use const JSON_UNESCAPED_SLASHES;
@@ -35,6 +39,8 @@ use const JSON_UNESCAPED_SLASHES;
  */
 final readonly class Baseline
 {
+    private const DEFAULT_HEADER = "<?php\n\ndeclare(strict_types=1);\n\n";
+
     public function filter(
         RuleViolationCollection $ruleViolationCollection,
         ?string $baselinePath,
@@ -139,6 +145,15 @@ final readonly class Baseline
         string $baselinePath,
         string $basePath
     ): void {
+        $this->write($ruleViolationCollection, $baselinePath, $basePath, self::DEFAULT_HEADER);
+    }
+
+    private function write(
+        RuleViolationCollection $ruleViolationCollection,
+        string $baselinePath,
+        string $basePath,
+        string $header
+    ): void {
         if ($baselinePath === '') {
             throw new RuntimeException('Baseline path cannot be empty.');
         }
@@ -181,9 +196,6 @@ final readonly class Baseline
             $violations[$key] = $entry;
         }
 
-        $header = "<?php\n\n"
-            . "declare(strict_types=1);\n\n";
-
         /** @var Array_ $expr */
         $expr = (new BuilderFactory())->val(array_values($violations));
 
@@ -197,7 +209,8 @@ final readonly class Baseline
     /**
      * Drops the baselined violations the analysis did not produce anymore, and
      * returns how many. Unlike generate(), a violation the baseline does not
-     * hold yet is never added to it.
+     * hold yet is never added to it, and what the file holds above its `return`
+     * is kept.
      */
     public function prune(
         RuleViolationCollection $ruleViolationCollection,
@@ -228,10 +241,33 @@ final readonly class Baseline
 
         // A baseline with nothing to drop is left as it is written.
         if ($noLongerFoundCount > 0) {
-            $this->generate($stillFound, $baselinePath, $basePath);
+            $this->write(
+                $stillFound,
+                $baselinePath,
+                $basePath,
+                $this->header(Path::resolve($baselinePath, $basePath))
+            );
         }
 
         return $noLongerFoundCount;
+    }
+
+    /**
+     * What the baseline file holds above its `return`, like a license or a
+     * note on the baseline, so a prune keeps it.
+     */
+    private function header(string $path): string
+    {
+        $content = (string) file_get_contents($path);
+        $stmts   = (new ParserFactory())->createForNewestSupportedVersion()->parse($content) ?? [];
+
+        foreach ($stmts as $stmt) {
+            if ($stmt instanceof Return_) {
+                return substr($content, 0, $stmt->getStartFilePos());
+            }
+        }
+
+        return self::DEFAULT_HEADER;
     }
 
     private function prettyPrintArray(Array_ $array): string
