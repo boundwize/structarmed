@@ -176,6 +176,6 @@ final class LargeNumericLiteralMustUseSeparatorRuleUnitTest extends TestCase
 
         return ($largeNumericLiteralMustUseSeparatorRule
             ?? new LargeNumericLiteralMustUseSeparatorRule(sourcePaths: ['src/']))
-            ->evaluateProjectAllWithProvider(self::BASE_PATH, Architecture::define(), $fileAnalysisProvider);
+            ->evaluateFileAnalyses(self::BASE_PATH, Architecture::define(), $fileAnalysisProvider->analyses());
     }
 }

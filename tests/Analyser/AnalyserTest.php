@@ -5221,30 +5221,15 @@ PHP;
             {
             }
 
-            public function evaluateProject(
+            public function evaluateFileAnalyses(
                 string $basePath,
                 Architecture $architecture,
-                array $skipPaths = [],
-            ): ?RuleViolation {
-                return null;
-            }
-
-            public function evaluateProjectAll(
-                string $basePath,
-                Architecture $architecture,
-                array $skipPaths = [],
-            ): array {
-                return [];
-            }
-
-            public function evaluateProjectAllWithProvider(
-                string $basePath,
-                Architecture $architecture,
-                FileAnalysisProvider $fileAnalysisProvider,
+                array $fileAnalyses,
                 array $skipPaths = [],
             ): array {
                 file_put_contents($this->file, '<?php echo "changed after extraction";');
 
+                $fileAnalysisProvider = new FileAnalysisProvider($fileAnalyses);
                 $this->reusedAnalysis = $fileAnalysisProvider->analyse($this->file)->declaresSymbols;
 
                 return [];

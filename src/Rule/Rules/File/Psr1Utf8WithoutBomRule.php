@@ -4,17 +4,17 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Rule\Rules\File;
 
-use Boundwize\StructArmed\Analyser\Capture\FileAnalysisProvider;
+use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
 use Boundwize\StructArmed\Rule\FixableInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
+use Boundwize\StructArmed\Util\Utf8Encoding;
 
 use function file_get_contents;
 use function file_put_contents;
 use function is_file;
 use function sprintf;
-use function str_starts_with;
 use function substr;
 
 final readonly class Psr1Utf8WithoutBomRule implements FileAnalysisRuleInterface, FixableInterface
@@ -31,54 +31,32 @@ final readonly class Psr1Utf8WithoutBomRule implements FileAnalysisRuleInterface
         $this->phpFileFinder = $phpFileFinder ?? new PhpFileFinder($sourcePaths);
     }
 
-    public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
-    {
-        return $this->evaluateProjectAll($basePath, $architecture, $skipPaths)[0] ?? null;
-    }
-
     /**
+     * @param array<string, FileAnalysis> $fileAnalyses
      * @param list<string> $skipPaths
      * @return RuleViolation[]
      */
-    public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
-    {
-        return $this->evaluateFiles(
-            $this->phpFileFinder->files($basePath, $architecture, $skipPaths),
-            new FileAnalysisProvider(),
-        );
-    }
-
-    /**
-     * @param list<string> $skipPaths
-     * @return RuleViolation[]
-     */
-    public function evaluateProjectAllWithProvider(
+    public function evaluateFileAnalyses(
         string $basePath,
         Architecture $architecture,
-        FileAnalysisProvider $fileAnalysisProvider,
+        array $fileAnalyses,
         array $skipPaths = [],
     ): array {
         return $this->evaluateFiles(
-            $this->phpFileFinder->filesFromScope(
-                $basePath,
-                $architecture,
-                $fileAnalysisProvider->scopeFiles(),
-                $skipPaths,
-            ),
-            $fileAnalysisProvider,
+            $this->phpFileFinder->fileAnalysesFromScope($basePath, $architecture, $fileAnalyses, $skipPaths),
         );
     }
 
     /**
-     * @param list<string> $files
+     * @param array<string, FileAnalysis> $fileAnalyses
      * @return list<RuleViolation>
      */
-    private function evaluateFiles(array $files, FileAnalysisProvider $fileAnalysisProvider): array
+    private function evaluateFiles(array $fileAnalyses): array
     {
         $violations = [];
 
-        foreach ($files as $file) {
-            if ($fileAnalysisProvider->hasUtf8Bom($file)) {
+        foreach ($fileAnalyses as $file => $fileAnalysis) {
+            if ($fileAnalysis->hasUtf8Bom) {
                 $violations[] = new RuleViolation(
                     message: sprintf('File [%s] must use UTF-8 without BOM', $file),
                     file: $file,
@@ -99,7 +77,7 @@ final readonly class Psr1Utf8WithoutBomRule implements FileAnalysisRuleInterface
 
         $code = (string) file_get_contents($ruleViolation->file);
 
-        if (! str_starts_with($code, "\xEF\xBB\xBF")) {
+        if (! Utf8Encoding::hasBom($code)) {
             return false;
         }
 

@@ -46,10 +46,10 @@ final class AttributeMayNotHaveEmptyParenthesesRuleUnitTest extends TestCase
             [self::SOURCE_FILE, self::TEST_FILE],
         );
 
-        $violations = (new AttributeMayNotHaveEmptyParenthesesRule(['src/']))->evaluateProjectAllWithProvider(
+        $violations = (new AttributeMayNotHaveEmptyParenthesesRule(['src/']))->evaluateFileAnalyses(
             self::BASE_PATH,
             Architecture::define(),
-            $fileAnalysisProvider,
+            $fileAnalysisProvider->analyses(),
         );
 
         $this->assertSame(
@@ -75,10 +75,10 @@ final class AttributeMayNotHaveEmptyParenthesesRuleUnitTest extends TestCase
 
         $this->assertSame(
             [],
-            (new AttributeMayNotHaveEmptyParenthesesRule(['src/']))->evaluateProjectAllWithProvider(
+            (new AttributeMayNotHaveEmptyParenthesesRule(['src/']))->evaluateFileAnalyses(
                 self::BASE_PATH,
                 Architecture::define(),
-                $fileAnalysisProvider,
+                $fileAnalysisProvider->analyses(),
             ),
         );
     }

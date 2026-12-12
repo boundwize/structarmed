@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Rule\Rules\File;
 
-use Boundwize\StructArmed\Analyser\Capture\FileAnalysisProvider;
+use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\AbstractPhpParserFixableRule;
@@ -46,40 +46,19 @@ final readonly class LargeNumericLiteralMustUseSeparatorRule extends AbstractPhp
         $this->phpFileFinder = $phpFileFinder ?? new PhpFileFinder($sourcePaths);
     }
 
-    public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
-    {
-        return $this->evaluateProjectAll($basePath, $architecture, $skipPaths)[0] ?? null;
-    }
-
     /**
+     * @param array<string, FileAnalysis> $fileAnalyses
      * @param list<string> $skipPaths
      * @return list<RuleViolation>
      */
-    public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
-    {
-        $files = $this->phpFileFinder->files($basePath, $architecture, $skipPaths);
-
-        return $this->evaluateFiles($files, FileAnalysisProvider::forFiles($files));
-    }
-
-    /**
-     * @param list<string> $skipPaths
-     * @return list<RuleViolation>
-     */
-    public function evaluateProjectAllWithProvider(
+    public function evaluateFileAnalyses(
         string $basePath,
         Architecture $architecture,
-        FileAnalysisProvider $fileAnalysisProvider,
+        array $fileAnalyses,
         array $skipPaths = [],
     ): array {
         return $this->evaluateFiles(
-            $this->phpFileFinder->filesFromScope(
-                $basePath,
-                $architecture,
-                $fileAnalysisProvider->scopeFiles(),
-                $skipPaths,
-            ),
-            $fileAnalysisProvider,
+            $this->phpFileFinder->fileAnalysesFromScope($basePath, $architecture, $fileAnalyses, $skipPaths),
         );
     }
 
@@ -95,17 +74,14 @@ final readonly class LargeNumericLiteralMustUseSeparatorRule extends AbstractPhp
     }
 
     /**
-     * @param list<string> $files
+     * @param array<string, FileAnalysis> $fileAnalyses
      * @return list<RuleViolation>
      */
-    private function evaluateFiles(array $files, FileAnalysisProvider $fileAnalysisProvider): array
+    private function evaluateFiles(array $fileAnalyses): array
     {
         $violations = [];
 
-        foreach ($files as $file) {
-            $fileAnalysis = $fileAnalysisProvider->analyse($file);
-            $fileAnalysisProvider->releaseAst($file);
-
+        foreach ($fileAnalyses as $file => $fileAnalysis) {
             foreach ($fileAnalysis->numericLiterals as [$line, $literal, $value]) {
                 if (abs($value) < $this->minimum || str_contains($literal, '_')) {
                     continue;

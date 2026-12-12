@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Rule\Rules\File;
 
-use Boundwize\StructArmed\Analyser\Capture\FileAnalysisProvider;
+use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
 use Boundwize\StructArmed\Rule\FixableInterface;
@@ -41,54 +41,32 @@ final readonly class Psr1PhpTagsRule implements FileAnalysisRuleInterface, Fixab
         $this->phpFileFinder = $phpFileFinder ?? new PhpFileFinder($sourcePaths);
     }
 
-    public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
-    {
-        return $this->evaluateProjectAll($basePath, $architecture, $skipPaths)[0] ?? null;
-    }
-
     /**
+     * @param array<string, FileAnalysis> $fileAnalyses
      * @param list<string> $skipPaths
      * @return RuleViolation[]
      */
-    public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
-    {
-        return $this->evaluateFiles(
-            $this->phpFileFinder->files($basePath, $architecture, $skipPaths),
-            new FileAnalysisProvider(),
-        );
-    }
-
-    /**
-     * @param list<string> $skipPaths
-     * @return RuleViolation[]
-     */
-    public function evaluateProjectAllWithProvider(
+    public function evaluateFileAnalyses(
         string $basePath,
         Architecture $architecture,
-        FileAnalysisProvider $fileAnalysisProvider,
+        array $fileAnalyses,
         array $skipPaths = [],
     ): array {
         return $this->evaluateFiles(
-            $this->phpFileFinder->filesFromScope(
-                $basePath,
-                $architecture,
-                $fileAnalysisProvider->scopeFiles(),
-                $skipPaths,
-            ),
-            $fileAnalysisProvider,
+            $this->phpFileFinder->fileAnalysesFromScope($basePath, $architecture, $fileAnalyses, $skipPaths),
         );
     }
 
     /**
-     * @param list<string> $files
+     * @param array<string, FileAnalysis> $fileAnalyses
      * @return list<RuleViolation>
      */
-    private function evaluateFiles(array $files, FileAnalysisProvider $fileAnalysisProvider): array
+    private function evaluateFiles(array $fileAnalyses): array
     {
         $violations = [];
 
-        foreach ($files as $file) {
-            $invalidPhpTagLine = $fileAnalysisProvider->invalidPhpTagLine($file);
+        foreach ($fileAnalyses as $file => $fileAnalysis) {
+            $invalidPhpTagLine = $fileAnalysis->invalidPhpTagLine;
 
             if ($invalidPhpTagLine === null) {
                 continue;
