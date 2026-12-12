@@ -9,13 +9,13 @@ use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
 use Boundwize\StructArmed\Rule\FixableInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
+use Boundwize\StructArmed\Util\Utf8Encoding;
 
 use function array_keys;
 use function file_get_contents;
 use function file_put_contents;
 use function is_file;
 use function sprintf;
-use function str_starts_with;
 use function substr;
 
 final readonly class Psr1Utf8WithoutBomRule implements FileAnalysisRuleInterface, FixableInterface
@@ -47,7 +47,7 @@ final readonly class Psr1Utf8WithoutBomRule implements FileAnalysisRuleInterface
 
         // Outside the analyser the contents alone answer the question, so no file is parsed.
         foreach ($this->phpFileFinder->files($basePath, $architecture, $skipPaths) as $file) {
-            if (str_starts_with((string) file_get_contents($file), "\xEF\xBB\xBF")) {
+            if (Utf8Encoding::hasBom((string) file_get_contents($file))) {
                 $files[] = $file;
             }
         }
@@ -106,7 +106,7 @@ final readonly class Psr1Utf8WithoutBomRule implements FileAnalysisRuleInterface
 
         $code = (string) file_get_contents($ruleViolation->file);
 
-        if (! str_starts_with($code, "\xEF\xBB\xBF")) {
+        if (! Utf8Encoding::hasBom($code)) {
             return false;
         }
 

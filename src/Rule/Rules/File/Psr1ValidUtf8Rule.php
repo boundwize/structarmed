@@ -8,10 +8,10 @@ use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
+use Boundwize\StructArmed\Util\Utf8Encoding;
 
 use function array_keys;
 use function file_get_contents;
-use function preg_match;
 use function sprintf;
 
 final readonly class Psr1ValidUtf8Rule implements FileAnalysisRuleInterface
@@ -43,7 +43,7 @@ final readonly class Psr1ValidUtf8Rule implements FileAnalysisRuleInterface
 
         // Outside the analyser the contents alone answer the question, so no file is parsed.
         foreach ($this->phpFileFinder->files($basePath, $architecture, $skipPaths) as $file) {
-            if (preg_match('//u', (string) file_get_contents($file)) !== 1) {
+            if (! Utf8Encoding::isValid((string) file_get_contents($file))) {
                 $files[] = $file;
             }
         }

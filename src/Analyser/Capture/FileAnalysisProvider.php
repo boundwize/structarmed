@@ -9,6 +9,7 @@ use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Util\InlineHtmlOpeningTagMatcher;
 use Boundwize\StructArmed\Util\Path;
 use Boundwize\StructArmed\Util\PhpParser\UnconditionallyDeclaredFunctions;
+use Boundwize\StructArmed\Util\Utf8Encoding;
 use PhpParser\Error;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
@@ -206,8 +207,8 @@ final class FileAnalysisProvider
 
         $fileAnalysis = new FileAnalysis(
             file: $file,
-            hasUtf8Bom: str_starts_with($code, "\xEF\xBB\xBF"),
-            hasValidUtf8: preg_match('//u', $code) === 1,
+            hasUtf8Bom: Utf8Encoding::hasBom($code),
+            hasValidUtf8: Utf8Encoding::isValid($code),
             invalidPhpTagLine: $this->invalidPhpTagLines[$file],
             hasValidAst: $hasValidAst,
             declaresSymbols: $fileState['declaresSymbols'],
@@ -347,14 +348,14 @@ final class FileAnalysisProvider
     {
         $file = Path::normalise($file, canonicalise: true);
 
-        return $this->analyses[$file]->hasUtf8Bom ?? str_starts_with($this->contents($file), "\xEF\xBB\xBF");
+        return $this->analyses[$file]->hasUtf8Bom ?? Utf8Encoding::hasBom($this->contents($file));
     }
 
     public function hasValidUtf8(string $file): bool
     {
         $file = Path::normalise($file, canonicalise: true);
 
-        return $this->analyses[$file]->hasValidUtf8 ?? preg_match('//u', $this->contents($file)) === 1;
+        return $this->analyses[$file]->hasValidUtf8 ?? Utf8Encoding::isValid($this->contents($file));
     }
 
     public function invalidPhpTagLine(string $file): ?int
