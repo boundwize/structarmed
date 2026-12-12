@@ -16,8 +16,10 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 use function array_keys;
+use function getenv;
 use function implode;
 use function json_decode;
+use function putenv;
 use function str_repeat;
 use function strlen;
 
@@ -145,6 +147,30 @@ final class ReportTest extends TestCase
         $report = (new ConsoleReport())->render($ruleViolationCollection, 0.34);
 
         $this->assertStringNotContainsString('Hint: run again with --fix', $report);
+    }
+
+    public function testConsoleReportFollowsGivenColorChoiceOverDetection(): void
+    {
+        $ruleViolationCollection = new RuleViolationCollection();
+        $ruleViolationCollection->add($this->violation());
+
+        $previousNoColor    = getenv('NO_COLOR');
+        $previousForceColor = getenv('FORCE_COLOR');
+
+        try {
+            putenv('NO_COLOR=1');
+            $colored = (new ConsoleReport(useColor: true))->render($ruleViolationCollection, 0.34);
+
+            putenv('NO_COLOR');
+            putenv('FORCE_COLOR=1');
+            $plain = (new ConsoleReport(useColor: false))->render($ruleViolationCollection, 0.34);
+        } finally {
+            putenv($previousNoColor === false ? 'NO_COLOR' : 'NO_COLOR=' . $previousNoColor);
+            putenv($previousForceColor === false ? 'FORCE_COLOR' : 'FORCE_COLOR=' . $previousForceColor);
+        }
+
+        $this->assertStringContainsString("\033[91m✗\033[0m  [rule.key]", $colored);
+        $this->assertStringContainsString('✗  [rule.key]', $plain);
     }
 
     public function testJsonReportEndsWithNewline(): void
