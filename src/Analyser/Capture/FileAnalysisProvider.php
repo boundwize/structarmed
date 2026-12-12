@@ -2,9 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Boundwize\StructArmed\Analyser;
+namespace Boundwize\StructArmed\Analyser\Capture;
 
 use Boundwize\StructArmed\Analyser\Extract\AnalysisNodeExtractor;
+use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Util\InlineHtmlOpeningTagMatcher;
 use Boundwize\StructArmed\Util\Path;
 use Boundwize\StructArmed\Util\PhpParser\UnconditionallyDeclaredFunctions;
