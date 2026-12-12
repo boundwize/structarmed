@@ -31,6 +31,14 @@ return Architecture::define()
     ->withPreset(Preset::PSR4());
 ```
 
+Once the baseline is configured, the path can be left out to regenerate that file from the current run:
+
+```bash
+vendor/bin/structarmed analyse --generate-baseline
+```
+
+Without a value and without a configured baseline, the command stops with `Error: Baseline path cannot be empty.`
+
 Running `vendor/bin/structarmed analyse` will now pass as long as no new violations are introduced.
 
 ```bash

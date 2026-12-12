@@ -2550,6 +2550,73 @@ PHP);
         }
     }
 
+    public function testAnalyseCommandRegeneratesConfiguredBaselineWithoutOptionValue(): void
+    {
+        $basePath = $this->createProjectDirectoryWithViolation();
+
+        file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Rule\Rules\Class_\MustBeFinalRule;
+
+return Architecture::define()
+    ->layer('Source', 'src/')
+    ->rule('source.must_be_final', new MustBeFinalRule('Source'))
+    ->baseline('structarmed-baseline.php');
+PHP);
+
+        try {
+            [$exitCode, $output] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyse',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--no-progress',
+                    '--generate-baseline',
+                ],
+                $basePath
+            );
+
+            $this->assertSame(0, $exitCode, $output);
+            $this->assertStringContainsString(
+                'Generated baseline [structarmed-baseline.php] with 1 violation.',
+                $output
+            );
+            $this->assertStringContainsString(
+                "'file' => 'src/Foo.php'",
+                (string) file_get_contents($basePath . '/structarmed-baseline.php')
+            );
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
+    public function testAnalyseCommandFailsToGenerateBaselineWithoutOptionValueAndConfiguredBaseline(): void
+    {
+        $basePath = $this->createProjectDirectoryWithViolation();
+
+        try {
+            [$exitCode, $output] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyse',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--no-progress',
+                    '--generate-baseline',
+                ],
+                $basePath
+            );
+
+            $this->assertSame(1, $exitCode, $output);
+            $this->assertStringContainsString('Error: Baseline path cannot be empty.', $output);
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
     public function testAnalyseCommandFixesViolationsBeforeGeneratingBaseline(): void
     {
         $basePath = $this->createProjectDirectoryWithImplicitMethodVisibilityViolation();

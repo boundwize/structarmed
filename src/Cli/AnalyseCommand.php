@@ -189,6 +189,11 @@ final readonly class AnalyseCommand
         $baseline               = $architecture->getBaseline();
         $missingBaselineWarning = $this->baselineFilter->missingWarning($baseline, $basePath);
 
+        // Without a value, the baseline configured with ->baseline() is the one to regenerate.
+        if ($baseline !== null && ($options['generate-baseline'] ?? null) === '') {
+            $options['generate-baseline'] = $baseline;
+        }
+
         // A warning would break the json output, and left out it would hide
         // that the baseline is not applied, so the json report keeps the error.
         if ($reportType === 'json' && $missingBaselineWarning !== null && ! isset($options['generate-baseline'])) {

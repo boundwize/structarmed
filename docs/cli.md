@@ -239,6 +239,9 @@ The command reads the config only: it scans no file, evaluates no rule, and does
 # Record the current violations in a baseline file.
 vendor/bin/structarmed analyse --generate-baseline=structarmed-baseline.php
 
+# Regenerate the baseline file configured with ->baseline().
+vendor/bin/structarmed analyse --generate-baseline
+
 # Show how the configured baseline matches the current analysis.
 vendor/bin/structarmed analyse --baseline-info
 
