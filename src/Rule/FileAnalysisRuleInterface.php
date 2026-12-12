@@ -7,7 +7,7 @@ namespace Boundwize\StructArmed\Rule;
 use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Architecture;
 
-interface FileAnalysisRuleInterface extends MultipleProjectRuleViolationInterface
+interface FileAnalysisRuleInterface
 {
     /**
      * Evaluates the file analyses the analyser already collected, instead of analysing the files again.

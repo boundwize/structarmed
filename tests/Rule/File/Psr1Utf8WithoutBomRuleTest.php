@@ -10,6 +10,7 @@ use Boundwize\StructArmed\Rule\FixableInterface;
 use Boundwize\StructArmed\Rule\Rules\File\PhpFileFinder;
 use Boundwize\StructArmed\Rule\Rules\File\Psr1Utf8WithoutBomRule;
 use Boundwize\StructArmed\Rule\RuleViolation;
+use Boundwize\StructArmed\Tests\Support\FileAnalysisRuleEvaluationTrait;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -26,6 +27,8 @@ use function unlink;
 #[CoversClass(Psr1Utf8WithoutBomRule::class)]
 final class Psr1Utf8WithoutBomRuleTest extends TestCase
 {
+    use FileAnalysisRuleEvaluationTrait;
+
     public function testEvaluatesFilesFromProviderScope(): void
     {
         $basePath = $this->makeTempDir();
@@ -61,7 +64,11 @@ final class Psr1Utf8WithoutBomRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', "\xEF\xBB\xBF<?php class Foo {}");
 
-            $violations = (new Psr1Utf8WithoutBomRule(['src/']))->evaluateProjectAll($basePath, Architecture::define());
+            $violations = $this->evaluateFileRule(
+                new Psr1Utf8WithoutBomRule(['src/']),
+                $basePath,
+                Architecture::define(),
+            );
 
             $this->assertCount(1, $violations);
         } finally {
@@ -79,7 +86,11 @@ final class Psr1Utf8WithoutBomRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', "<?php\n// invalid: \xC3\x28\n");
 
-            $violations = (new Psr1Utf8WithoutBomRule(['src/']))->evaluateProjectAll($basePath, Architecture::define());
+            $violations = $this->evaluateFileRule(
+                new Psr1Utf8WithoutBomRule(['src/']),
+                $basePath,
+                Architecture::define(),
+            );
 
             $this->assertSame([], $violations);
         } finally {
@@ -99,11 +110,11 @@ final class Psr1Utf8WithoutBomRuleTest extends TestCase
 
             $this->assertSame(
                 [],
-                (new Psr1Utf8WithoutBomRule(['src/']))->evaluateProjectAll($basePath, Architecture::define())
+                $this->evaluateFileRule(new Psr1Utf8WithoutBomRule(['src/']), $basePath, Architecture::define())
             );
             $this->assertSame(
                 [],
-                (new Psr1Utf8WithoutBomRule(['missing/']))->evaluateProjectAll($basePath, Architecture::define())
+                $this->evaluateFileRule(new Psr1Utf8WithoutBomRule(['missing/']), $basePath, Architecture::define())
             );
         } finally {
             unlink($basePath . '/src/Foo.php');
@@ -120,7 +131,11 @@ final class Psr1Utf8WithoutBomRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', "\xEF\xBB\xBF<?php class Foo {}");
 
-            $violation = (new Psr1Utf8WithoutBomRule(['src/']))->evaluateProject($basePath, Architecture::define());
+            $violation = $this->firstFileRuleViolation(
+                new Psr1Utf8WithoutBomRule(['src/']),
+                $basePath,
+                Architecture::define(),
+            );
 
             $this->assertInstanceOf(RuleViolation::class, $violation);
             $this->assertStringContainsString('Foo.php', $violation->message);
@@ -145,7 +160,11 @@ final class Psr1Utf8WithoutBomRuleTest extends TestCase
             file_put_contents($basePath . '/src/Foo.php', "\xEF\xBB\xBF<?php class Foo {}");
 
             $psr1Utf8WithoutBomRule = new Psr1Utf8WithoutBomRule(['src/']);
-            $violation              = $psr1Utf8WithoutBomRule->evaluateProject($basePath, Architecture::define());
+            $violation              = $this->firstFileRuleViolation(
+                $psr1Utf8WithoutBomRule,
+                $basePath,
+                Architecture::define(),
+            );
 
             $this->assertInstanceOf(RuleViolation::class, $violation);
             $this->assertTrue($psr1Utf8WithoutBomRule->fix($violation));
@@ -200,7 +219,11 @@ final class Psr1Utf8WithoutBomRuleTest extends TestCase
             file_put_contents($basePath . '/src/Foo.php', "\xEF\xBB\xBF<?php class Foo {}");
             file_put_contents($basePath . '/src/Bar.php', "\xEF\xBB\xBF<?php class Bar {}");
 
-            $violations = (new Psr1Utf8WithoutBomRule(['src/']))->evaluateProjectAll($basePath, Architecture::define());
+            $violations = $this->evaluateFileRule(
+                new Psr1Utf8WithoutBomRule(['src/']),
+                $basePath,
+                Architecture::define(),
+            );
 
             $this->assertCount(2, $violations);
         } finally {

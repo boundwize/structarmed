@@ -12,7 +12,6 @@ use Boundwize\StructArmed\Rule\Fixer\PhpParser\ConstFetch\LowercaseKeywordConsta
 use Boundwize\StructArmed\Rule\RuleViolation;
 use PhpParser\NodeVisitor;
 
-use function array_keys;
 use function ltrim;
 use function sprintf;
 use function strtolower;
@@ -37,24 +36,6 @@ final readonly class MustUseLowercaseKeywordConstantRule extends AbstractPhpPars
         $this->phpFileFinder = $phpFileFinder ?? new PhpFileFinder($sourcePaths);
     }
 
-    public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
-    {
-        return $this->evaluateProjectAll($basePath, $architecture, $skipPaths)[0] ?? null;
-    }
-
-    /**
-     * @param list<string> $skipPaths
-     * @return RuleViolation[]
-     */
-    public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
-    {
-        // Outside the analyser the spellings come from the same traversal it
-        // runs, so there is a single place that recognises them.
-        $fileAnalyses = $this->phpFileFinder->fileAnalyses($basePath, $architecture, $skipPaths);
-
-        return $this->evaluateFiles(array_keys($fileAnalyses), $fileAnalyses);
-    }
-
     /**
      * @param array<string, FileAnalysis> $fileAnalyses
      * @param list<string> $skipPaths
@@ -67,13 +48,7 @@ final readonly class MustUseLowercaseKeywordConstantRule extends AbstractPhpPars
         array $skipPaths = [],
     ): array {
         return $this->evaluateFiles(
-            $this->phpFileFinder->filesFromScope(
-                $basePath,
-                $architecture,
-                array_keys($fileAnalyses),
-                $skipPaths,
-            ),
-            $fileAnalyses,
+            $this->phpFileFinder->fileAnalysesFromScope($basePath, $architecture, $fileAnalyses, $skipPaths),
         );
     }
 
@@ -83,16 +58,14 @@ final readonly class MustUseLowercaseKeywordConstantRule extends AbstractPhpPars
     }
 
     /**
-     * @param list<string> $files
      * @param array<string, FileAnalysis> $fileAnalyses
      * @return list<RuleViolation>
      */
-    private function evaluateFiles(array $files, array $fileAnalyses): array
+    private function evaluateFiles(array $fileAnalyses): array
     {
         $violations = [];
 
-        foreach ($files as $file) {
-            $fileAnalysis = $fileAnalyses[$file];
+        foreach ($fileAnalyses as $file => $fileAnalysis) {
 
             foreach ($fileAnalysis->nonCanonicalKeywordConstants as [$line, $spelling]) {
                 $violations[] = new RuleViolation(

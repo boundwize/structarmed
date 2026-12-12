@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser\Capture;
 
-use Boundwize\StructArmed\Analyser\Extract\AnalysisNodeExtractor;
 use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Util\InlineHtmlOpeningTagMatcher;
 use Boundwize\StructArmed\Util\Path;
@@ -101,18 +100,6 @@ final class FileAnalysisProvider
     public static function forScope(array $analyses, array $scopeFiles): self
     {
         return new self($analyses, $scopeFiles);
-    }
-
-    /**
-     * Analyses files outside the analyser: the facts only the analysis-node traversal
-     * records come from the same extraction the analyser runs.
-     *
-     * @param list<string> $files
-     * @return array<string, FileAnalysis> Keyed by the file as given.
-     */
-    public static function analyseFiles(array $files): array
-    {
-        return (new AnalysisNodeExtractor())->extract($files)->fileAnalyses;
     }
 
     /**
@@ -223,26 +210,6 @@ final class FileAnalysisProvider
         unset($this->contents[$file], $this->invalidPhpTagLines[$file]);
 
         return $fileAnalysis;
-    }
-
-    /**
-     * Analyses the facts the contents alone answer. The file is not parsed, so only
-     * `hasUtf8Bom` and `hasValidUtf8` are known and every AST fact keeps its empty value.
-     */
-    public function analyseContents(string $file): FileAnalysis
-    {
-        $code = (string) file_get_contents($file);
-
-        return new FileAnalysis(
-            file: Path::normalise($file, canonicalise: true),
-            hasUtf8Bom: Utf8Encoding::hasBom($code),
-            hasValidUtf8: Utf8Encoding::isValid($code),
-            invalidPhpTagLine: null,
-            hasValidAst: false,
-            declaresSymbols: false,
-            hasSideEffects: false,
-            sideEffectLine: 1,
-        );
     }
 
     /** @return array<Node>|null */

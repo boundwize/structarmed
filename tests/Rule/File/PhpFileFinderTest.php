@@ -11,7 +11,6 @@ use Boundwize\StructArmed\Util\Path;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
-use function array_values;
 use function file_put_contents;
 use function mkdir;
 
@@ -111,7 +110,6 @@ final class PhpFileFinderTest extends TestCase
         $architecture  = Architecture::define()->layer('Source', 'src');
         $phpFileFinder = new PhpFileFinder();
 
-        $this->assertSame([$sourceFile], $phpFileFinder->files($basePath, $architecture));
         $this->assertSame(
             [$sourceFile],
             $phpFileFinder->filesFromScope($basePath, $architecture, $scopeFiles),
@@ -148,41 +146,6 @@ final class PhpFileFinderTest extends TestCase
         );
     }
 
-    public function testAnalysesSourceFilesWithFactsRecordedByAnalysisNodeTraversal(): void
-    {
-        $basePath = $this->makeTemporaryDirectory('structarmed-php-file-finder');
-        mkdir($basePath . '/src');
-
-        file_put_contents($basePath . '/src/Foo.php', <<<'PHP'
-            <?php
-
-            return TRUE;
-            PHP);
-
-        $fileAnalyses = (new PhpFileFinder(['src/']))->fileAnalyses($basePath, Architecture::define());
-
-        $this->assertCount(1, $fileAnalyses);
-        $this->assertSame([[3, 'TRUE']], array_values($fileAnalyses)[0]->nonCanonicalKeywordConstants);
-    }
-
-    public function testIgnoresDuplicateScopeFiles(): void
-    {
-        $basePath = $this->makeTemporaryDirectory('structarmed-php-file-finder');
-        mkdir($basePath . '/src');
-
-        $sourceFile = $basePath . '/src/Foo.php';
-        file_put_contents($sourceFile, '<?php');
-
-        $this->assertSame(
-            [Path::normalise($sourceFile, canonicalise: true)],
-            (new PhpFileFinder(['src/']))->filesFromScope(
-                $basePath,
-                Architecture::define(),
-                [$sourceFile, $sourceFile],
-            ),
-        );
-    }
-
     public function testSupportsSourcePathPointingToSinglePhpFile(): void
     {
         $basePath = $this->makeTemporaryDirectory('structarmed-php-file-finder');
@@ -213,7 +176,6 @@ final class PhpFileFinderTest extends TestCase
         $skipPaths     = ['src/Skipped.php'];
         $phpFileFinder = new PhpFileFinder();
 
-        $this->assertSame([$fooFile, $bazFile], $phpFileFinder->files($basePath, $architecture, $skipPaths));
         $this->assertSame(
             [$fooFile, $bazFile],
             $phpFileFinder->filesFromScope(

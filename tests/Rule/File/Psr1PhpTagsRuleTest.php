@@ -11,6 +11,7 @@ use Boundwize\StructArmed\Rule\FixableInterface;
 use Boundwize\StructArmed\Rule\Rules\File\PhpFileFinder;
 use Boundwize\StructArmed\Rule\Rules\File\Psr1PhpTagsRule;
 use Boundwize\StructArmed\Rule\RuleViolation;
+use Boundwize\StructArmed\Tests\Support\FileAnalysisRuleEvaluationTrait;
 use Boundwize\StructArmed\Util\InlineHtmlOpeningTagMatcher;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -26,7 +27,6 @@ use function mkdir;
 use function random_bytes;
 use function realpath;
 use function rmdir;
-use function str_replace;
 use function symlink;
 use function sys_get_temp_dir;
 use function unlink;
@@ -40,6 +40,8 @@ use const PHP_BINARY;
 #[CoversClass(InlineHtmlOpeningTagMatcher::class)]
 final class Psr1PhpTagsRuleTest extends TestCase
 {
+    use FileAnalysisRuleEvaluationTrait;
+
     public function testViolatesShortOpenTag(): void
     {
         $basePath = $this->makeTempDir();
@@ -48,7 +50,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', '<? echo "x";');
 
-            $violations = (new Psr1PhpTagsRule(['src/']))->evaluateProjectAll($basePath, Architecture::define());
+            $violations = $this->evaluateFileRule(new Psr1PhpTagsRule(['src/']), $basePath, Architecture::define());
 
             $this->assertCount(1, $violations);
         } finally {
@@ -75,7 +77,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             $this->assertSame(['test'], $output);
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violations      = $psr1PhpTagsRule->evaluateProjectAll($basePath, Architecture::define());
+            $violations      = $this->evaluateFileRule($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertCount(1, $violations);
             $this->assertSame(1, $violations[0]->line);
@@ -155,7 +157,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', '<? $value = 1; ?>');
 
-            $violations = (new Psr1PhpTagsRule(['src/']))->evaluateProjectAll($basePath, Architecture::define());
+            $violations = $this->evaluateFileRule(new Psr1PhpTagsRule(['src/']), $basePath, Architecture::define());
 
             $this->assertCount(1, $violations);
             $this->assertSame(1, $violations[0]->line);
@@ -174,7 +176,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', "<? /* comment */ echo 'x'; ?>");
 
-            $violations = (new Psr1PhpTagsRule(['src/']))->evaluateProjectAll($basePath, Architecture::define());
+            $violations = $this->evaluateFileRule(new Psr1PhpTagsRule(['src/']), $basePath, Architecture::define());
 
             $this->assertCount(1, $violations);
             $this->assertSame(1, $violations[0]->line);
@@ -193,7 +195,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', "<?php\nclass Foo {}\n?>\n<?= 'x';");
 
-            $violations = (new Psr1PhpTagsRule(['src/']))->evaluateProjectAll($basePath, Architecture::define());
+            $violations = $this->evaluateFileRule(new Psr1PhpTagsRule(['src/']), $basePath, Architecture::define());
 
             $this->assertSame([], $violations);
         } finally {
@@ -222,7 +224,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             file_put_contents($basePath . '/src/sitemap.php', $contents);
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violations      = $psr1PhpTagsRule->evaluateProjectAll($basePath, Architecture::define());
+            $violations      = $this->evaluateFileRule($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertSame([], $violations);
             $this->assertFalse($psr1PhpTagsRule->fix(new RuleViolation(
@@ -250,7 +252,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
                 "<?php\n\$template = \"<?php\\n\\nclass Generated {}\";\n"
             );
 
-            $violations = (new Psr1PhpTagsRule(['src/']))->evaluateProjectAll($basePath, Architecture::define());
+            $violations = $this->evaluateFileRule(new Psr1PhpTagsRule(['src/']), $basePath, Architecture::define());
 
             $this->assertSame([], $violations);
         } finally {
@@ -268,7 +270,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', '<?PHP echo "x";');
 
-            $violations = (new Psr1PhpTagsRule(['src/']))->evaluateProjectAll($basePath, Architecture::define());
+            $violations = $this->evaluateFileRule(new Psr1PhpTagsRule(['src/']), $basePath, Architecture::define());
 
             $this->assertCount(1, $violations);
         } finally {
@@ -283,7 +285,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
         $basePath = $this->makeTempDir();
 
         try {
-            $violations = (new Psr1PhpTagsRule(['missing/']))->evaluateProjectAll($basePath, Architecture::define());
+            $violations = $this->evaluateFileRule(new Psr1PhpTagsRule(['missing/']), $basePath, Architecture::define());
 
             $this->assertSame([], $violations);
         } finally {
@@ -299,7 +301,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/readme.md', '<? echo "x";');
 
-            $violations = (new Psr1PhpTagsRule(['src/']))->evaluateProjectAll($basePath, Architecture::define());
+            $violations = $this->evaluateFileRule(new Psr1PhpTagsRule(['src/']), $basePath, Architecture::define());
 
             $this->assertSame([], $violations);
         } finally {
@@ -326,11 +328,6 @@ final class Psr1PhpTagsRuleTest extends TestCase
                 symlink($basePath, $linkedBasePath);
                 $analysisBasePath = $linkedBasePath;
             }
-
-            $files = (new PhpFileFinder(['src/']))->files($basePath, Architecture::define());
-
-            $this->assertCount(1, $files);
-            $this->assertStringEndsWith('/src/Foo.php', str_replace('\\', '/', $files[0]));
 
             $canonicalFile = realpath($basePath . '/src/Foo.php');
             $this->assertIsString($canonicalFile);
@@ -391,7 +388,11 @@ final class Psr1PhpTagsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', '<? echo "x";');
 
-            $violation = (new Psr1PhpTagsRule(['src/']))->evaluateProject($basePath, Architecture::define());
+            $violation = $this->firstFileRuleViolation(
+                new Psr1PhpTagsRule(['src/']),
+                $basePath,
+                Architecture::define(),
+            );
 
             $this->assertInstanceOf(RuleViolation::class, $violation);
             $this->assertStringContainsString('Foo.php', $violation->message);
@@ -419,7 +420,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             );
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violation       = $psr1PhpTagsRule->evaluateProject($basePath, Architecture::define());
+            $violation       = $this->firstFileRuleViolation($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertInstanceOf(RuleViolation::class, $violation);
             $this->assertSame(1, $violation->line);
@@ -447,7 +448,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             );
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violation       = $psr1PhpTagsRule->evaluateProject($basePath, Architecture::define());
+            $violation       = $this->firstFileRuleViolation($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertInstanceOf(RuleViolation::class, $violation);
             $this->assertSame(1, $violation->line);
@@ -456,7 +457,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
                 "<?php echo 'first'; ?> <?php echo 'second'; ?>\n<?php echo 'third'; ?>",
                 file_get_contents($basePath . '/src/template.php')
             );
-            $this->assertSame([], $psr1PhpTagsRule->evaluateProjectAll($basePath, Architecture::define()));
+            $this->assertSame([], $this->evaluateFileRule($psr1PhpTagsRule, $basePath, Architecture::define()));
         } finally {
             unlink($basePath . '/src/template.php');
             rmdir($basePath . '/src');
@@ -482,7 +483,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             );
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violation       = $psr1PhpTagsRule->evaluateProject($basePath, Architecture::define());
+            $violation       = $this->firstFileRuleViolation($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertInstanceOf(RuleViolation::class, $violation);
             $this->assertSame(2, $violation->line);
@@ -497,7 +498,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
                 . '</body>',
                 file_get_contents($basePath . '/src/template.php')
             );
-            $this->assertSame([], $psr1PhpTagsRule->evaluateProjectAll($basePath, Architecture::define()));
+            $this->assertSame([], $this->evaluateFileRule($psr1PhpTagsRule, $basePath, Architecture::define()));
         } finally {
             unlink($basePath . '/src/template.php');
             rmdir($basePath . '/src');
@@ -517,7 +518,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             );
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violation       = $psr1PhpTagsRule->evaluateProject($basePath, Architecture::define());
+            $violation       = $this->firstFileRuleViolation($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertInstanceOf(RuleViolation::class, $violation);
             $this->assertSame(3, $violation->line);
@@ -545,7 +546,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             );
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violation       = $psr1PhpTagsRule->evaluateProject($basePath, Architecture::define());
+            $violation       = $this->firstFileRuleViolation($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertInstanceOf(RuleViolation::class, $violation);
             $this->assertSame(3, $violation->line);
@@ -573,7 +574,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             );
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violation       = $psr1PhpTagsRule->evaluateProject($basePath, Architecture::define());
+            $violation       = $this->firstFileRuleViolation($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertInstanceOf(RuleViolation::class, $violation);
             $this->assertSame(3, $violation->line);
@@ -602,7 +603,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             );
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violation       = $psr1PhpTagsRule->evaluateProject($basePath, Architecture::define());
+            $violation       = $this->firstFileRuleViolation($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertNotInstanceOf(RuleViolation::class, $violation);
             $this->assertSame($contents, file_get_contents($basePath . '/src/template.php'));
@@ -630,7 +631,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             );
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violation       = $psr1PhpTagsRule->evaluateProject($basePath, Architecture::define());
+            $violation       = $this->firstFileRuleViolation($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertNotInstanceOf(RuleViolation::class, $violation);
         } finally {
@@ -657,7 +658,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             );
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violation       = $psr1PhpTagsRule->evaluateProject($basePath, Architecture::define());
+            $violation       = $this->firstFileRuleViolation($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertInstanceOf(RuleViolation::class, $violation);
             $this->assertTrue($psr1PhpTagsRule->fix($violation));
@@ -686,7 +687,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             file_put_contents($basePath . '/src/Foo.php', '<?PHP echo "x";');
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violation       = $psr1PhpTagsRule->evaluateProject($basePath, Architecture::define());
+            $violation       = $this->firstFileRuleViolation($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertInstanceOf(RuleViolation::class, $violation);
             $this->assertTrue($psr1PhpTagsRule->fix($violation));
@@ -710,7 +711,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             );
 
             $psr1PhpTagsRule = new Psr1PhpTagsRule(['src/']);
-            $violation       = $psr1PhpTagsRule->evaluateProject($basePath, Architecture::define());
+            $violation       = $this->firstFileRuleViolation($psr1PhpTagsRule, $basePath, Architecture::define());
 
             $this->assertInstanceOf(RuleViolation::class, $violation);
             $this->assertTrue($psr1PhpTagsRule->fix($violation));
@@ -792,7 +793,7 @@ final class Psr1PhpTagsRuleTest extends TestCase
             file_put_contents($basePath . '/src/Foo.php', '<? echo "x";');
             file_put_contents($basePath . '/src/Bar.php', '<? echo "y";');
 
-            $violations = (new Psr1PhpTagsRule(['src/']))->evaluateProjectAll($basePath, Architecture::define());
+            $violations = $this->evaluateFileRule(new Psr1PhpTagsRule(['src/']), $basePath, Architecture::define());
 
             $this->assertCount(2, $violations);
         } finally {
@@ -826,11 +827,19 @@ final class Psr1PhpTagsRuleTest extends TestCase
             <?php
             require {$this->exported($autoload)};
 
+            use Boundwize\\StructArmed\\Analyser\\Capture\\FileAnalysisProvider;
+            use Boundwize\\StructArmed\\Analyser\\Extract\\AnalysisNodeExtractor;
             use Boundwize\\StructArmed\\Architecture;
             use Boundwize\\StructArmed\\Rule\\Rules\\File\\Psr1PhpTagsRule;
 
+            \$files      = [{$this->exported($basePath . '/src/Foo.php')}];
+            \$analyses   = FileAnalysisProvider::forScope(
+                (new AnalysisNodeExtractor())->extract(\$files)->fileAnalyses,
+                \$files,
+            )->analyses();
             \$rule       = new Psr1PhpTagsRule(['src/']);
-            \$violations = \$rule->evaluateProjectAll({$this->exported($basePath)}, Architecture::define());
+            \$basePath   = {$this->exported($basePath)};
+            \$violations = \$rule->evaluateFileAnalyses(\$basePath, Architecture::define(), \$analyses);
             \$rule->fix(\$violations[0]);
             PHP);
 

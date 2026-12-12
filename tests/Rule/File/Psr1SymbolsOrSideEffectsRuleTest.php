@@ -9,6 +9,7 @@ use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Rule\Rules\File\PhpFileFinder;
 use Boundwize\StructArmed\Rule\Rules\File\Psr1SymbolsOrSideEffectsRule;
 use Boundwize\StructArmed\Rule\RuleViolation;
+use Boundwize\StructArmed\Tests\Support\FileAnalysisRuleEvaluationTrait;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -26,6 +27,8 @@ use function unlink;
 #[CoversClass(Psr1SymbolsOrSideEffectsRule::class)]
 final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
 {
+    use FileAnalysisRuleEvaluationTrait;
+
     public function testEvaluatesFilesFromProviderScope(): void
     {
         $basePath = $this->makeTempDir();
@@ -61,7 +64,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', "<?php\nini_set('memory_limit', '1G');\nclass Foo {}\n");
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -91,7 +95,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -115,7 +120,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 "<?php\n\ndeclare(ticks=1) {\n    echo 'side effect';\n}\n\nfinal class Foo {}\n"
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -138,7 +144,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
             file_put_contents($basePath . '/src/Broken.php', "<?php\nclass Broken {\n");
             file_put_contents($basePath . '/src/SideEffect.php', "<?php\nini_set('memory_limit', '1G');\n");
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -163,7 +170,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 "<?php\nnamespace App;\nuse DateTimeImmutable;\necho 'x';\nclass Foo {}\n"
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -196,7 +204,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -220,7 +229,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 "<?php\ndefine('APP_VERSION', '1.2.3');\nclass Bootstrap {}\n"
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -252,7 +262,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -288,7 +299,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -327,7 +339,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -352,7 +365,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 "<?php\nif (! defined('APP_VERSION')) {\n    define('APP_VERSION', '1.2.3');\n}\nclass Bootstrap {}\n"
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -380,7 +394,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -408,7 +423,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -437,7 +453,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -462,7 +479,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 "<?php\ndefine('APP_VERSION', '1.2.3');\necho 'x';\nclass Bootstrap {}\n"
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -487,7 +505,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 "<?php\ndefine('APP_CONFIG', include 'config.php');\nclass Bootstrap {}\n"
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -512,7 +531,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 "<?php\ndefine('APP_VERSION', '1.2.3');\nsession_start();\n"
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -543,7 +563,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -573,7 +594,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -628,7 +650,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -661,7 +684,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 "<?php\nif (true) {\n    class One {}\n} else {\n    class Two {}\n}\nclass Foo {}\n"
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -693,7 +717,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP_WRAP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -726,7 +751,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 PHP_WRAP
             );
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -748,7 +774,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', "<?php\nini_set('memory_limit', '1G');\nclass Foo {}\n");
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define(),
                 [$basePath . '/src']
@@ -770,7 +797,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', "<?php\nini_set('memory_limit', '1G');\nclass Foo {}\n");
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define(),
                 ['src/*.php']
@@ -792,7 +820,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', "<?php\nini_set('memory_limit', '1G');\nclass Foo {}\n");
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define(),
                 ['tests']
@@ -814,7 +843,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', "<?php\nini_set('memory_limit', '1G');\nclass Foo {}\n");
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define(),
                 ['src']
@@ -836,7 +866,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', "<?php\nini_set('memory_limit', '1G');\nclass Foo {}\n");
 
-            $violation = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProject(
+            $violation = $this->firstFileRuleViolation(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -859,7 +890,8 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
             file_put_contents($basePath . '/src/Foo.php', "<?php\nini_set('memory_limit', '1G');\nclass Foo {}\n");
             file_put_contents($basePath . '/src/Bar.php', "<?php\nini_set('display_errors', '1');\nclass Bar {}\n");
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule(['src/']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
                 $basePath,
                 Architecture::define()
             );
@@ -881,9 +913,11 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
             mkdir($basePath . '/src');
             file_put_contents($basePath . '/src/Foo.php', "<?php\nini_set('memory_limit', '1G');\nclass Foo {}\n");
 
-            $violations = (new Psr1SymbolsOrSideEffectsRule([$basePath . '/src']))->evaluateProjectAll(
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule([$basePath . '/src']),
                 '/some/unrelated/base',
-                Architecture::define()
+                Architecture::define(),
+                scanPath: $basePath,
             );
 
             $this->assertCount(1, $violations);

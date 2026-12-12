@@ -5221,22 +5221,6 @@ PHP;
             {
             }
 
-            public function evaluateProject(
-                string $basePath,
-                Architecture $architecture,
-                array $skipPaths = [],
-            ): ?RuleViolation {
-                return null;
-            }
-
-            public function evaluateProjectAll(
-                string $basePath,
-                Architecture $architecture,
-                array $skipPaths = [],
-            ): array {
-                return [];
-            }
-
             public function evaluateFileAnalyses(
                 string $basePath,
                 Architecture $architecture,

@@ -8,6 +8,7 @@ use Boundwize\StructArmed\Exception\RuleNotFoundException;
 use Boundwize\StructArmed\Preset\PresetInterface;
 use Boundwize\StructArmed\Rule\AnonymousClassRuleInterface;
 use Boundwize\StructArmed\Rule\AnonymousFunctionRuleInterface;
+use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
 use Boundwize\StructArmed\Rule\FunctionRuleInterface;
 use Boundwize\StructArmed\Rule\ProjectRuleInterface;
 use Boundwize\StructArmed\Rule\RuleInterface;
@@ -57,8 +58,8 @@ final class Architecture
     private array $layerExcludePaths = [];
 
     /**
-     * @var array<string, RuleInterface|ProjectRuleInterface|FunctionRuleInterface|AnonymousFunctionRuleInterface
-     *      |AnonymousClassRuleInterface> key → rule
+     * @var array<string, RuleInterface|ProjectRuleInterface|FileAnalysisRuleInterface|FunctionRuleInterface
+     *      |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface> key → rule
      */
     private array $rules = [];
 
@@ -437,7 +438,7 @@ final class Architecture
      */
     public function rule(
         string $key,
-        RuleInterface|ProjectRuleInterface|FunctionRuleInterface
+        RuleInterface|ProjectRuleInterface|FileAnalysisRuleInterface|FunctionRuleInterface
         |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface $rule,
     ): self {
         $this->rules[$key] = $rule;
@@ -455,7 +456,7 @@ final class Architecture
      */
     public function replaceRule(
         string $key,
-        RuleInterface|ProjectRuleInterface|FunctionRuleInterface
+        RuleInterface|ProjectRuleInterface|FileAnalysisRuleInterface|FunctionRuleInterface
         |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface $rule,
     ): self {
         if (! isset($this->rules[$key])) {
@@ -523,8 +524,8 @@ final class Architecture
     }
 
     /**
-     * @return array<string, RuleInterface|ProjectRuleInterface|FunctionRuleInterface|AnonymousFunctionRuleInterface
-     *     |AnonymousClassRuleInterface>
+     * @return array<string, RuleInterface|ProjectRuleInterface|FileAnalysisRuleInterface|FunctionRuleInterface
+     *     |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface>
      */
     public function getRules(): array
     {

@@ -9,7 +9,6 @@ use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
 
-use function array_keys;
 use function sprintf;
 
 final readonly class Psr1SymbolsOrSideEffectsRule implements FileAnalysisRuleInterface
@@ -26,22 +25,6 @@ final readonly class Psr1SymbolsOrSideEffectsRule implements FileAnalysisRuleInt
         $this->phpFileFinder = $phpFileFinder ?? new PhpFileFinder($sourcePaths);
     }
 
-    public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
-    {
-        return $this->evaluateProjectAll($basePath, $architecture, $skipPaths)[0] ?? null;
-    }
-
-    /**
-     * @param list<string> $skipPaths
-     * @return RuleViolation[]
-     */
-    public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
-    {
-        $fileAnalyses = $this->phpFileFinder->fileStateAnalyses($basePath, $architecture, $skipPaths);
-
-        return $this->evaluateFiles(array_keys($fileAnalyses), $fileAnalyses);
-    }
-
     /**
      * @param array<string, FileAnalysis> $fileAnalyses
      * @param list<string> $skipPaths
@@ -54,27 +37,19 @@ final readonly class Psr1SymbolsOrSideEffectsRule implements FileAnalysisRuleInt
         array $skipPaths = [],
     ): array {
         return $this->evaluateFiles(
-            $this->phpFileFinder->filesFromScope(
-                $basePath,
-                $architecture,
-                array_keys($fileAnalyses),
-                $skipPaths,
-            ),
-            $fileAnalyses,
+            $this->phpFileFinder->fileAnalysesFromScope($basePath, $architecture, $fileAnalyses, $skipPaths),
         );
     }
 
     /**
-     * @param list<string> $files
      * @param array<string, FileAnalysis> $fileAnalyses
      * @return list<RuleViolation>
      */
-    private function evaluateFiles(array $files, array $fileAnalyses): array
+    private function evaluateFiles(array $fileAnalyses): array
     {
         $violations = [];
 
-        foreach ($files as $file) {
-            $fileAnalysis = $fileAnalyses[$file];
+        foreach ($fileAnalyses as $file => $fileAnalysis) {
 
             if (! $fileAnalysis->hasValidAst) {
                 continue;

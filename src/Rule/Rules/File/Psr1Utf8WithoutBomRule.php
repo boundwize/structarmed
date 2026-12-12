@@ -11,7 +11,6 @@ use Boundwize\StructArmed\Rule\FixableInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Util\Utf8Encoding;
 
-use function array_keys;
 use function file_get_contents;
 use function file_put_contents;
 use function is_file;
@@ -32,22 +31,6 @@ final readonly class Psr1Utf8WithoutBomRule implements FileAnalysisRuleInterface
         $this->phpFileFinder = $phpFileFinder ?? new PhpFileFinder($sourcePaths);
     }
 
-    public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
-    {
-        return $this->evaluateProjectAll($basePath, $architecture, $skipPaths)[0] ?? null;
-    }
-
-    /**
-     * @param list<string> $skipPaths
-     * @return RuleViolation[]
-     */
-    public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
-    {
-        $fileAnalyses = $this->phpFileFinder->fileContentAnalyses($basePath, $architecture, $skipPaths);
-
-        return $this->evaluateFiles(array_keys($fileAnalyses), $fileAnalyses);
-    }
-
     /**
      * @param array<string, FileAnalysis> $fileAnalyses
      * @param list<string> $skipPaths
@@ -60,27 +43,20 @@ final readonly class Psr1Utf8WithoutBomRule implements FileAnalysisRuleInterface
         array $skipPaths = [],
     ): array {
         return $this->evaluateFiles(
-            $this->phpFileFinder->filesFromScope(
-                $basePath,
-                $architecture,
-                array_keys($fileAnalyses),
-                $skipPaths,
-            ),
-            $fileAnalyses,
+            $this->phpFileFinder->fileAnalysesFromScope($basePath, $architecture, $fileAnalyses, $skipPaths),
         );
     }
 
     /**
-     * @param list<string> $files
      * @param array<string, FileAnalysis> $fileAnalyses
      * @return list<RuleViolation>
      */
-    private function evaluateFiles(array $files, array $fileAnalyses): array
+    private function evaluateFiles(array $fileAnalyses): array
     {
         $violations = [];
 
-        foreach ($files as $file) {
-            if ($fileAnalyses[$file]->hasUtf8Bom) {
+        foreach ($fileAnalyses as $file => $fileAnalysis) {
+            if ($fileAnalysis->hasUtf8Bom) {
                 $violations[] = new RuleViolation(
                     message: sprintf('File [%s] must use UTF-8 without BOM', $file),
                     file: $file,

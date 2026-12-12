@@ -182,16 +182,17 @@ final readonly class Analyser
                 $withSignatures = true;
             }
 
+            if ($rule instanceof FileAnalysisRuleInterface) {
+                $projectRuleViolations[$key] = [];
+                $fileAnalysisRules[$key]     = $rule;
+                continue;
+            }
+
             if (! $rule instanceof ProjectRuleInterface) {
                 continue;
             }
 
             $projectRuleViolations[$key] = [];
-
-            if ($rule instanceof FileAnalysisRuleInterface) {
-                $fileAnalysisRules[$key] = $rule;
-                continue;
-            }
 
             $projectRuleSkipPaths = $this->mergedSkipPaths($globalSkipPaths, $ruleSkipPaths[$key] ?? []);
 

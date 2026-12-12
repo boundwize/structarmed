@@ -15,6 +15,7 @@ use Boundwize\StructArmed\Rule\Fixer\PhpParser\ConstFetch\LowercaseKeywordConsta
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\PhpParserFixerProcessor;
 use Boundwize\StructArmed\Rule\Rules\File\MustUseLowercaseKeywordConstantRule;
 use Boundwize\StructArmed\Rule\RuleViolation;
+use Boundwize\StructArmed\Tests\Support\FileAnalysisRuleEvaluationTrait;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
 use Boundwize\StructArmed\Util\Path;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -36,6 +37,8 @@ use function strtolower;
 #[CoversClass(LowercaseKeywordConstantVisitor::class)]
 final class MustUseLowercaseKeywordConstantRuleTest extends TestCase
 {
+    use FileAnalysisRuleEvaluationTrait;
+
     use TemporaryDirectoryCleanupTrait;
 
     public function testIsFixable(): void
@@ -49,7 +52,7 @@ final class MustUseLowercaseKeywordConstantRuleTest extends TestCase
         $basePath                            = $this->makeProject("<?php\n\n\$value = " . $spelling . ";\n");
         $mustUseLowercaseKeywordConstantRule = new MustUseLowercaseKeywordConstantRule(['src/']);
 
-        $violations = $mustUseLowercaseKeywordConstantRule->evaluateProjectAll($basePath, Architecture::define());
+        $violations = $this->evaluateFileRule($mustUseLowercaseKeywordConstantRule, $basePath, Architecture::define());
 
         $this->assertCount(1, $violations);
         $this->assertSame(3, $violations[0]->line);
@@ -67,7 +70,7 @@ final class MustUseLowercaseKeywordConstantRuleTest extends TestCase
         );
         $this->assertSame(
             [],
-            $mustUseLowercaseKeywordConstantRule->evaluateProjectAll($basePath, Architecture::define())
+            $this->evaluateFileRule($mustUseLowercaseKeywordConstantRule, $basePath, Architecture::define())
         );
     }
 
@@ -85,7 +88,7 @@ final class MustUseLowercaseKeywordConstantRuleTest extends TestCase
         $basePath                            = $this->makeProject("<?php\n\n\$value = \\" . $spelling . ";\n");
         $mustUseLowercaseKeywordConstantRule = new MustUseLowercaseKeywordConstantRule(['src/']);
 
-        $violations = $mustUseLowercaseKeywordConstantRule->evaluateProjectAll($basePath, Architecture::define());
+        $violations = $this->evaluateFileRule($mustUseLowercaseKeywordConstantRule, $basePath, Architecture::define());
 
         $this->assertCount(1, $violations);
         $this->assertSame(3, $violations[0]->line);
@@ -120,11 +123,11 @@ PHP);
 
         $this->assertSame(
             [],
-            $mustUseLowercaseKeywordConstantRule->evaluateProjectAll($basePath, Architecture::define())
+            $this->evaluateFileRule($mustUseLowercaseKeywordConstantRule, $basePath, Architecture::define())
         );
         $this->assertNotInstanceOf(
             RuleViolation::class,
-            $mustUseLowercaseKeywordConstantRule->evaluateProject($basePath, Architecture::define())
+            $this->firstFileRuleViolation($mustUseLowercaseKeywordConstantRule, $basePath, Architecture::define())
         );
     }
 
@@ -140,8 +143,11 @@ Foo\BAR;
 SomeClass::FOO;
 PHP);
 
-        $violations = (new MustUseLowercaseKeywordConstantRule(['src/']))
-            ->evaluateProjectAll($basePath, Architecture::define());
+        $violations = $this->evaluateFileRule(
+            new MustUseLowercaseKeywordConstantRule(['src/']),
+            $basePath,
+            Architecture::define(),
+        );
 
         $this->assertSame([], $violations);
         $this->assertStringContainsString('SomeClass::FOO;', (string) file_get_contents($basePath . '/src/Foo.php'));
@@ -160,8 +166,11 @@ function foo()
 }
 PHP);
 
-        $violations = (new MustUseLowercaseKeywordConstantRule(['src/']))
-            ->evaluateProjectAll($basePath, Architecture::define());
+        $violations = $this->evaluateFileRule(
+            new MustUseLowercaseKeywordConstantRule(['src/']),
+            $basePath,
+            Architecture::define(),
+        );
 
         $this->assertCount(1, $violations);
         $this->assertSame(7, $violations[0]->line);
@@ -187,7 +196,7 @@ PHP);
 
         $this->assertSame(
             [],
-            $mustUseLowercaseKeywordConstantRule->evaluateProjectAll($basePath, Architecture::define())
+            $this->evaluateFileRule($mustUseLowercaseKeywordConstantRule, $basePath, Architecture::define())
         );
     }
 
@@ -203,7 +212,8 @@ $value = TRUE ? namespace\TRUE : false;
 PHP);
 
         $mustUseLowercaseKeywordConstantRule = new MustUseLowercaseKeywordConstantRule(['src/']);
-        $violations                          = $mustUseLowercaseKeywordConstantRule->evaluateProjectAll(
+        $violations                          = $this->evaluateFileRule(
+            $mustUseLowercaseKeywordConstantRule,
             $basePath,
             Architecture::define()
         );
@@ -239,7 +249,8 @@ function foo($value)
 PHP);
 
         $mustUseLowercaseKeywordConstantRule = new MustUseLowercaseKeywordConstantRule(['src/']);
-        $violations                          = $mustUseLowercaseKeywordConstantRule->evaluateProjectAll(
+        $violations                          = $this->evaluateFileRule(
+            $mustUseLowercaseKeywordConstantRule,
             $basePath,
             Architecture::define()
         );
@@ -294,7 +305,8 @@ return FALSE;
 PHP);
 
         $mustUseLowercaseKeywordConstantRule = new MustUseLowercaseKeywordConstantRule(['src/']);
-        $violations                          = $mustUseLowercaseKeywordConstantRule->evaluateProjectAll(
+        $violations                          = $this->evaluateFileRule(
+            $mustUseLowercaseKeywordConstantRule,
             $basePath,
             Architecture::define()
         );
@@ -316,7 +328,7 @@ return false;
 PHP, file_get_contents($basePath . '/src/Foo.php'));
         $this->assertSame(
             [],
-            $mustUseLowercaseKeywordConstantRule->evaluateProjectAll($basePath, Architecture::define())
+            $this->evaluateFileRule($mustUseLowercaseKeywordConstantRule, $basePath, Architecture::define())
         );
     }
 
@@ -324,7 +336,8 @@ PHP, file_get_contents($basePath . '/src/Foo.php'));
     {
         $basePath                            = $this->makeProject("<?php\n\n\$value = TRUE && TRUE;\n");
         $mustUseLowercaseKeywordConstantRule = new MustUseLowercaseKeywordConstantRule(['src/']);
-        $violations                          = $mustUseLowercaseKeywordConstantRule->evaluateProjectAll(
+        $violations                          = $this->evaluateFileRule(
+            $mustUseLowercaseKeywordConstantRule,
             $basePath,
             Architecture::define()
         );
@@ -340,8 +353,11 @@ PHP, file_get_contents($basePath . '/src/Foo.php'));
     {
         $basePath = $this->makeProject('<?php TRUE invalid !!!!!');
 
-        $violations = (new MustUseLowercaseKeywordConstantRule(['src/']))
-            ->evaluateProjectAll($basePath, Architecture::define());
+        $violations = $this->evaluateFileRule(
+            new MustUseLowercaseKeywordConstantRule(['src/']),
+            $basePath,
+            Architecture::define(),
+        );
 
         $this->assertSame([], $violations);
     }

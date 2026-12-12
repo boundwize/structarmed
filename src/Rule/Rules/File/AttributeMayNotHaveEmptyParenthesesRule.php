@@ -11,7 +11,6 @@ use Boundwize\StructArmed\Rule\Fixer\PhpParser\AbstractPhpParserFixableRule;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\Attribute\RemoveAttributeParenthesesVisitor;
 use Boundwize\StructArmed\Rule\RuleViolation;
 
-use function array_keys;
 use function sprintf;
 
 /**
@@ -35,24 +34,6 @@ final readonly class AttributeMayNotHaveEmptyParenthesesRule extends AbstractPhp
         $this->phpFileFinder = $phpFileFinder ?? new PhpFileFinder($sourcePaths);
     }
 
-    public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
-    {
-        return $this->evaluateProjectAll($basePath, $architecture, $skipPaths)[0] ?? null;
-    }
-
-    /**
-     * @param list<string> $skipPaths
-     * @return list<RuleViolation>
-     */
-    public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
-    {
-        // Outside the analyser the attributes come from the same traversal it
-        // runs, so there is a single place that recognises them.
-        $fileAnalyses = $this->phpFileFinder->fileAnalyses($basePath, $architecture, $skipPaths);
-
-        return $this->evaluateFiles(array_keys($fileAnalyses), $fileAnalyses);
-    }
-
     /**
      * @param array<string, FileAnalysis> $fileAnalyses
      * @param list<string> $skipPaths
@@ -65,13 +46,7 @@ final readonly class AttributeMayNotHaveEmptyParenthesesRule extends AbstractPhp
         array $skipPaths = [],
     ): array {
         return $this->evaluateFiles(
-            $this->phpFileFinder->filesFromScope(
-                $basePath,
-                $architecture,
-                array_keys($fileAnalyses),
-                $skipPaths,
-            ),
-            $fileAnalyses,
+            $this->phpFileFinder->fileAnalysesFromScope($basePath, $architecture, $fileAnalyses, $skipPaths),
         );
     }
 
@@ -81,16 +56,14 @@ final readonly class AttributeMayNotHaveEmptyParenthesesRule extends AbstractPhp
     }
 
     /**
-     * @param list<string> $files
      * @param array<string, FileAnalysis> $fileAnalyses
      * @return list<RuleViolation>
      */
-    private function evaluateFiles(array $files, array $fileAnalyses): array
+    private function evaluateFiles(array $fileAnalyses): array
     {
         $violations = [];
 
-        foreach ($files as $file) {
-            $fileAnalysis = $fileAnalyses[$file];
+        foreach ($fileAnalyses as $file => $fileAnalysis) {
 
             foreach ($fileAnalysis->attributesWithEmptyParentheses as [$line, $attributeName]) {
                 $violations[] = new RuleViolation(
