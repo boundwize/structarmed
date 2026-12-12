@@ -37,7 +37,7 @@ final readonly class Psr1SymbolsOrSideEffectsRule implements FileAnalysisRuleInt
      */
     public function evaluateProjectAll(string $basePath, Architecture $architecture, array $skipPaths = []): array
     {
-        $fileAnalyses = $this->phpFileFinder->fileAnalyses($basePath, $architecture, $skipPaths);
+        $fileAnalyses = $this->phpFileFinder->fileStateAnalyses($basePath, $architecture, $skipPaths);
 
         return $this->evaluateFiles(array_keys($fileAnalyses), $fileAnalyses);
     }

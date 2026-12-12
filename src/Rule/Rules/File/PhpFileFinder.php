@@ -79,6 +79,26 @@ final readonly class PhpFileFinder
     }
 
     /**
+     * Analyses the configured PHP source files without the facts only the analysis-node traversal
+     * records, for a rule that reads the file state alone and is evaluated outside the analyser.
+     *
+     * @param list<string> $skipPaths
+     * @return array<string, FileAnalysis> Keyed by file.
+     */
+    public function fileStateAnalyses(string $basePath, Architecture $architecture, array $skipPaths = []): array
+    {
+        $fileAnalysisProvider = new FileAnalysisProvider();
+        $fileAnalyses         = [];
+
+        foreach ($this->files($basePath, $architecture, $skipPaths) as $file) {
+            $fileAnalyses[$file] = $fileAnalysisProvider->analyse($file);
+            $fileAnalysisProvider->releaseAst($file);
+        }
+
+        return $fileAnalyses;
+    }
+
+    /**
      * Selects configured PHP source files from an already discovered candidate set.
      *
      * @param list<string> $scopeFiles

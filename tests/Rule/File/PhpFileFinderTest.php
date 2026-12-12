@@ -11,6 +11,7 @@ use Boundwize\StructArmed\Util\Path;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
+use function array_values;
 use function file_put_contents;
 use function mkdir;
 
@@ -145,6 +146,23 @@ final class PhpFileFinderTest extends TestCase
             [Path::normalise($customFile, canonicalise: true)],
             (new PhpFileFinder(['custom/']))->filesFromScope($basePath, Architecture::define(), $scopeFiles),
         );
+    }
+
+    public function testAnalysesSourceFilesWithFactsRecordedByAnalysisNodeTraversal(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-php-file-finder');
+        mkdir($basePath . '/src');
+
+        file_put_contents($basePath . '/src/Foo.php', <<<'PHP'
+            <?php
+
+            return TRUE;
+            PHP);
+
+        $fileAnalyses = (new PhpFileFinder(['src/']))->fileAnalyses($basePath, Architecture::define());
+
+        $this->assertCount(1, $fileAnalyses);
+        $this->assertSame([[3, 'TRUE']], array_values($fileAnalyses)[0]->nonCanonicalKeywordConstants);
     }
 
     public function testIgnoresDuplicateScopeFiles(): void
