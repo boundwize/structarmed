@@ -2930,7 +2930,10 @@ PHP);
                 $basePath
             );
 
-            $this->assertStringContainsString(PHP_EOL . 'Info: Baseline: not configured.' . PHP_EOL, $this->withoutAnsi($notConfiguredOutput));
+            $this->assertStringContainsString(
+                PHP_EOL . 'Info: Baseline: not configured.' . PHP_EOL,
+                $this->withoutAnsi($notConfiguredOutput)
+            );
             $this->assertSame(0, $exitCode, $output);
             $this->assertStringContainsString(
                 PHP_EOL
