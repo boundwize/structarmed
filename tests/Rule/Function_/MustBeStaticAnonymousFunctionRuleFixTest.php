@@ -50,6 +50,10 @@ final class MustBeStaticAnonymousFunctionRuleFixTest extends TestCase
 (function (): void { foo(); })?->call(new stdClass());
 (fn () => foo())?->bindTo(new stdClass());
 (fn () => foo())?->call(new stdClass());
+\Closure::bind(?, new stdClass())(function (): void { foo(); });
+\Closure::bind(?, new stdClass())(fn () => foo());
+(function (): void { foo(); }) |> \Closure::bind(?, new stdClass());
+(fn () => foo()) |> \Closure::bind(?, new stdClass());
 PHP;
         file_put_contents($file, $code);
 

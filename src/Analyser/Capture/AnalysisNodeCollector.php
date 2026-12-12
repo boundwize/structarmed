@@ -41,6 +41,7 @@ use PhpParser\Node\Expr\BinaryOp\Coalesce;
 use PhpParser\Node\Expr\BinaryOp\Concat;
 use PhpParser\Node\Expr\BinaryOp\LogicalAnd;
 use PhpParser\Node\Expr\BinaryOp\LogicalOr;
+use PhpParser\Node\Expr\BinaryOp\Pipe;
 use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\ConstFetch;
@@ -197,6 +198,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      */
     private const NON_CLASS_NAME_ATTRIBUTE = 'structarmedNonClassName';
 
+    /** Marks an anonymous function that fills the placeholder of a partially applied Closure::bind(). */
+    private const OBJECT_BOUND_ATTRIBUTE = 'structarmedObjectBound';
+
     /**
      * Method names of the ReflectionClass object-construction APIs. Calling
      * one chained on a `new ReflectionClass(<resolvable class name>)` receiver
@@ -291,6 +295,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             ConstFetch::class     => true,
             Variable::class       => true,
             FuncCall::class       => true,
+            Pipe::class           => true,
             Exit_::class          => true,
             ShellExec::class      => true,
             Include_::class       => true,
@@ -1161,6 +1166,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 : $this->innermostActiveFunctionName(),
         );
 
+        $functionLikeAnalysis->requiresObjectBinding = $functionLike->hasAttribute(self::OBJECT_BOUND_ATTRIBUTE);
+
         $this->activeFunctionLikeAnalyses[] = $functionLikeAnalysis;
         $this->fileFunctionLikeAnalyses[]   = $functionLikeAnalysis;
     }
@@ -1523,6 +1530,11 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $name = $node->name;
 
             if (! $name instanceof Name) {
+                // `Closure::bind(?, $object)(fn () => 42)`: the anonymous
+                // function is an argument of this call, entered after it.
+                ObjectBoundAnonymousFunction::fromFuncCall($node)
+                    ?->setAttribute(self::OBJECT_BOUND_ATTRIBUTE, true);
+
                 return;
             }
 
@@ -1580,11 +1592,13 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         }
 
         // An attribute on a global constant (`#[Deprecated] const A = 1;`) is
-        // the one attribute outside every scope, and is still collected.
+        // the one attribute outside every scope, and is still collected. So is
+        // a pipe, which may bind the anonymous function on its left.
         if (
             $this->activeClassLikeAnalyses === []
             && $this->activeFunctionLikeAnalyses === []
             && ! $node instanceof Attribute
+            && ! $node instanceof Pipe
         ) {
             return;
         }
@@ -1657,6 +1671,14 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             ) {
                 $this->fileSyntaxAnalysis->attributesWithEmptyParentheses[] = [$node->getStartLine(), $attributeName];
             }
+
+            return;
+        }
+
+        // `(fn () => 42) |> Closure::bind(?, $object)`: entered before the
+        // anonymous function on its left.
+        if ($node instanceof Pipe) {
+            ObjectBoundAnonymousFunction::fromPipe($node)?->setAttribute(self::OBJECT_BOUND_ATTRIBUTE, true);
 
             return;
         }
