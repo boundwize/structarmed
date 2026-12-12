@@ -758,6 +758,19 @@ final class FileAnalysisProviderTest extends TestCase
         $this->assertSame($hasSideEffects, $fileAnalysis->hasSideEffects);
     }
 
+    public function testAnalysesContentsWithoutParsingTheFile(): void
+    {
+        $file = $this->source("\xEF\xBB\xBF<?php echo '\xFF'; class {");
+
+        $fileAnalysis = (new FileAnalysisProvider())->analyseContents($file);
+
+        $this->assertSame(Path::normalise($file, canonicalise: true), $fileAnalysis->file);
+        $this->assertTrue($fileAnalysis->hasUtf8Bom);
+        $this->assertFalse($fileAnalysis->hasValidUtf8);
+        $this->assertFalse($fileAnalysis->hasValidAst);
+        $this->assertNull($fileAnalysis->invalidPhpTagLine);
+    }
+
     public function testAnalyseFilesCarriesFactsRecordedByAnalysisNodeTraversal(): void
     {
         $file = $this->source(<<<'PHP'

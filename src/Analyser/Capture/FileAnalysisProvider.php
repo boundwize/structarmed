@@ -225,6 +225,26 @@ final class FileAnalysisProvider
         return $fileAnalysis;
     }
 
+    /**
+     * Analyses the facts the contents alone answer. The file is not parsed, so only
+     * `hasUtf8Bom` and `hasValidUtf8` are known and every AST fact keeps its empty value.
+     */
+    public function analyseContents(string $file): FileAnalysis
+    {
+        $code = (string) file_get_contents($file);
+
+        return new FileAnalysis(
+            file: Path::normalise($file, canonicalise: true),
+            hasUtf8Bom: Utf8Encoding::hasBom($code),
+            hasValidUtf8: Utf8Encoding::isValid($code),
+            invalidPhpTagLine: null,
+            hasValidAst: false,
+            declaresSymbols: false,
+            hasSideEffects: false,
+            sideEffectLine: 1,
+        );
+    }
+
     /** @return array<Node>|null */
     public function ast(string $file, bool $retainForAnalysis = true): ?array
     {

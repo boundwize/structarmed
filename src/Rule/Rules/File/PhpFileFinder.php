@@ -99,6 +99,25 @@ final readonly class PhpFileFinder
     }
 
     /**
+     * Analyses the configured PHP source files from their contents alone, for a rule that reads
+     * the encoding facts only and is evaluated outside the analyser; no file is parsed.
+     *
+     * @param list<string> $skipPaths
+     * @return array<string, FileAnalysis> Keyed by file.
+     */
+    public function fileContentAnalyses(string $basePath, Architecture $architecture, array $skipPaths = []): array
+    {
+        $fileAnalysisProvider = new FileAnalysisProvider();
+        $fileAnalyses         = [];
+
+        foreach ($this->files($basePath, $architecture, $skipPaths) as $file) {
+            $fileAnalyses[$file] = $fileAnalysisProvider->analyseContents($file);
+        }
+
+        return $fileAnalyses;
+    }
+
+    /**
      * Selects configured PHP source files from an already discovered candidate set.
      *
      * @param list<string> $scopeFiles
