@@ -70,6 +70,8 @@ final class Psr4NamespaceRule implements RuleInterface, ProjectRuleInterface
             return null;
         }
 
+        arsort($expectedClassNames);
+
         $expectedClassName = array_key_first($expectedClassNames);
         $format            = preg_match(self::CLASS_NAME_PATTERN, $expectedClassName) === 1
             ? '%s [%s] must match PSR-4 class [%s]'
@@ -120,8 +122,6 @@ final class Psr4NamespaceRule implements RuleInterface, ProjectRuleInterface
                 }
             }
         }
-
-        arsort($candidates);
 
         return $candidates;
     }
