@@ -55,8 +55,23 @@ The extension remains configured in `phpunit.xml`, but it does not analyse anyth
 The report, warning lines and progress bar follow PHPUnit's own color setting: the `--colors` option, or the `colors` attribute of `phpunit.xml`:
 
 ```bash
+# colors only when the terminal supports them, same as a bare --colors
+vendor/bin/phpunit --colors=auto
+
+# always colors, also when the output is piped or redirected
+vendor/bin/phpunit --colors=always
+
+# never colors
 vendor/bin/phpunit --colors=never
 ```
+
+In `phpunit.xml`, `colors="true"` means `auto` and `colors="false"` means `never`:
+
+```xml
+<phpunit colors="true">
+```
+
+The option wins over the attribute.
 
 PHPUnit prints without colors by default. If you set neither the `--colors` option nor the `colors` attribute, StructArmed prints without colors too.
 
