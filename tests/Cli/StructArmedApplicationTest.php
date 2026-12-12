@@ -2994,6 +2994,8 @@ class Baz
 
 PHP);
 
+            $staleBaseline = (string) file_get_contents($basePath . '/structarmed-baseline.php');
+
             [$exitCode, $output] = $this->runApplication([...$analyse, '--prune-baseline'], $basePath);
             $prunedBaseline      = (string) file_get_contents($basePath . '/structarmed-baseline.php');
 
@@ -3001,7 +3003,15 @@ PHP);
                 [...$analyse, '--prune-baseline', '--baseline-info'],
                 $basePath
             );
-            [, $jsonOutput]   = $this->runApplication(
+
+            // The info line tells what the baseline held before the prune.
+            file_put_contents($basePath . '/structarmed-baseline.php', $staleBaseline);
+
+            [, $infoOutput] = $this->runApplication(
+                [...$analyse, '--prune-baseline', '--baseline-info'],
+                $basePath
+            );
+            [, $jsonOutput] = $this->runApplication(
                 [...$analyse, '--prune-baseline', '--report=json'],
                 $basePath
             );
@@ -3038,6 +3048,14 @@ PHP, $prunedBaseline);
                     . 'Pruned baseline [structarmed-baseline.php]: 0 violations no longer found removed.'
                     . PHP_EOL,
                 $secondOutput
+            );
+            $this->assertStringEndsWith(
+                PHP_EOL
+                    . 'Warning: Baseline [structarmed-baseline.php]: 1 violation filtered out, 1 no longer found.'
+                    . PHP_EOL . PHP_EOL
+                    . 'Pruned baseline [structarmed-baseline.php]: 1 violation no longer found removed.'
+                    . PHP_EOL,
+                $this->withoutAnsi($infoOutput)
             );
             $this->assertStringNotContainsString('Pruned baseline', $jsonOutput);
             $this->assertIsArray(json_decode($jsonOutput, true));
