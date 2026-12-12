@@ -246,20 +246,20 @@ final readonly class Analyser
                     $this->mergedSkipPaths($globalSkipPaths, $ruleSkipPaths[$key] ?? []),
                 );
             }
-        }
 
-        // File rules have consumed the syntax facts. Keep only the node and
-        // usage data needed by the remaining analysis passes.
-        $extractionResult = new ExtractionResult(
-            $classNodes,
-            [],
-            $extractionResult->anonymousClassNodes,
-            $extractionResult->fileReferences,
-            $extractionResult->fileInstantiations,
-            $extractionResult->functionNodes,
-            $extractionResult->anonymousFunctionNodes,
-        );
-        unset($fileAnalyses);
+            // File rules have consumed the syntax facts. Keep only the node and
+            // usage data needed by the remaining analysis passes.
+            $extractionResult = new ExtractionResult(
+                $classNodes,
+                [],
+                $extractionResult->anonymousClassNodes,
+                $extractionResult->fileReferences,
+                $extractionResult->fileInstantiations,
+                $extractionResult->functionNodes,
+                $extractionResult->anonymousFunctionNodes,
+            );
+            unset($fileAnalyses);
+        }
 
         // Node rules may query inheritance and resolved function calls.
         // Declarative ruleset checks use separate dependency resolution.
