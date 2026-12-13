@@ -13,6 +13,8 @@ use PhpParser\NodeVisitor\NameResolver;
  * leaveNode() call for every AST node.
  *
  * @internal
+ *
+ * @phpstan-import-type TraversalShortcut from AnalysisNodeCollector
  */
 final class AnalysisNodeVisitor extends NameResolver
 {
@@ -26,6 +28,12 @@ final class AnalysisNodeVisitor extends NameResolver
         parent::enterNode($node);
 
         return $this->collector->enterNode($node);
+    }
+
+    /** @return array<class-string<Node>, TraversalShortcut> */
+    public function getTraversalShortcuts(): array
+    {
+        return $this->collector->getTraversalShortcuts();
     }
 
     public function leaveNode(Node $node): null

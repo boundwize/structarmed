@@ -31,6 +31,7 @@ use PhpParser\ConstExprEvaluationException;
 use PhpParser\ConstExprEvaluator;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
+use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Attribute;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\ArrowFunction;
@@ -85,6 +86,7 @@ use PhpParser\Node\Stmt\Echo_;
 use PhpParser\Node\Stmt\ElseIf_;
 use PhpParser\Node\Stmt\Enum_;
 use PhpParser\Node\Stmt\EnumCase;
+use PhpParser\Node\Stmt\Expression;
 use PhpParser\Node\Stmt\For_;
 use PhpParser\Node\Stmt\Foreach_;
 use PhpParser\Node\Stmt\Function_;
@@ -99,6 +101,7 @@ use PhpParser\Node\Stmt\Unset_;
 use PhpParser\Node\Stmt\Use_;
 use PhpParser\Node\Stmt\While_;
 use PhpParser\Node\UnionType;
+use PhpParser\Node\VarLikeIdentifier;
 use PhpParser\NodeVisitor;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\Token;
@@ -137,9 +140,34 @@ use function substr;
  * the last visitor may return it: keep the collector last.
  *
  * @internal
+ *
+ * @phpstan-type TraversalShortcut bool|array{enter: bool, children: list<string>}
  */
 final class AnalysisNodeCollector extends NodeVisitorAbstract
 {
+    /**
+     * Nodes on which NameResolver does no work, with their single-node child
+     * properties in PHP-Parser order. Scalar/null values are ignored, including
+     * a plain variable's string name. Unlisted classes use the full traversal.
+     * getTraversalShortcuts() derives callbacks from the collector's dispatch
+     * lists, so adding a handler does not require updating this table.
+     *
+     * @var array<class-string<Node>, list<string>>
+     */
+    private const TRAVERSAL_CHILDREN = [
+        Identifier::class        => [],
+        VarLikeIdentifier::class => [],
+        Name::class              => [],
+        FullyQualified::class    => [],
+        String_::class           => [],
+        Int_::class              => [],
+        Float_::class            => [],
+        Variable::class          => ['name'],
+        Arg::class               => ['value'],
+        ArrayItem::class         => ['key', 'value'],
+        Expression::class        => ['expr'],
+    ];
+
     private const SUPERGLOBALS = [
         '_GET'     => true,
         '_POST'    => true,
@@ -454,6 +482,28 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $this->leaveNodes = $withFileReferences
             ? self::LEAVE_NODES
             : array_diff_key(self::LEAVE_NODES, self::REFERENCE_ONLY_NODES);
+    }
+
+    /**
+     * A boolean describes a leaf: true enters it, false skips it entirely.
+     * Child-bearing nodes retain their entry flag and ordered child properties.
+     *
+     * @return array<class-string<Node>, TraversalShortcut>
+     */
+    public function getTraversalShortcuts(): array
+    {
+        $shortcuts = [];
+
+        // A leave handler requires the full callback lifecycle.
+        foreach (array_diff_key(self::TRAVERSAL_CHILDREN, $this->leaveNodes) as $nodeClass => $children) {
+            $enter = isset($this->enterNodes[$nodeClass]);
+
+            $shortcuts[$nodeClass] = $children === []
+                ? $enter
+                : ['enter' => $enter, 'children' => $children];
+        }
+
+        return $shortcuts;
     }
 
     /** @param array<Token> $tokens The file's token stream, for the facts its AST does not carry */
