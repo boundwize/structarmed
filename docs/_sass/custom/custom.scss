@@ -575,3 +575,50 @@ tr:has(> td > a[id]:target) {
   outline: 2px solid var(--sa-link);
   outline-offset: -1px;
 }
+
+.recipe-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  margin-top: 1.5rem;
+}
+
+.recipe-tabs > input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.recipe-tabs > label {
+  padding: 0.5rem 1rem;
+  border-bottom: 2px solid transparent;
+  color: var(--sa-muted);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.recipe-tabs > label:hover {
+  color: var(--sa-strong);
+}
+
+.recipe-tabs > input:checked + label {
+  border-bottom-color: var(--sa-nav-link);
+  color: var(--sa-strong);
+}
+
+.recipe-tabs > input:focus-visible + label {
+  outline: 2px solid var(--sa-link);
+  outline-offset: -2px;
+}
+
+.recipe-tab-panel {
+  display: none;
+  order: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 1rem 0;
+  border-top: 1px solid var(--sa-border);
+}
+
+.recipe-tabs > input:checked + label + .recipe-tab-panel {
+  display: block;
+}
