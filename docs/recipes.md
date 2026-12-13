@@ -24,7 +24,7 @@ So the scope of a rule is only a choice of layer name:
 // Only the code of the Domain layer.
 ->rule('domain.must_be_final', new MustBeFinalRule(layer: 'Domain'))
 
-// All the scanned source.
+// All the code of the Source layer.
 ->rule('source.must_be_final', new MustBeFinalRule(layer: 'Source'))
 ```
 
@@ -51,7 +51,7 @@ Layers can overlap, so rules stack. Register the broad rule on `Source` and the 
 
 **Put each rule at the widest scope where it holds**
 
-A rule that is true for the whole project belongs on `Source`. Repeated per layer, a new layer stays unguarded until someone remembers to add the rule:
+A rule that applies to the whole source scope belongs on `Source`. A layer added inside that scope later is covered without registering the rule again:
 
 ```diff
 -->rule('application.must_be_final', new MustBeFinalRule(layer: 'Application'))
