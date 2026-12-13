@@ -19,6 +19,7 @@ use PhpParser\Node\Expr\BinaryOp\BooleanAnd;
 use PhpParser\Node\Expr\BinaryOp\BooleanOr;
 use PhpParser\Node\Expr\BinaryOp\LogicalAnd;
 use PhpParser\Node\Expr\BinaryOp\LogicalOr;
+use PhpParser\Node\Expr\BinaryOp\Pipe;
 use PhpParser\Node\Expr\BooleanNot;
 use PhpParser\Node\Expr\Eval_;
 use PhpParser\Node\Expr\Exit_;
@@ -621,15 +622,30 @@ final class FileAnalysisProvider
      * longer reads as `define`. An unqualified call inside a namespace keeps its name
      * and falls back to the global built-in as PHP does at runtime, unless the file
      * declares that function in the namespace itself. A partial application, such as
-     * `define('X', ?)` or `define(...)`, only creates a closure: it calls nothing.
+     * `define('X', ?)` or `define(...)`, only creates a closure: it calls nothing,
+     * unless it is invoked on the spot, as `define('X', ?)(1)` or `1 |> define('X', ?)`.
      */
     private function isGlobalFunctionCall(Expr $expr, string $function): bool
     {
+        $invokesPartialApplication = false;
+
+        if ($expr instanceof Pipe) {
+            $expr                      = $expr->right;
+            $invokesPartialApplication = true;
+        } elseif (
+            $expr instanceof FuncCall
+            && $expr->name instanceof FuncCall
+            && ! $expr->isPartialFunctionApplication()
+        ) {
+            $expr                      = $expr->name;
+            $invokesPartialApplication = true;
+        }
+
         if (
             ! $expr instanceof FuncCall
             || ! $expr->name instanceof Name
             || $expr->name->toLowerString() !== $function
-            || $expr->isPartialFunctionApplication()
+            || $expr->isPartialFunctionApplication() !== $invokesPartialApplication
         ) {
             return false;
         }

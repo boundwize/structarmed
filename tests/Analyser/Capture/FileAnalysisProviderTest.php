@@ -742,6 +742,20 @@ final class FileAnalysisProviderTest extends TestCase
             false,
             true,
         ];
+        // Invoked on the spot, the partial application does declare the constant.
+        yield 'invoked define() with placeholder' => ["define('X', ?)(1);", true, false];
+        yield 'invoked first-class callable define()' => ["define(...)('X', 1);", true, false];
+        yield 'piped define() with placeholder' => ["1 |> define('X', ?);", true, false];
+        yield 'guarded invoked define() with placeholder' => ["defined('X') || define('X', ?)(1);", true, false];
+        yield 'invoked define() with include argument' => ["define('X', ?)(include 'config.php');", true, true];
+        yield 'imported invoked define() in a namespace' => [
+            "namespace App;\nuse function Vendor\\define;\ndefine('X', ?)(1);",
+            false,
+            true,
+        ];
+        yield 'define() placeholder invoked into another placeholder' => ["define('X', ?)(?);", false, true];
+        yield 'piped define() without placeholder' => ["1 |> define('X', 2);", false, true];
+        yield 'invoked result of define()' => ["define('X', 1)();", false, true];
     }
 
     #[DataProvider('defineStatementProvider')]
