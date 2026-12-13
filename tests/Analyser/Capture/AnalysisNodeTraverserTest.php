@@ -10,14 +10,18 @@ use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeVisitor;
 use Boundwize\StructArmed\LayerResolver\Resolvers\NamespaceLayerResolver;
 use PhpParser\Node;
 use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\CoversMethod;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 use function sprintf;
 
 #[CoversClass(AnalysisNodeTraverser::class)]
+#[CoversClass(AnalysisNodeVisitor::class)]
+#[CoversMethod(AnalysisNodeCollector::class, 'getTraversalShortcuts')]
 final class AnalysisNodeTraverserTest extends TestCase
 {
     private const BASE_PATH = '/structarmed-test-project';
@@ -129,15 +133,15 @@ PHP;
         bool $withFileReferences,
     ): void {
         [$expectedAst, $expectedCollector] = $this->traverse(
-            static fn (AnalysisNodeVisitor $analysisNodeVisitor): NodeTraverser
-                => new NodeTraverser($analysisNodeVisitor),
+            static fn (AnalysisNodeCollector $collector): NodeTraverser
+                => new NodeTraverser(new NameResolver(), $collector),
             $withFileAnalysis,
             $withSignatures,
             $withFileReferences,
         );
         [$ast, $analysisNodeCollector]     = $this->traverse(
-            static fn (AnalysisNodeVisitor $analysisNodeVisitor): AnalysisNodeTraverser
-                => new AnalysisNodeTraverser($analysisNodeVisitor),
+            static fn (AnalysisNodeCollector $collector): AnalysisNodeTraverser
+                => new AnalysisNodeTraverser(new AnalysisNodeVisitor($collector)),
             $withFileAnalysis,
             $withSignatures,
             $withFileReferences,
@@ -166,7 +170,7 @@ PHP;
     }
 
     /**
-     * @param callable(AnalysisNodeVisitor): (NodeTraverser|AnalysisNodeTraverser) $makeTraverser
+     * @param callable(AnalysisNodeCollector): (NodeTraverser|AnalysisNodeTraverser) $makeTraverser
      * @return array{Node[], AnalysisNodeCollector}
      */
     private function traverse(
@@ -186,7 +190,7 @@ PHP;
         );
         $analysisNodeCollector->setCurrentFile(self::FILE, $parser->getTokens());
 
-        $traverser = $makeTraverser(new AnalysisNodeVisitor($analysisNodeCollector));
+        $traverser = $makeTraverser($analysisNodeCollector);
 
         return [$traverser->traverse($ast), $analysisNodeCollector];
     }
