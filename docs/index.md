@@ -56,3 +56,4 @@ StructArmed turns architecture decisions into executable checks. Start with pres
 - [PHPUnit Extension](phpunit-extension/) explains how to fail your test suite on architecture violations.
 - [Cache](cache/) covers analysis cache configuration.
 - [Baselines](baselines/) covers legacy-project adoption without hiding new violations.
+- [Recipes](recipes/) collects tips and tricks, common use cases, best practices, and edge cases.
