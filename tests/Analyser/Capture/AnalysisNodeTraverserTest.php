@@ -57,6 +57,8 @@ final class Order extends Aggregate implements Payable, Ships
 
     public function pay(Money|int $amount, callable ...$listeners): static
     {
+        $this->send(items: [Currency::class => new Discount(0.5), ...$listeners]);
+        $dynamic = ${format($amount)};
         [, $second] = [1, 2];
         ['key' => $value] = ['key' => LIMIT];
 
