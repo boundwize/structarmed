@@ -276,6 +276,105 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
         }
     }
 
+    public function testPassesInvokedPartialDefineConstantNextToClass(): void
+    {
+        $basePath = $this->makeTempDir();
+
+        try {
+            mkdir($basePath . '/src');
+            file_put_contents(
+                $basePath . '/src/Foo.php',
+                <<<'PHP'
+                <?php
+
+                namespace App;
+
+                define('APP_ENV', ?)('production');
+                '1.2.3' |> \define('APP_VERSION', ?);
+                defined('APP_NAME') || define(...)('APP_NAME', 'app');
+
+                class Bootstrap {}
+                PHP
+            );
+
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
+                $basePath,
+                Architecture::define()
+            );
+
+            $this->assertSame([], $violations);
+        } finally {
+            unlink($basePath . '/src/Foo.php');
+            rmdir($basePath . '/src');
+            rmdir($basePath);
+        }
+    }
+
+    public function testViolatesInvokedPartialDefineConstantNextToSideEffect(): void
+    {
+        $basePath = $this->makeTempDir();
+
+        try {
+            mkdir($basePath . '/src');
+            file_put_contents(
+                $basePath . '/src/Foo.php',
+                <<<'PHP'
+                <?php
+
+                define('APP_ENV', ?)('production');
+
+                echo APP_ENV;
+                PHP
+            );
+
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
+                $basePath,
+                Architecture::define()
+            );
+
+            $this->assertCount(1, $violations);
+            $this->assertSame(5, $violations[0]->line);
+        } finally {
+            unlink($basePath . '/src/Foo.php');
+            rmdir($basePath . '/src');
+            rmdir($basePath);
+        }
+    }
+
+    public function testViolatesUninvokedPartialDefineNextToClass(): void
+    {
+        $basePath = $this->makeTempDir();
+
+        try {
+            mkdir($basePath . '/src');
+            file_put_contents(
+                $basePath . '/src/Foo.php',
+                <<<'PHP'
+                <?php
+
+                class Bootstrap {}
+
+                define('APP_ENV', ?)(?);
+                PHP
+            );
+
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
+                $basePath,
+                Architecture::define()
+            );
+
+            $this->assertCount(1, $violations);
+            $this->assertSame(5, $violations[0]->line);
+        } finally {
+            unlink($basePath . '/src/Foo.php');
+            rmdir($basePath . '/src');
+            rmdir($basePath);
+        }
+    }
+
     public function testViolatesImportedDefineFunctionNextToClass(): void
     {
         $basePath = $this->makeTempDir();
