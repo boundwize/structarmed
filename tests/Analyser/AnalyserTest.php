@@ -1440,6 +1440,45 @@ final class AnalyserTest extends TestCase
         );
     }
 
+    public function testMustBeUsedFunctionRuleHandlesRepeatedReferencesAcrossFiles(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/functions.php' => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                function shared(): void {}
+                function firstOnly(): void {}
+                function secondOnly(): void {}
+                function unused(): void {}
+                PHP,
+            'src/first.php'     => <<<'PHP'
+                <?php
+
+                \App\shared();
+                \App\firstOnly();
+                PHP,
+            'src/second.php'    => <<<'PHP'
+                <?php
+
+                \App\shared();
+                \App\secondOnly();
+                PHP,
+        ]);
+
+        $architecture = Architecture::define()
+            ->withPreset(Preset::YAGNI(sourcePaths: ['src/']));
+
+        $violations = (new Analyser($basePath))
+            ->analyse($architecture, [], null, AnalyserOptions::sequential())
+            ->forRule(YagniPreset::FUNCTION_MUST_BE_USED);
+
+        // Skipping an already-seen reference must still process the later
+        // references in that file, including its unique function call.
+        $this->assertSame(['App\\unused'], $this->violationClassNames($violations));
+    }
+
     public function testMustBeUsedFunctionRuleIgnoresFunctionExistsGuardName(): void
     {
         $basePath = $this->makeTempProject([

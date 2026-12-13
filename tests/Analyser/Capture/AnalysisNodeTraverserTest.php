@@ -10,11 +10,18 @@ use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeVisitor;
 use Boundwize\StructArmed\LayerResolver\Resolvers\NamespaceLayerResolver;
 use PhpParser\Node;
 use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\CoversMethod;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function sprintf;
+
 #[CoversClass(AnalysisNodeTraverser::class)]
+#[CoversClass(AnalysisNodeVisitor::class)]
+#[CoversMethod(AnalysisNodeCollector::class, 'getTraversalShortcuts')]
 final class AnalysisNodeTraverserTest extends TestCase
 {
     private const BASE_PATH = '/structarmed-test-project';
@@ -37,6 +44,9 @@ use function strlen;
 
 use const App\Support\LIMIT;
 
+#[Flag()]
+const MODE = TRUE;
+
 #[Entity(name: 'order')]
 final class Order extends Aggregate implements Payable, Ships
 {
@@ -58,6 +68,11 @@ final class Order extends Aggregate implements Payable, Ships
     public function pay(Money|int $amount, callable ...$listeners): static
     {
         $this->send(items: [Currency::class => new Discount(0.5), ...$listeners]);
+        $class = 'App\\Support\\' . ('Mon' . 'ey');
+        $instance = new $class();
+        $callback = fn () => self::pay($amount, ...$listeners);
+        $bound = $callback->bindTo($this);
+        $reflected = (new \ReflectionClass(Money::class))->newInstance();
         $dynamic = ${format($amount)};
         [, $second] = [1, 2];
         ['key' => $value] = ['key' => LIMIT];
@@ -81,7 +96,7 @@ final class Order extends Aggregate implements Payable, Ships
         }
 
         foreach ($listeners as $index => $listener) {
-            $listener($callback(), \E_ALL, $index);
+            $listener($callback(), \E_ALL, $index, $_SERVER['REQUEST_URI']);
         }
 
         return $this;
@@ -102,17 +117,34 @@ function helper(Order $order): Status
 {
     return Status::Paid;
 }
+
+if (! \function_exists('App\\Domain\\' . ('opt' . 'ional'))) {
+    function optional(): void
+    {
+        echo TRUE, 10_000, 0.5;
+    }
+}
 PHP;
 
-    public function testTraversesLikePhpParserNodeTraverser(): void
-    {
+    #[DataProvider('provideCollectionModes')]
+    public function testTraversesLikePhpParserNodeTraverser(
+        bool $withFileAnalysis,
+        bool $withSignatures,
+        bool $withFileReferences,
+    ): void {
         [$expectedAst, $expectedCollector] = $this->traverse(
-            static fn (AnalysisNodeVisitor $analysisNodeVisitor): NodeTraverser
-                => new NodeTraverser($analysisNodeVisitor),
+            static fn (AnalysisNodeCollector $collector): NodeTraverser
+                => new NodeTraverser(new NameResolver(), $collector),
+            $withFileAnalysis,
+            $withSignatures,
+            $withFileReferences,
         );
         [$ast, $analysisNodeCollector]     = $this->traverse(
-            static fn (AnalysisNodeVisitor $analysisNodeVisitor): AnalysisNodeTraverser
-                => new AnalysisNodeTraverser($analysisNodeVisitor),
+            static fn (AnalysisNodeCollector $collector): AnalysisNodeTraverser
+                => new AnalysisNodeTraverser(new AnalysisNodeVisitor($collector)),
+            $withFileAnalysis,
+            $withSignatures,
+            $withFileReferences,
         );
 
         $this->assertNotSame([], $analysisNodeCollector->getClassNodes());
@@ -120,22 +152,45 @@ PHP;
         $this->assertEquals($expectedCollector, $analysisNodeCollector);
     }
 
+    /** @return iterable<string, array{bool, bool, bool}> */
+    public static function provideCollectionModes(): iterable
+    {
+        foreach ([false, true] as $withFileAnalysis) {
+            foreach ([false, true] as $withSignatures) {
+                foreach ([false, true] as $withFileReferences) {
+                    yield sprintf(
+                        'file analysis: %d, signatures: %d, references: %d',
+                        $withFileAnalysis,
+                        $withSignatures,
+                        $withFileReferences,
+                    ) => [$withFileAnalysis, $withSignatures, $withFileReferences];
+                }
+            }
+        }
+    }
+
     /**
-     * @param callable(AnalysisNodeVisitor): (NodeTraverser|AnalysisNodeTraverser) $makeTraverser
+     * @param callable(AnalysisNodeCollector): (NodeTraverser|AnalysisNodeTraverser) $makeTraverser
      * @return array{Node[], AnalysisNodeCollector}
      */
-    private function traverse(callable $makeTraverser): array
-    {
+    private function traverse(
+        callable $makeTraverser,
+        bool $withFileAnalysis,
+        bool $withSignatures,
+        bool $withFileReferences,
+    ): array {
         $parser = (new ParserFactory())->createForNewestSupportedVersion();
         $ast    = $parser->parse(self::CODE) ?? [];
 
         $analysisNodeCollector = new AnalysisNodeCollector(
             new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH),
-            withSignatures: true,
+            withFileAnalysis: $withFileAnalysis,
+            withSignatures: $withSignatures,
+            withFileReferences: $withFileReferences,
         );
         $analysisNodeCollector->setCurrentFile(self::FILE, $parser->getTokens());
 
-        $traverser = $makeTraverser(new AnalysisNodeVisitor($analysisNodeCollector));
+        $traverser = $makeTraverser($analysisNodeCollector);
 
         return [$traverser->traverse($ast), $analysisNodeCollector];
     }
