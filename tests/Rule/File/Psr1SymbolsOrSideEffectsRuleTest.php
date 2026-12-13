@@ -289,7 +289,10 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
 
                 namespace App;
 
+                use function define as declareConstant;
+
                 define('APP_ENV', ?)('production');
+                declareConstant('APP_DEBUG', ?)(false);
                 '1.2.3' |> \define('APP_VERSION', ?);
                 defined('APP_NAME') || define(...)('APP_NAME', 'app');
 
@@ -325,6 +328,38 @@ final class Psr1SymbolsOrSideEffectsRuleTest extends TestCase
                 define('APP_ENV', ?)('production');
 
                 echo APP_ENV;
+                PHP
+            );
+
+            $violations = $this->evaluateFileRule(
+                new Psr1SymbolsOrSideEffectsRule(['src/']),
+                $basePath,
+                Architecture::define()
+            );
+
+            $this->assertCount(1, $violations);
+            $this->assertSame(5, $violations[0]->line);
+        } finally {
+            unlink($basePath . '/src/Foo.php');
+            rmdir($basePath . '/src');
+            rmdir($basePath);
+        }
+    }
+
+    public function testViolatesInvokedPartialDefineWithEffectfulArgumentNextToClass(): void
+    {
+        $basePath = $this->makeTempDir();
+
+        try {
+            mkdir($basePath . '/src');
+            file_put_contents(
+                $basePath . '/src/Foo.php',
+                <<<'PHP'
+                <?php
+
+                class Bootstrap {}
+
+                define('APP_CONFIG', ?)(include 'config.php');
                 PHP
             );
 
