@@ -224,7 +224,7 @@ With the configuration above:
 
 Like `AncestorMatcher`, it takes several names and matches when the class-like carries any of them. The attributes are read from the scanned files as names, so the attribute class itself may live outside the scanned paths. `$classNode->hasAttribute(Exported::class)` gives the same check to a custom matcher or rule.
 
-A matcher only receives named class-likes: classes, interfaces, traits, and enums, each as a `ClassNode`. Functions, closures, arrow functions, and anonymous classes are never passed to a matcher, so they keep their path-based and pattern-based layers, also when declared inside a matched class: a closure in `class User extends Model` is not in `Model`.
+A matcher only receives named class-likes: classes, interfaces, traits, and enums, each as a `ClassNode`. Functions, closures, arrow functions, and anonymous classes are never passed to a matcher, so they keep their path-based and pattern-based layers, also when declared inside a matched class: a closure in `class User extends Model` does not join `Model` through the matcher, though a path or pattern registered under the same layer name can still include it.
 
 ### How Matched Layers Combine With Other Layers
 
@@ -314,16 +314,16 @@ Same-layer dependencies are always allowed regardless of the ruleset.
 
 ### What A Ruleset Checks
 
-A ruleset checks dependencies from one named class-like to another: classes, interfaces, traits, and enums. This holds however the layer is defined: by path, by class name, or by a matcher.
+A ruleset checks the dependencies recorded for each named class-like: a class, interface, trait, or enum. The ruleset entry for its primary layer determines which dependencies are allowed. This holds however the layer is defined: by path, by name, or by a matcher.
 
-| Code in a layer the ruleset restricts | Checked |
+| Code whose primary layer the ruleset restricts | Checked |
 |---|---|
 | A class, interface, trait, or enum | Yes |
-| A closure, arrow function, or anonymous class declared inside one of those | Yes, as a dependency of the enclosing class |
+| A closure, arrow function, or anonymous class declared inside one of those | Its dependencies are checked as part of the enclosing class, using that class's primary layer |
 | A named function | No |
 | A closure, arrow function, or anonymous class declared outside any named class-like, such as in a function or at file level | No |
 
-On the other side, only a dependency on a scanned class-like can break the ruleset. A call to a function of another layer does not.
+Dependency targets do not have to be scanned class-likes. An unscanned dependency can resolve to a layer through `layerPattern()`. Recorded function calls and constant references, including imported functions and constants, can also break the ruleset when their names match a layer pattern. Their declaration files are not used to resolve path-based dependency layers. Dependencies that resolve to no layer are allowed.
 
 ```php
 namespace App\Domain;
@@ -332,7 +332,8 @@ use App\Infrastructure\Mailer;
 
 use function App\Infrastructure\send_mail;
 
-// With ->ruleset(['Domain' => []]) and App\Infrastructure in its own layer:
+// With layerPattern() mapping App\Domain\ to Domain and
+// App\Infrastructure\ to Infrastructure, and ->ruleset(['Domain' => []]):
 
 final class Invoice
 {
@@ -341,7 +342,7 @@ final class Invoice
         // Violation, reported for Invoice.
         $send = static fn () => new Mailer();
 
-        // Not checked: a function, not a class-like.
+        // Also a violation: the imported function name matches Infrastructure.
         send_mail();
     }
 }
