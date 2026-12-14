@@ -141,6 +141,12 @@ With the configuration above:
 - `class UserRepository implements RepositoryInterface` resolves to `Repository`, and so do a class extending `UserRepository` and an interface extending `RepositoryInterface`.
 - `RepositoryInterface` itself does not: the ancestor is not its own descendant. To put it in the layer too, register the same layer name with `layerPattern('Repository', '/^App\\\\Repository\\\\RepositoryInterface$/')`.
 
+Pass several names when one layer has more than one base class or interface. A class-like matches when it descends from any of them:
+
+```php
+->layerMatcher('Model', new AncestorMatcher(Model::class, Pivot::class))
+```
+
 The parent chain is read from the scanned files. No class is loaded and no Reflection is used, so `Model::class` in the config is only a name. A parent declared outside the scanned paths, such as a vendor class, is known by name, but what it extends in turn is not: `class Trend extends Laravel\Nova\Metrics\Trend` matches `new AncestorMatcher(Trend::class)`, not `new AncestorMatcher(Metric::class)`.
 
 Matchers see named classes, interfaces, traits, and enums. Functions, closures, and anonymous classes keep their path-based layers.

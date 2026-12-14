@@ -52,6 +52,55 @@ final class AncestorMatcherTest extends TestCase
     }
 
     /**
+     * @param list<string> $ancestors
+     */
+    #[DataProvider('provideAncestorLists')]
+    public function testMatchesAnyOfMultipleAncestors(bool $expected, array $ancestors): void
+    {
+        $classNode = new ClassNode(
+            className:   'Acme\Subject',
+            file:        '/src/Subject.php',
+            line:        1,
+            layer:       null,
+            extends:     'Acme\Pivot',
+            isAbstract:  false,
+            isFinal:     false,
+            isInterface: false,
+            isReadonly:  false,
+            implements:  ['Acme\Repository'],
+        );
+
+        $this->assertSame($expected, (new AncestorMatcher(...$ancestors))->matches($classNode));
+    }
+
+    /**
+     * @return iterable<string, array{expected: bool, ancestors: list<string>}>
+     */
+    public static function provideAncestorLists(): iterable
+    {
+        yield 'first ancestor matches' => [
+            'expected'  => true,
+            'ancestors' => ['Acme\Pivot', 'Acme\Model'],
+        ];
+        yield 'last ancestor matches' => [
+            'expected'  => true,
+            'ancestors' => ['Acme\Model', 'Acme\Command', 'Acme\Pivot'],
+        ];
+        yield 'class and interface ancestors mixed' => [
+            'expected'  => true,
+            'ancestors' => ['Acme\Model', 'Acme\Repository'],
+        ];
+        yield 'no ancestor matches' => [
+            'expected'  => false,
+            'ancestors' => ['Acme\Model', 'Acme\Command'],
+        ];
+        yield 'no ancestors given' => [
+            'expected'  => false,
+            'ancestors' => [],
+        ];
+    }
+
+    /**
      * @return iterable<string, array<string, mixed>>
      */
     public static function provideClassNodes(): iterable
