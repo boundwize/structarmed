@@ -320,7 +320,7 @@ A ruleset checks the dependencies recorded for each named class-like: a class, i
 |---|---|
 | A class, interface, trait, or enum | Yes |
 | A closure, arrow function, or anonymous class declared inside one of those | Its dependencies are checked as part of the enclosing class, using that class's primary layer |
-| A named function | No |
+| A named function | Not independently; if declared inside a class method, its dependencies are checked as part of the enclosing class, using that class's primary layer |
 | A closure, arrow function, or anonymous class declared outside any named class-like, such as in a function or at file level | No |
 
 Dependency targets do not have to be scanned class-likes. An unscanned dependency can resolve to a layer through `layerPattern()`. Recorded function calls and constant references, including imported functions and constants, can also break the ruleset when their names match a layer pattern. Their declaration files are not used to resolve path-based dependency layers. Dependencies that resolve to no layer are allowed.
