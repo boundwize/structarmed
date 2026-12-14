@@ -17,7 +17,7 @@ use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
  *
  * Example:
  *   new AttributeMatcher(Exported::class)
- *   `#[Exported] final class CourseApi {}` matches;
+ *   `#[Exported] class CourseApi {}` matches;
  *   `final class InternalCourseApi extends CourseApi {}` does not.
  *
  *   new AttributeMatcher(Exported::class, PublicApi::class)

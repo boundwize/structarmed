@@ -171,7 +171,7 @@ return Architecture::define()
 
 With the configuration above:
 
-- `#[Exported] final class CourseApi` under `app/Modules/Course/` resolves to `Exports`, so `Billing` may depend on it. It still is in `Course`, see [How Matched Layers Combine With Other Layers](#how-matched-layers-combine-with-other-layers).
+- `#[Exported] class CourseApi` under `app/Modules/Course/` resolves to `Exports`, so `Billing` may depend on it. It still is in `Course`, see [How Matched Layers Combine With Other Layers](#how-matched-layers-combine-with-other-layers).
 - `final class CourseService` under the same directory stays in `Course`, and `Billing` may not depend on it.
 - `class InternalCourseApi extends CourseApi` does not match: PHP does not inherit attributes. An attribute on a method, property, or constant does not count either.
 

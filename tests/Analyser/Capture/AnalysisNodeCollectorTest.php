@@ -1987,7 +1987,7 @@ PHP;
 
             #[Exported]
             #[Tag('a'), \Deprecated, Local]
-            final class Api
+            class Api
             {
                 #[Member]
                 public const A = 1;
