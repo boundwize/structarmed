@@ -2259,6 +2259,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             isApi:              $isApi,
             isInternal:         $isInternal,
             signatures:         $analysis['signatures'],
+            attributes:         $this->collectAttributes($classLike),
         );
     }
 
@@ -2542,6 +2543,25 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         }
 
         return $interfaces;
+    }
+
+    /**
+     * The attributes on the class-like declaration. The NameResolver resolved
+     * their names on entering the class-like.
+     *
+     * @return list<string>
+     */
+    private function collectAttributes(ClassLike $classLike): array
+    {
+        $attributes = [];
+
+        foreach ($classLike->attrGroups as $attrGroup) {
+            foreach ($attrGroup->attrs as $attr) {
+                $attributes[] = $attr->name->toString();
+            }
+        }
+
+        return $attributes;
     }
 
     /**

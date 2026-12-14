@@ -149,6 +149,34 @@ Pass several names when one layer has more than one base class or interface. A c
 
 The parent chain is read from the scanned files. No class is loaded and no Reflection is used, so `Model::class` in the config is only a name. A parent declared outside the scanned paths, such as a vendor class, is known by name, but what it extends in turn is not: `class Trend extends Laravel\Nova\Metrics\Trend` matches `new AncestorMatcher(Trend::class)`, not `new AncestorMatcher(Metric::class)`.
 
+`AttributeMatcher` matches every class-like whose declaration carries the given attribute. It suits a marker such as `#[Exported]`, where a class carrying it joins a shared "public API" layer every module may depend on:
+
+```php
+<?php
+
+use App\Support\Modules\Exported;
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\LayerMatcher\Matchers\AttributeMatcher;
+
+return Architecture::define()
+    ->layer('Course', 'app/Modules/Course/')
+    ->layer('Billing', 'app/Modules/Billing/')
+    ->layerMatcher('Exports', new AttributeMatcher(Exported::class))
+    ->ruleset([
+        'Exports' => ['Course', 'Billing'],
+        'Course'  => ['Exports'],
+        'Billing' => ['Exports'],
+    ]);
+```
+
+With the configuration above:
+
+- `#[Exported] final class CourseApi` under `app/Modules/Course/` resolves to `Exports`, so `Billing` may depend on it. It still is in `Course`, see [How Matched Layers Combine With Other Layers](#how-matched-layers-combine-with-other-layers).
+- `final class CourseService` under the same directory stays in `Course`, and `Billing` may not depend on it.
+- `class InternalCourseApi extends CourseApi` does not match: PHP does not inherit attributes. An attribute on a method, property, or constant does not count either.
+
+Like `AncestorMatcher`, it takes several names and matches when the class-like carries any of them. The attributes are read from the scanned files as names, so the attribute class itself may live outside the scanned paths. `$classNode->hasAttribute(Exported::class)` gives the same check to a custom matcher or rule.
+
 Matchers see named classes, interfaces, traits, and enums. Functions, closures, and anonymous classes keep their path-based layers.
 
 ### How Matched Layers Combine With Other Layers

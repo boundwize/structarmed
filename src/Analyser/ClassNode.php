@@ -52,6 +52,7 @@ final class ClassNode
      * @param bool           $isInternal          Whether the docblock marks it as @internal
      * @param list<ClassSignature> $signatures    Class-like types named by member signatures, collected
      *                                            only for a SignatureTypesAwareRuleInterface rule
+     * @param list<string>   $attributes          Fully-qualified attribute names on the class-like declaration
      */
     public function __construct(
         public readonly string $className,
@@ -89,6 +90,7 @@ final class ClassNode
         public readonly bool $isApi = false,
         public readonly bool $isInternal = false,
         public readonly array $signatures = [],
+        public readonly array $attributes = [],
     ) {
         $this->layers = $layers ?: array_filter([$this->layer]);
     }
@@ -143,6 +145,17 @@ final class ClassNode
         }
 
         return false;
+    }
+
+    /**
+     * Whether the class-like declaration itself carries the attribute
+     * $attribute. PHP does not inherit attributes, so one on a parent class,
+     * an interface, a trait, or a member does not count.
+     */
+    public function hasAttribute(string $attribute): bool
+    {
+        $attribute = ltrim($attribute, '\\');
+        return $this->matchesAnyClassLike($attribute, $this->attributes);
     }
 
     /**

@@ -67,7 +67,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 28;
+    public const FORMAT_VERSION = 29;
 
     private readonly string $cacheDirectory;
 
@@ -1046,6 +1046,7 @@ final class AnalysisResultCache
             'superglobals'         => array_values($classNode->superglobals),
             'languageConstructs'   => array_values($classNode->languageConstructs),
             'layers'               => $classNode->layers,
+            'attributes'           => $classNode->attributes,
         ];
 
         foreach ($lists as $key => $list) {
@@ -1087,6 +1088,7 @@ final class AnalysisResultCache
         $superglobals         = $node['superglobals'] ?? [];
         $languageConstructs   = $node['languageConstructs'] ?? [];
         $layers               = $node['layers'] ?? [];
+        $attributes           = $node['attributes'] ?? [];
 
         if (
             ! is_string($className)
@@ -1113,6 +1115,7 @@ final class AnalysisResultCache
             || ! $this->isStringArray($superglobals)
             || ! $this->isStringArray($languageConstructs)
             || ! $this->isStringArray($layers)
+            || ! $this->isStringArray($attributes)
         ) {
             return null;
         }
@@ -1170,6 +1173,7 @@ final class AnalysisResultCache
             isApi:              $isApi,
             isInternal:         $isInternal,
             signatures:         $signatures,
+            attributes:         array_values($attributes),
         );
     }
 

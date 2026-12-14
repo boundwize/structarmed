@@ -2375,6 +2375,25 @@ final class AnalysisResultCacheTest extends TestCase
                 ],
             ],
         ];
+        yield 'node has invalid attributes field' => [
+            [
+                'nodes' => [
+                    [
+                        'className'   => Foo::class,
+                        'line'        => 1,
+                        'layer'       => null,
+                        'extends'     => null,
+                        'isAbstract'  => false,
+                        'isFinal'     => true,
+                        'isInterface' => false,
+                        'isTrait'     => false,
+                        'isEnum'      => false,
+                        'isReadonly'  => false,
+                        'attributes'  => [1],
+                    ],
+                ],
+            ],
+        ];
         yield 'node has invalid string array key' => [
             [
                 'nodes' => [
@@ -3383,6 +3402,7 @@ final class AnalysisResultCacheTest extends TestCase
             constantFetches: ['PHP_EOL'],
             isApi:         true,
             isInternal:    true,
+            attributes:    ['App\Exported'],
         );
     }
 

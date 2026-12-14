@@ -12,6 +12,7 @@ use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\FileHashProvider;
 use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
 use Boundwize\StructArmed\LayerMatcher\Matchers\AncestorMatcher;
+use Boundwize\StructArmed\LayerMatcher\Matchers\AttributeMatcher;
 use Boundwize\StructArmed\Preset\PresetInterface;
 use Boundwize\StructArmed\Rule\RuleInterface;
 use Boundwize\StructArmed\Rule\Rules\Layer\MayNotDependOnRule;
@@ -32,6 +33,7 @@ use function mkdir;
 #[CoversClass(Architecture::class)]
 #[CoversClass(ClassNode::class)]
 #[CoversClass(AncestorMatcher::class)]
+#[CoversClass(AttributeMatcher::class)]
 final class AnalyserLayerMatcherTest extends TestCase
 {
     use TemporaryDirectoryCleanupTrait;
@@ -302,6 +304,128 @@ final class AnalyserLayerMatcherTest extends TestCase
             . 'which belongs to layer [Model]',
             $messages
         );
+    }
+
+    public function testAttributeMovesAClassToASharedLayerEveryModuleMayDependOn(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-layer-matcher');
+
+        $this->writeFiles($basePath, [
+            'src/Support/Exported.php'         => <<<'PHP'
+                <?php
+
+                namespace App\Support;
+
+                use Attribute;
+
+                #[Attribute(Attribute::TARGET_CLASS)]
+                final class Exported
+                {
+                }
+
+                PHP,
+            'src/Course/CourseApi.php'         => <<<'PHP'
+                <?php
+
+                namespace App\Course;
+
+                use App\Support\Exported;
+
+                #[\Deprecated, Exported]
+                class CourseApi
+                {
+                }
+
+                PHP,
+            'src/Course/InternalCourseApi.php' => <<<'PHP'
+                <?php
+
+                namespace App\Course;
+
+                use App\Support\Exported;
+
+                final class InternalCourseApi extends CourseApi
+                {
+                    #[Exported]
+                    public function run(): void
+                    {
+                    }
+                }
+
+                PHP,
+            'src/Billing/Checkout.php'         => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                use App\Course\CourseApi;
+                use App\Course\InternalCourseApi;
+
+                final class Checkout
+                {
+                    public function __construct(public CourseApi $courseApi, public ?InternalCourseApi $internal)
+                    {
+                    }
+                }
+
+                PHP,
+        ]);
+
+        $architecture = Architecture::define()
+            ->layer('Course', 'src/Course/')
+            ->layer('Billing', 'src/Billing/')
+            ->layerMatcher('Exports', new AttributeMatcher('App\Support\Exported'))
+            ->rule(self::LAYERS_RULE, $this->makeLayersRule())
+            ->ruleset([
+                'Exports' => ['Course'],
+                'Course'  => ['Exports'],
+                'Billing' => ['Exports'],
+            ]);
+
+        $analysisResultCache = new AnalysisResultCache($basePath, new FileHashProvider(), 'cache');
+
+        foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
+            // cold, then served from the node cache
+            foreach ([1, 2] as $run) {
+                $ruleViolationCollection = (new Analyser($basePath, $analysisResultCache, 'config'))
+                    ->analyse($architecture, [], null, $analyserOptions);
+                $layersByClass           = [];
+                $messages                = [];
+
+                foreach ($ruleViolationCollection as $ruleViolation) {
+                    if ($ruleViolation->ruleKey === self::LAYERS_RULE) {
+                        $layersByClass[$ruleViolation->className] = $ruleViolation->message;
+
+                        continue;
+                    }
+
+                    $messages[] = $ruleViolation->message;
+                }
+
+                ksort($layersByClass);
+
+                // an attribute is not inherited, and one on a method does not count
+                $this->assertSame(
+                    [
+                        'App\Billing\Checkout'         => 'Billing|Billing',
+                        'App\Course\CourseApi'         => 'Exports|Exports,Course',
+                        'App\Course\InternalCourseApi' => 'Course|Course',
+                    ],
+                    $layersByClass,
+                    'run ' . $run
+                );
+                $this->assertSame(
+                    [
+                        'Class [App\Billing\Checkout] in layer [Billing] must not depend on '
+                        . '[App\Course\InternalCourseApi] which belongs to layer [Course]',
+                    ],
+                    $messages,
+                    'run ' . $run
+                );
+            }
+
+            $analysisResultCache->clear();
+        }
     }
 
     private function architecture(bool $withLayersRule = true): Architecture
