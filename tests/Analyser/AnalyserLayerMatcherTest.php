@@ -577,7 +577,8 @@ final class AnalyserLayerMatcherTest extends TestCase
 
         foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $options) {
             foreach ([1, 2] as $run) {
-                $violations      = (new Analyser($basePath, $cache, 'config'))->analyse($architecture, [], null, $options);
+                $analyser        = new Analyser($basePath, $cache, 'config');
+                $violations      = $analyser->analyse($architecture, [], null, $options);
                 $classViolations = $violations->forRule(self::LAYERS_RULE);
                 $this->assertCount(1, $classViolations);
                 $this->assertSame('Exports|Exports,Source', $classViolations[0]->message);
