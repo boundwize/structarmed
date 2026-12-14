@@ -528,6 +528,125 @@ final class AnalyserLayerMatcherTest extends TestCase
         }
     }
 
+    public function testUnmarkedClosuresDoNotInheritMatcherLayersFromTheirEnclosingClass(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-layer-matcher');
+        $this->writeFiles($basePath, [
+            'src/empty.php' => '<?php',
+            'src/Api.php'   => <<<'PHP'
+                <?php
+                namespace App;
+
+                #[Exported]
+                class Api
+                {
+                    public function callbacks(): array
+                    {
+                        return [
+                            function () {},
+                            fn () => 1,
+                            #[Exported] function () {},
+                        ];
+                    }
+                }
+                PHP,
+        ]);
+        $closureRule  = new class implements AnonymousFunctionRuleInterface {
+            public function appliesTo(AnonymousFunctionNode $node): bool
+            {
+                return true;
+            }
+
+            public function evaluate(AnonymousFunctionNode $node): RuleViolation
+            {
+                return new RuleViolation(
+                    message: $node->layer . '|' . implode(',', $node->layers),
+                    file: $node->file,
+                    line: $node->line,
+                    className: $node->enclosingClassName ?? '',
+                    layer: $node->layer,
+                );
+            }
+        };
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->layerMatcher('Exports', new AttributeMatcher('App\Exported'))
+            ->rule(self::LAYERS_RULE, $this->makeLayersRule())
+            ->rule('closures', $closureRule);
+        $cache        = new AnalysisResultCache($basePath, new FileHashProvider(), 'cache');
+
+        foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $options) {
+            foreach ([1, 2] as $run) {
+                $violations      = (new Analyser($basePath, $cache, 'config'))->analyse($architecture, [], null, $options);
+                $classViolations = $violations->forRule(self::LAYERS_RULE);
+                $this->assertCount(1, $classViolations);
+                $this->assertSame('Exports|Exports,Source', $classViolations[0]->message);
+                $messages = [];
+                foreach ($violations->forRule('closures') as $violation) {
+                    $messages[] = $violation->message;
+                }
+                $this->assertSame([
+                    'Source|Source',
+                    'Source|Source',
+                    'Exports|Exports,Source',
+                ], $messages, 'run ' . $run);
+            }
+            $cache->clear();
+        }
+    }
+
+    public function testAncestorChangeRemovesCachedAnonymousClassFromMatchedLayer(): void
+    {
+        foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $options) {
+            $basePath = $this->makeTemporaryDirectory('structarmed-layer-matcher');
+            $this->writeFiles($basePath, [
+                'src/Base.php'    => '<?php namespace App; class Base extends \\Vendor\\Model {}',
+                'src/Child.php'   => '<?php namespace App; class Child extends Base {}',
+                'src/factory.php' => '<?php namespace App; return new class extends Child {};',
+            ]);
+            $rule         = new class implements AnonymousClassRuleInterface {
+                public function appliesTo(AnonymousClassNode $node): bool
+                {
+                    return true;
+                }
+
+                public function evaluate(AnonymousClassNode $node): RuleViolation
+                {
+                    return new RuleViolation(
+                        message: $node->layer . '|' . implode(',', $node->layers),
+                        file: $node->file,
+                        line: $node->line,
+                        className: '',
+                        layer: $node->layer,
+                    );
+                }
+            };
+            $architecture = Architecture::define()
+                ->layer('Source', 'src/')
+                ->layerMatcher('Model', new AncestorMatcher('Vendor\Model'))
+                ->rule('anonymous.layers', $rule);
+            // Each analysis gets fresh file hashes, while sharing the node cache.
+            $analyse = static fn () => (new Analyser(
+                $basePath,
+                new AnalysisResultCache($basePath, new FileHashProvider(), 'cache'),
+                'config',
+            ))->analyse($architecture, [], null, $options)->forRule('anonymous.layers');
+
+            $violations = $analyse();
+            $this->assertCount(1, $violations);
+            $this->assertSame('Model|Model,Source', $violations[0]->message);
+
+            // Neither Child nor the anonymous class's file changes.
+            $this->writeFiles($basePath, ['src/Base.php' => '<?php namespace App; class Base {}']);
+
+            foreach ([1, 2] as $run) {
+                $violations = $analyse();
+                $this->assertCount(1, $violations);
+                $this->assertSame('Source|Source', $violations[0]->message, 'run ' . $run);
+            }
+        }
+    }
+
     private function architecture(bool $withLayersRule = true): Architecture
     {
         $architecture = Architecture::define()
