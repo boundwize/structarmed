@@ -21,6 +21,7 @@ return Architecture::define()
     ])
     ->layer('Exception', 'src/Exception/')
     ->layer('File', 'src/File/')
+    ->layer('LayerMatcher', 'src/LayerMatcher/')
     ->layer('LayerResolver', 'src/LayerResolver/')
     ->layer('PHPUnit', 'src/PHPUnit/')
     ->layer('Preset', 'src/Preset/')
@@ -29,15 +30,16 @@ return Architecture::define()
     ->layer('Rule', 'src/Rule/')
     ->layer('Util', 'src/Util/')
     ->ruleset([
-        'Analyser'      => ['+Cache', 'Composer', 'File', 'LayerResolver', 'Progress'],
+        'Analyser'      => ['+Cache', 'Composer', 'File', 'LayerMatcher', 'LayerResolver', 'Progress'],
         'Baseline'      => ['Core', 'Rule', 'Util'],
         'Cache'         => ['Analyser', 'Composer', 'Core', 'Rule', 'Util'],
         'Cli'           => ['Baseline', '+Cache', 'Config', 'Progress', 'Report', 'Util'],
         'Composer'      => ['Util'],
         'Config'        => ['Core'],
-        'Core'          => ['Exception', 'Preset', 'Rule', 'Util'],
+        'Core'          => ['Exception', 'LayerMatcher', 'Preset', 'Rule', 'Util'],
         'Exception'     => [],
         'File'          => ['Util'],
+        'LayerMatcher'  => ['Analyser'],
         'LayerResolver' => ['Util'],
         'PHPUnit'       => ['Analyser', 'Baseline', 'Cache', 'Config', 'Exception', 'Progress', 'Report', 'Rule'],
         'Preset'        => ['Core', 'Rule', 'Util'],

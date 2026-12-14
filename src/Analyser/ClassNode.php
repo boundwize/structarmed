@@ -28,7 +28,7 @@ final class ClassNode
     use RecursiveParentsTrait;
 
     /** @var list<string> */
-    public readonly array $layers;
+    public array $layers;
 
     /**
      * @param list<string>   $dependencies        Fully-qualified class, function, or constant dependencies
@@ -57,7 +57,7 @@ final class ClassNode
         public readonly string $className,
         public readonly string $file,
         public readonly int $line,
-        public readonly ?string $layer,
+        public ?string $layer,
         public readonly ?string $extends,
         public readonly bool $isAbstract,
         public readonly bool $isFinal,
@@ -143,6 +143,21 @@ final class ClassNode
         }
 
         return false;
+    }
+
+    /**
+     * Layers settled by the analyser once the layer matchers have run, after
+     * the node was collected with its path-based and pattern-based layers.
+     *
+     * @internal
+     *
+     * @param string       $primaryLayer One of $allLayers
+     * @param list<string> $allLayers    All layer names the class belongs to
+     */
+    public function setLayers(string $primaryLayer, array $allLayers): void
+    {
+        $this->layer  = $primaryLayer;
+        $this->layers = $allLayers;
     }
 
     public function isBackedEnum(): bool

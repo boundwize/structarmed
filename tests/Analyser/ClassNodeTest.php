@@ -754,4 +754,27 @@ final class ClassNodeTest extends TestCase
 
         $this->assertSame(3, $classNode->constructorParamCount());
     }
+
+    public function testSetLayersReplacesThePrimaryLayerAndAllLayers(): void
+    {
+        $classNode = new ClassNode(
+            className:   'App\\Billing\\Invoice',
+            file:        '/src/Billing/Invoice.php',
+            line:        7,
+            layer:       'Billing',
+            extends:     'App\\Model',
+            isAbstract:  false,
+            isFinal:     true,
+            isInterface: false,
+            isReadonly:  false,
+            layers:      ['Source', 'Billing'],
+        );
+
+        $classNode->setLayers('Model', ['Model', 'Source', 'Billing']);
+
+        $this->assertSame('Model', $classNode->layer);
+        $this->assertSame(['Model', 'Source', 'Billing'], $classNode->layers);
+        $this->assertTrue($classNode->isInLayer('Model'));
+        $this->assertTrue($classNode->isInLayer('Billing'));
+    }
 }

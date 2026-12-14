@@ -55,7 +55,7 @@ final class GraphCommandTest extends TestCase
         $this->assertSame(self::GRAPH, $output);
     }
 
-    public function testPrintsUnrestrictedLayersWithoutRulesetAndLeavesSourceOut(): void
+    public function testPrintsEveryKindOfLayerUnrestrictedWithoutRulesetAndLeavesSourceOut(): void
     {
         $basePath = $this->makeProject(<<<'PHP'
             <?php
@@ -63,11 +63,15 @@ final class GraphCommandTest extends TestCase
             declare(strict_types=1);
 
             use Boundwize\StructArmed\Architecture;
+            use Boundwize\StructArmed\LayerMatcher\Matchers\AncestorMatcher;
 
             return Architecture::define()
                 ->layer('Http', 'src/Http/')
                 ->layer('7', 'src/Seven/')
-                ->layer('Source', 'src/');
+                ->layer('Source', 'src/')
+                ->layerPattern('Api', '/^App\\\\Api\\\\/')
+                ->layerMatcher('Model', new AncestorMatcher('App\Model'))
+                ->layerMatcher('Http', new AncestorMatcher('App\Controller'));
 
             PHP);
 
@@ -78,6 +82,8 @@ final class GraphCommandTest extends TestCase
             self::HEADER . <<<'MERMAID'
                 Http(["Http"])
                 layer_1(["7"])
+                Api(["Api"])
+                Model(["Model"])
 
             MERMAID,
             $output

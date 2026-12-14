@@ -1,0 +1,492 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Boundwize\StructArmed\Tests\Analyser;
+
+use Boundwize\StructArmed\Analyser\Analyser;
+use Boundwize\StructArmed\Analyser\AnalyserOptions;
+use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Cache\AnalysisResultCache;
+use Boundwize\StructArmed\Cache\FileHashProvider;
+use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
+use Boundwize\StructArmed\LayerMatcher\Matchers\AncestorMatcher;
+use Boundwize\StructArmed\Preset\PresetInterface;
+use Boundwize\StructArmed\Rule\RuleInterface;
+use Boundwize\StructArmed\Rule\Rules\Layer\MayNotDependOnRule;
+use Boundwize\StructArmed\Rule\RuleViolation;
+use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+
+use function array_diff_assoc;
+use function dirname;
+use function file_put_contents;
+use function implode;
+use function is_dir;
+use function ksort;
+use function mkdir;
+
+#[CoversClass(Analyser::class)]
+#[CoversClass(Architecture::class)]
+#[CoversClass(ClassNode::class)]
+#[CoversClass(AncestorMatcher::class)]
+final class AnalyserLayerMatcherTest extends TestCase
+{
+    use TemporaryDirectoryCleanupTrait;
+
+    private const LAYERS_RULE = 'layers';
+
+    private const EXPECTED_LAYERS = [
+        'App\Billing\ArchivedInvoiceRepository' => 'Repository|Repository,Source,Billing',
+        'App\Billing\CachedInvoiceRepository'   => 'Repository|Repository,Source,Billing',
+        'App\Billing\Invoice'                   => 'Model|Model,Serializable,Source,Billing',
+        'App\Billing\InvoiceRepository'         => 'Repository|Repository,Source,Billing',
+        'App\Billing\Plain'                     => 'Billing|Source,Billing',
+        'App\Contracts\CachedRepository'        => 'Repository|Repository,Source',
+        'App\Contracts\Repository'              => 'Source|Source',
+        'App\Models\Admin'                      => 'Model|Model,Source',
+        'App\Models\User'                       => 'Model|Model,Source',
+    ];
+
+    public function testMatchedLayersAreTheSameInSequentialParallelAndCachedRuns(): void
+    {
+        $basePath            = $this->makeProject();
+        $analysisResultCache = new AnalysisResultCache($basePath, new FileHashProvider(), 'cache');
+
+        foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
+            $this->assertSame(
+                self::EXPECTED_LAYERS,
+                $this->layersByClass($this->architecture(), new Analyser($basePath), $analyserOptions)
+            );
+
+            // cold, then served from the node cache
+            foreach ([1, 2] as $run) {
+                $this->assertSame(
+                    self::EXPECTED_LAYERS,
+                    $this->layersByClass(
+                        $this->architecture(),
+                        new Analyser($basePath, $analysisResultCache, 'config'),
+                        $analyserOptions
+                    ),
+                    'run ' . $run
+                );
+            }
+
+            $analysisResultCache->clear();
+        }
+    }
+
+    public function testAncestorChangeMovesCachedDescendantsToAnotherLayer(): void
+    {
+        $basePath = $this->makeProject();
+        // a new file hash provider per run, as each run reads the files again
+        $layersByClass = fn (): array => $this->layersByClass(
+            $this->architecture(),
+            new Analyser($basePath, new AnalysisResultCache($basePath, new FileHashProvider(), 'cache'), 'config'),
+            AnalyserOptions::sequential()
+        );
+
+        $this->assertSame(self::EXPECTED_LAYERS, $layersByClass());
+
+        // only the ancestors change: Admin and ArchivedInvoiceRepository stay cached
+        $this->writeFiles($basePath, [
+            'src/Models/User.php'               => <<<'PHP'
+                <?php
+
+                namespace App\Models;
+
+                class User implements \JsonSerializable
+                {
+                }
+
+                PHP,
+            'src/Billing/InvoiceRepository.php' => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                class InvoiceRepository
+                {
+                }
+
+                PHP,
+        ]);
+
+        $this->assertSame(
+            [
+                'App\Billing\ArchivedInvoiceRepository' => 'Billing|Source,Billing',
+                'App\Billing\InvoiceRepository'         => 'Billing|Source,Billing',
+                'App\Models\Admin'                      => 'Serializable|Serializable,Source',
+                'App\Models\User'                       => 'Serializable|Serializable,Source',
+            ],
+            array_diff_assoc($layersByClass(), self::EXPECTED_LAYERS)
+        );
+    }
+
+    public function testMatcherConfigurationChangeIsNotServedFromTheNodeCache(): void
+    {
+        $basePath            = $this->makeProject();
+        $analysisResultCache = new AnalysisResultCache($basePath, new FileHashProvider(), 'cache');
+        $analyser            = new Analyser($basePath, $analysisResultCache, 'config');
+
+        $this->layersByClass($this->architecture(), $analyser, AnalyserOptions::sequential());
+
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->layer('Billing', 'src/Billing/')
+            ->layerMatcher('Entity', new AncestorMatcher('Illuminate\Database\Eloquent\Model'))
+            ->rule(self::LAYERS_RULE, $this->makeLayersRule());
+
+        // same node cache: only the path-based layers are stored in it
+        $layersByClass = $this->layersByClass($architecture, $analyser, AnalyserOptions::sequential());
+
+        $this->assertSame('Entity|Entity,Source', $layersByClass['App\Models\Admin']);
+        $this->assertSame('Billing|Source,Billing', $layersByClass['App\Billing\InvoiceRepository']);
+    }
+
+    public function testCustomMatcherRegisteredThroughAPresetWinsByRegistrationOrder(): void
+    {
+        $basePath = $this->makeProject();
+        $preset   = new class implements PresetInterface {
+            public function apply(Architecture $architecture): void
+            {
+                $architecture
+                    ->layerMatcher('7', new class implements LayerMatcherInterface {
+                        public function matches(ClassNode $classNode): bool
+                        {
+                            return $classNode->isInterface;
+                        }
+                    })
+                    ->layerMatcher('Repository', new AncestorMatcher('App\Contracts\Repository'));
+            }
+        };
+
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->layer('Repository', 'src/Contracts/')
+            ->withPreset($preset)
+            ->rule(self::LAYERS_RULE, $this->makeLayersRule());
+
+        $layersByClass = $this->layersByClass($architecture, new Analyser($basePath), AnalyserOptions::sequential());
+
+        // a numeric layer name is still a string in the node
+        $this->assertSame('7|7,Repository,Source', $layersByClass['App\Contracts\CachedRepository']);
+        // matched by the path and by the matcher: listed once
+        $this->assertSame('7|7,Source,Repository', $layersByClass['App\Contracts\Repository']);
+        $this->assertSame('Repository|Repository,Source', $layersByClass['App\Billing\InvoiceRepository']);
+        $this->assertSame('Source|Source', $layersByClass['App\Models\User']);
+    }
+
+    public function testRulesetAndLayerRulesEnforceMatchedLayers(): void
+    {
+        $basePath = $this->makeProject();
+        $this->writeFiles($basePath, [
+            'src/Models/User.php'   => <<<'PHP'
+                <?php
+
+                namespace App\Models;
+
+                use App\Billing\InvoiceRepository;
+                use Illuminate\Database\Eloquent\Model;
+
+                class User extends Model
+                {
+                    public function invoices(InvoiceRepository $invoiceRepository): array
+                    {
+                        return [];
+                    }
+                }
+
+                PHP,
+            'src/Billing/Plain.php' => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                use App\Models\Admin;
+
+                final class Plain
+                {
+                    public function __construct(public Admin $admin)
+                    {
+                    }
+                }
+
+                PHP,
+        ]);
+
+        // Without a node rule, the matchers alone need the parent chain. The
+        // ancestor is not matched itself, so a pattern puts it in the layer.
+        $ruleset = $this->architecture(withLayersRule: false)
+            ->layerPattern('Repository', '/^App\\\\Contracts\\\\Repository$/')
+            ->ruleset([
+                'Model'      => [],
+                'Repository' => ['Model'],
+                'Billing'    => ['Repository'],
+            ]);
+
+        foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
+            $ruleViolationCollection = (new Analyser($basePath))->analyse($ruleset, [], null, $analyserOptions);
+            $messages                = [];
+
+            foreach ($ruleViolationCollection as $ruleViolation) {
+                $messages[] = $ruleViolation->ruleKey . ': ' . $ruleViolation->message;
+            }
+
+            $this->assertSame(
+                [
+                    'ruleset.Billing: Class [App\Billing\Plain] in layer [Billing] must not depend on '
+                    . '[App\Models\Admin] which belongs to layer [Model]',
+                    // Admin inherits the dependency of User
+                    'ruleset.Model: Class [App\Models\Admin] in layer [Model] must not depend on '
+                    . '[App\Billing\InvoiceRepository] which belongs to layer [Repository]',
+                    'ruleset.Model: Class [App\Models\User] in layer [Model] must not depend on '
+                    . '[App\Billing\InvoiceRepository] which belongs to layer [Repository]',
+                ],
+                $messages
+            );
+        }
+
+        $layerRule = $this->architecture(withLayersRule: false)
+            ->rule('model.no_repository', new MayNotDependOnRule(from: 'Model', to: 'Repository'));
+
+        $violations = (new Analyser($basePath))
+            ->analyse($layerRule, [], null, AnalyserOptions::sequential())
+            ->forRule('model.no_repository');
+
+        $this->assertCount(1, $violations);
+        $this->assertSame('App\Models\User', $violations[0]->className);
+    }
+
+    public function testMatcherLayerSharingItsNameWithAnEmptyPathLayerIsNotAScanScope(): void
+    {
+        $basePath = $this->makeProject();
+        $this->writeFiles($basePath, [
+            'src/Billing/Plain.php' => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                use App\Models\Admin;
+
+                final class Plain
+                {
+                    public function __construct(public Admin $admin)
+                    {
+                    }
+                }
+
+                PHP,
+        ]);
+
+        // an empty path-based layer alone is a scan scope, whose classes a
+        // ruleset treats as external
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->layer('Billing', 'src/Billing/')
+            ->layer('Model', [])
+            ->layerMatcher('Model', new AncestorMatcher('Illuminate\Database\Eloquent\Model'))
+            ->ruleset(['Billing' => []]);
+
+        $messages   = [];
+        $violations = (new Analyser($basePath))->analyse($architecture, [], null, AnalyserOptions::sequential());
+
+        foreach ($violations as $violation) {
+            $messages[] = $violation->message;
+        }
+
+        $this->assertContains(
+            'Class [App\Billing\Plain] in layer [Billing] must not depend on [App\Models\Admin] '
+            . 'which belongs to layer [Model]',
+            $messages
+        );
+    }
+
+    private function architecture(bool $withLayersRule = true): Architecture
+    {
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->layer('Billing', 'src/Billing/')
+            ->layerMatcher('Model', new AncestorMatcher('Illuminate\Database\Eloquent\Model'))
+            ->layerMatcher('Repository', new AncestorMatcher('App\Contracts\Repository'))
+            ->layerMatcher('Serializable', new AncestorMatcher('JsonSerializable'));
+
+        return $withLayersRule
+            ? $architecture->rule(self::LAYERS_RULE, $this->makeLayersRule())
+            : $architecture;
+    }
+
+    /**
+     * Reports every class as "primary layer|all layers".
+     */
+    private function makeLayersRule(): RuleInterface
+    {
+        return new class implements RuleInterface {
+            public function appliesTo(ClassNode $classNode): bool
+            {
+                return true;
+            }
+
+            public function evaluate(ClassNode $classNode): RuleViolation
+            {
+                return new RuleViolation(
+                    message:   $classNode->layer . '|' . implode(',', $classNode->layers),
+                    file:      $classNode->file,
+                    line:      $classNode->line,
+                    className: $classNode->className,
+                    layer:     $classNode->layer,
+                );
+            }
+        };
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function layersByClass(
+        Architecture $architecture,
+        Analyser $analyser,
+        AnalyserOptions $analyserOptions,
+    ): array {
+        $layersByClass = [];
+        $violations    = $analyser->analyse($architecture, [], null, $analyserOptions)->forRule(self::LAYERS_RULE);
+
+        foreach ($violations as $violation) {
+            $layersByClass[(string) $violation->className] = $violation->message;
+        }
+
+        ksort($layersByClass);
+
+        return $layersByClass;
+    }
+
+    private function makeProject(): string
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-layer-matcher');
+
+        $this->writeFiles($basePath, [
+            'src/Models/User.php'                       => <<<'PHP'
+                <?php
+
+                namespace App\Models;
+
+                use Illuminate\Database\Eloquent\Model;
+
+                class User extends Model
+                {
+                }
+
+                PHP,
+            'src/Models/Admin.php'                      => <<<'PHP'
+                <?php
+
+                namespace App\Models;
+
+                final class Admin extends User
+                {
+                }
+
+                PHP,
+            'src/Billing/Invoice.php'                   => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                use Illuminate\Database\Eloquent\Model;
+
+                final class Invoice extends Model implements \JsonSerializable
+                {
+                    public function jsonSerialize(): array
+                    {
+                        return [];
+                    }
+                }
+
+                PHP,
+            'src/Contracts/Repository.php'              => <<<'PHP'
+                <?php
+
+                namespace App\Contracts;
+
+                interface Repository
+                {
+                }
+
+                PHP,
+            'src/Contracts/CachedRepository.php'        => <<<'PHP'
+                <?php
+
+                namespace App\Contracts;
+
+                interface CachedRepository extends Repository
+                {
+                }
+
+                PHP,
+            'src/Billing/InvoiceRepository.php'         => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                use App\Contracts\Repository;
+
+                class InvoiceRepository implements Repository
+                {
+                }
+
+                PHP,
+            'src/Billing/ArchivedInvoiceRepository.php' => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                final class ArchivedInvoiceRepository extends InvoiceRepository
+                {
+                }
+
+                PHP,
+            'src/Billing/CachedInvoiceRepository.php'   => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                use App\Contracts\CachedRepository;
+
+                final class CachedInvoiceRepository implements CachedRepository
+                {
+                }
+
+                PHP,
+            'src/Billing/Plain.php'                     => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                final class Plain
+                {
+                }
+
+                PHP,
+        ]);
+
+        return $basePath;
+    }
+
+    /**
+     * @param array<string, string> $files
+     */
+    private function writeFiles(string $basePath, array $files): void
+    {
+        foreach ($files as $file => $contents) {
+            $path = $basePath . '/' . $file;
+
+            if (! is_dir(dirname($path))) {
+                mkdir(dirname($path), 0777, true);
+            }
+
+            file_put_contents($path, $contents);
+        }
+    }
+}

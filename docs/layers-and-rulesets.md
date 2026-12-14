@@ -65,7 +65,7 @@ Use an array of exclude paths when several nested directories should be omitted 
 
 With the configuration above, files such as `src/Logger/FileLogger.php` still resolve to `Logger`, while files under `src/Logger/Factory/` and `src/Logger/Formatter/` do not.
 
-Excluding only removes the files from that one layer: they still resolve to any other `layer()` whose path covers them (including `Source`) and to any matching `layerPattern()`. When nothing else matches, they resolve to no layer.
+Excluding only removes the files from that one layer: they still resolve to any other `layer()` whose path covers them (including `Source`) and to any matching `layerPattern()` or `layerMatcher()`. When nothing else matches, they resolve to no layer.
 
 ## Namespace-Based Layers
 
@@ -112,6 +112,104 @@ Use an array of exclude regexes when several class-name patterns should be omitt
 ```
 
 With the configuration above, classes such as `App\HTTP\Request` still resolve to `HTTP`, while `App\HTTP\RequestException` and `App\HTTP\URI` do not.
+
+## Class-Based Layers
+
+When a layer is defined by what a class is rather than where it lives, such as every Eloquent model or every console command spread across module directories, use `layerMatcher()`. It takes a layer name and a `Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface`.
+
+`AncestorMatcher` matches every class-like that extends the given class or implements the given interface, directly or through its parents:
+
+```php
+<?php
+
+use App\Repository\RepositoryInterface;
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\LayerMatcher\Matchers\AncestorMatcher;
+use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Model;
+
+return Architecture::define()
+    ->layer('Source', 'app/')
+    ->layerMatcher('Model', new AncestorMatcher(Model::class))
+    ->layerMatcher('Command', new AncestorMatcher(Command::class))
+    ->layerMatcher('Repository', new AncestorMatcher(RepositoryInterface::class));
+```
+
+With the configuration above:
+
+- `class User extends Model` resolves to `Model`, and so does `class Admin extends User`.
+- `class UserRepository implements RepositoryInterface` resolves to `Repository`, and so do a class extending `UserRepository` and an interface extending `RepositoryInterface`.
+- `RepositoryInterface` itself does not: the ancestor is not its own descendant. To put it in the layer too, register the same layer name with `layerPattern('Repository', '/^App\\\\Repository\\\\RepositoryInterface$/')`.
+
+The parent chain is read from the scanned files. No class is loaded and no Reflection is used, so `Model::class` in the config is only a name. A parent declared outside the scanned paths, such as a vendor class, is known by name, but what it extends in turn is not: `class Trend extends Laravel\Nova\Metrics\Trend` matches `new AncestorMatcher(Trend::class)`, not `new AncestorMatcher(Metric::class)`.
+
+Matchers see named classes, interfaces, traits, and enums. Functions, closures, and anonymous classes keep their path-based layers.
+
+### How Matched Layers Combine With Other Layers
+
+A class keeps the path-based and pattern-based layers it already has, and a matched layer is added in front of them:
+
+- The matched layer becomes the primary layer, the one a ruleset and `$classNode->layer` use. A class under `->layer('Billing', 'app/Billing/')` that extends `Model` has the primary layer `Model` and still is in `Billing`.
+- When several matchers match, the one registered first gives the primary layer.
+- Registering a name again replaces its matcher. A name may be shared with `layer()` or `layerPattern()`; the class is then in the layer when any of them matches.
+- `Source` is reserved for the path-based source layer and cannot be used as a matcher layer name.
+
+### Inheritance-Based Constraints
+
+Matched layers work with rulesets and layer rules like any other layer:
+
+```php
+return Architecture::define()
+    ->layerMatcher('Model', new AncestorMatcher(Model::class))
+    ->layerMatcher('Command', new AncestorMatcher(Command::class))
+    ->layerMatcher('Repository', new AncestorMatcher(RepositoryInterface::class))
+    ->ruleset([
+        'Model'      => [],             // Models may not depend on commands or repositories.
+        'Repository' => ['Model'],      // Repositories may only depend on models.
+        'Command'    => ['Repository'], // Commands go through repositories.
+    ]);
+```
+
+Here the `Source` layer is left to the `composer.json` PSR-4 paths, so a class no matcher matches stays outside the ruleset and may be depended on freely. With an explicit `->layer('Source', 'app/')`, `Source` is a layer of the ruleset like any other: a model depending on a plain class under `app/` is then a violation unless `Model` allows `Source`.
+
+### Writing A Custom Matcher
+
+Implement `LayerMatcherInterface` to match on anything a `ClassNode` records:
+
+```php
+<?php
+
+namespace App\Architecture;
+
+use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
+
+final class FinalHandlerMatcher implements LayerMatcherInterface
+{
+    public function matches(ClassNode $classNode): bool
+    {
+        return $classNode->isFinal && $classNode->nameEndsWith('Handler');
+    }
+}
+```
+
+```php
+->layerMatcher('Handler', new FinalHandlerMatcher())
+```
+
+A matcher runs once per class whenever the analysis runs, after the parent chain of every scanned class is resolved, so `extendsClass()` and `implementsInterface()` see transitive parents. Matched layers are never stored with the cached classes: when an ancestor changes, its unchanged descendants move to the right layer on the next analysis. See [Class-Based Layers And The Cache](../cache/#class-based-layers-and-the-cache).
+
+A matcher can rely on what is read from the class's own file, plus the parent chain:
+
+- its name, file, and kind (`isInterface`, `isTrait`, `isEnum`, `isAbstract`, `isFinal`, `isReadonly`);
+- `extends`, `implements`, `interfaceExtends`, `traits`, and the transitive `parentClasses` and `parentInterfaces`;
+- its methods, constants, properties, enum cases, and dependencies;
+- `isApi` and `isInternal`;
+- its path-based and pattern-based layers. Layers from other matchers are not assigned yet.
+
+It must not rely on what is worked out later or only for certain rules: the usage flags (`isExtended`, `isImplemented`, `isReferenced`, `isInstantiated`) are still `false`, `signatures` is filled only when a signature-aware rule is registered, and `functionCalls` may still hold unresolved namespace fallbacks.
+
+A custom [preset](../custom-rules-and-presets/#custom-presets) can register matchers through the same `layerMatcher()` call inside `apply()`.
 
 ## Declarative Rulesets
 
