@@ -1975,6 +1975,59 @@ PHP;
         );
     }
 
+    public function testCollectsAttributesOfTheClassLikeDeclarationOnly(): void
+    {
+        $classNodes = $this->collectNodes(<<<'CODE_SAMPLE'
+            <?php
+
+            namespace App;
+
+            use App\Support\Exported;
+            use App\Support\Marker as Tag;
+
+            #[Exported]
+            #[Tag('a'), \Deprecated, Local]
+            class Api
+            {
+                #[Member]
+                public const A = 1;
+
+                #[Member]
+                public int $value = 1;
+
+                #[Member]
+                public function run(#[Member] int $value): void
+                {
+                    new #[Member] class {};
+                }
+            }
+
+            #[Exported]
+            interface Contract {}
+
+            #[Exported]
+            trait Shared {}
+
+            #[Exported]
+            enum Status {}
+
+            class Plain extends Api {}
+            CODE_SAMPLE);
+
+        $this->assertSame(
+            [
+                'App\Api'      => ['App\Support\Exported', 'App\Support\Marker', 'Deprecated', 'App\Local'],
+                'App\Contract' => ['App\Support\Exported'],
+                'App\Shared'   => ['App\Support\Exported'],
+                'App\Status'   => ['App\Support\Exported'],
+                'App\Plain'    => [],
+            ],
+            array_column($classNodes, 'attributes', 'className')
+        );
+        $this->assertTrue($classNodes[0]->hasAttribute('\app\support\EXPORTED'));
+        $this->assertFalse($classNodes[0]->hasAttribute('App\Member'));
+    }
+
     public function testLeavesSignaturesEmptyWhenCollectionIsDisabled(): void
     {
         $analysisNodeCollector = $this->makeCollector(<<<'CODE_SAMPLE'
