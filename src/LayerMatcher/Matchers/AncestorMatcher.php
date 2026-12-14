@@ -8,9 +8,9 @@ use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
 
 /**
- * Matches every class-like that extends the given class or implements the
- * given interface, directly or through its parents. The ancestor itself does
- * not match.
+ * Matches every class-like that extends one of the given classes or implements
+ * one of the given interfaces, directly or through its parents. An ancestor
+ * itself does not match, unless it descends from another given ancestor.
  *
  * The parent chain is read from the scanned files, without loading any class:
  * a parent declared outside the scanned paths is known by name, but what it
@@ -19,18 +19,31 @@ use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
  * Example:
  *   new AncestorMatcher(Model::class)
  *   `class User extends Model` matches, and so does `class Admin extends User`.
+ *
+ *   new AncestorMatcher(Model::class, Pivot::class)
+ *   `class User extends Model` matches, and so does `class RoleUser extends Pivot`.
  */
 final readonly class AncestorMatcher implements LayerMatcherInterface
 {
+    /** @var string[] */
+    private array $ancestors;
+
     /**
-     * @param string $ancestor Fully-qualified class or interface name
+     * @param string ...$ancestors Fully-qualified class or interface names
      */
-    public function __construct(private string $ancestor)
+    public function __construct(string ...$ancestors)
     {
+        $this->ancestors = $ancestors;
     }
 
     public function matches(ClassNode $classNode): bool
     {
-        return $classNode->extendsClass($this->ancestor) || $classNode->implementsInterface($this->ancestor);
+        foreach ($this->ancestors as $ancestor) {
+            if ($classNode->extendsClass($ancestor) || $classNode->implementsInterface($ancestor)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
