@@ -2250,11 +2250,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     private function collectFunctionLike(FunctionLikeAnalysis $functionLikeAnalysis): void
     {
         $functionLike  = $functionLikeAnalysis->functionLike;
-        $functionCalls = [];
-
-        foreach ($functionLikeAnalysis->functionCallNames as $functionCallName) {
-            $functionCalls[$this->resolveFunctionName($functionCallName)] = true;
-        }
+        $functionCalls = $this->collectFunctionCalls(
+            $functionLikeAnalysis->functionCallNames,
+            $functionLikeAnalysis->dependencies,
+        );
 
         $dependencies       = array_keys($functionLikeAnalysis->dependencies);
         $functionCalls      = array_keys($functionCalls);
@@ -2391,11 +2390,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      */
     private function collectClassLikeAnalysis(ClassLikeAnalysis $classLikeAnalysis): array
     {
-        $functionCalls = [];
-
-        foreach ($classLikeAnalysis->functionCallNames as $functionCallName) {
-            $functionCalls[$this->resolveFunctionName($functionCallName)] = true;
-        }
+        $functionCalls = $this->collectFunctionCalls(
+            $classLikeAnalysis->functionCallNames,
+            $classLikeAnalysis->dependencies,
+        );
 
         // Class names are case-insensitive. A normalized set avoids sorting
         // both dependency arrays and invoking a comparator for each match.
@@ -2422,6 +2420,30 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             'methods'              => $classLikeAnalysis->methods,
             'enumCases'            => $classLikeAnalysis->enumCases,
         ];
+    }
+
+    /**
+     * @param list<Name> $names
+     * @param array<string, true> $dependencies
+     * @return array<string, true>
+     */
+    private function collectFunctionCalls(array $names, array &$dependencies): array
+    {
+        $calls = [];
+
+        foreach ($names as $name) {
+            $functionName         = $this->resolveFunctionName($name);
+            $calls[$functionName] = true;
+
+            // Same-file declarations resolve without a runtime fallback. Keep
+            // their dependencies consistent with fully qualified calls, while
+            // leaving unresolved calls and class references unchanged.
+            if (isset($this->fileReferenceAnalysis->declaredFunctions[strtolower($functionName)])) {
+                $dependencies[$functionName] = true;
+            }
+        }
+
+        return $calls;
     }
 
     private function resolveFunctionName(Name $name): string

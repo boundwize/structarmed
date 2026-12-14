@@ -2666,7 +2666,7 @@ PHP;
         $anonymousClassNodes = $analysisNodeCollector->getAnonymousClassNodes();
 
         $this->assertCount(1, $anonymousClassNodes);
-        $this->assertSame(['App\BaseHandler', 'App\Other'], $anonymousClassNodes[0]->dependencies);
+        $this->assertSame(['App\BaseHandler', 'App\Other', 'App\helper'], $anonymousClassNodes[0]->dependencies);
         // Resolved once the whole file is traversed, like a named class's.
         $this->assertSame(['App\helper'], $anonymousClassNodes[0]->functionCalls);
         $this->assertSame([], $analysisNodeCollector->getFileReferences());
@@ -3607,6 +3607,8 @@ PHP;
         $classNode = $this->collect($code);
 
         $this->assertContains('App\Support\debug', $classNode->functionCalls);
+        $this->assertContains('App\Support\debug', $classNode->dependencies);
+        $this->assertContains('App\Support\debug', $classNode->nonClassDependencies);
     }
 
     public function testCollectsUnresolvedFunctionCallInsideNamespaceAsFallbackMarker(): void
