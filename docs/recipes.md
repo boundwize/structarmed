@@ -16,7 +16,7 @@ Short answers to recurring questions that the other pages do not cover.
 
 **Everything is a layer**
 
-A layer is a named collection of code. The same class or function can belong to several layers. `Source` is a layer too, and it always exists: unless you give it paths, it covers the PSR-4 paths of `composer.json`.
+A layer is a named collection of code, [defined](../layers-and-rulesets/) by path (`layer()`), by name (`layerPattern()`), or by what a class is (`layerMatcher()`). The same class or function can belong to several of them. `Source` is a layer too, and it always exists: unless you give it paths, it covers the PSR-4 paths of `composer.json`.
 
 So the scope of a rule is only a choice of layer name:
 
