@@ -197,7 +197,17 @@ final class FinalHandlerMatcher implements LayerMatcherInterface
 ->layerMatcher('Handler', new FinalHandlerMatcher())
 ```
 
-A matcher runs once per class on every analysis, after the parent chain of every scanned class is resolved, so `extendsClass()` and `implementsInterface()` see transitive parents. Matched layers are never stored in the cache: when an ancestor changes, its unchanged descendants move to the right layer on the next run.
+A matcher runs once per class whenever the analysis runs, after the parent chain of every scanned class is resolved, so `extendsClass()` and `implementsInterface()` see transitive parents. Matched layers are never stored with the cached classes: when an ancestor changes, its unchanged descendants move to the right layer on the next analysis. See [Class-Based Layers And The Cache](../cache/#class-based-layers-and-the-cache).
+
+A matcher can rely on what is read from the class's own file, plus the parent chain:
+
+- its name, file, and kind (`isInterface`, `isTrait`, `isEnum`, `isAbstract`, `isFinal`, `isReadonly`);
+- `extends`, `implements`, `interfaceExtends`, `traits`, and the transitive `parentClasses` and `parentInterfaces`;
+- its methods, constants, properties, enum cases, and dependencies;
+- `isApi` and `isInternal`;
+- its path-based and pattern-based layers. Layers from other matchers are not assigned yet.
+
+It must not rely on what is worked out later or only for certain rules: the usage flags (`isExtended`, `isImplemented`, `isReferenced`, `isInstantiated`) are still `false`, `signatures` is filled only when a signature-aware rule is registered, and `functionCalls` may still hold unresolved namespace fallbacks.
 
 A custom [preset](../custom-rules-and-presets/#custom-presets) can register matchers through the same `layerMatcher()` call inside `apply()`.
 

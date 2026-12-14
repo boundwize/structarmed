@@ -632,8 +632,11 @@ final readonly class Analyser
     {
         $scanScopeLayerMap = [];
 
+        $layerMatchers = $architecture->getLayerMatchers();
+
         foreach ($architecture->getLayers() as $layerName => $layerPaths) {
-            if ($layerPaths === []) {
+            // A layer a matcher also fills is a layer of the ruleset.
+            if ($layerPaths === [] && ! isset($layerMatchers[$layerName])) {
                 $scanScopeLayerMap[$layerName] = true;
             }
         }

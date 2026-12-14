@@ -260,6 +260,50 @@ final class AnalyserLayerMatcherTest extends TestCase
         $this->assertSame('App\Models\User', $violations[0]->className);
     }
 
+    public function testMatcherLayerSharingItsNameWithAnEmptyPathLayerIsNotAScanScope(): void
+    {
+        $basePath = $this->makeProject();
+        $this->writeFiles($basePath, [
+            'src/Billing/Plain.php' => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                use App\Models\Admin;
+
+                final class Plain
+                {
+                    public function __construct(public Admin $admin)
+                    {
+                    }
+                }
+
+                PHP,
+        ]);
+
+        // an empty path-based layer alone is a scan scope, whose classes a
+        // ruleset treats as external
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->layer('Billing', 'src/Billing/')
+            ->layer('Model', [])
+            ->layerMatcher('Model', new AncestorMatcher('Illuminate\Database\Eloquent\Model'))
+            ->ruleset(['Billing' => []]);
+
+        $messages   = [];
+        $violations = (new Analyser($basePath))->analyse($architecture, [], null, AnalyserOptions::sequential());
+
+        foreach ($violations as $violation) {
+            $messages[] = $violation->message;
+        }
+
+        $this->assertContains(
+            'Class [App\Billing\Plain] in layer [Billing] must not depend on [App\Models\Admin] '
+            . 'which belongs to layer [Model]',
+            $messages
+        );
+    }
+
     private function architecture(bool $withLayersRule = true): Architecture
     {
         $architecture = Architecture::define()
