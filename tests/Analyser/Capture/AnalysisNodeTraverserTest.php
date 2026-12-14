@@ -24,6 +24,7 @@ use function array_intersect;
 use function array_keys;
 use function array_values;
 use function is_array;
+use function serialize;
 use function sprintf;
 
 #[CoversClass(AnalysisNodeTraverser::class)]
@@ -304,10 +305,12 @@ PHP,
         foreach ($shortcutNodes as $shortcutNode) {
             $found[$shortcutNode::class] = true;
 
-            $unresolved = clone $shortcutNode;
+            // Serialized, not cloned: a clone shares its child nodes, so a
+            // change to one of them would go unnoticed.
+            $unresolved = serialize($shortcutNode);
             $nameResolver->enterNode($shortcutNode);
 
-            $this->assertEquals($unresolved, $shortcutNode);
+            $this->assertSame($unresolved, serialize($shortcutNode));
         }
 
         $this->assertSame([], array_keys(array_diff_key($shortcuts, $found)));
