@@ -34,15 +34,22 @@ use PhpParser\Node\Arg;
 use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Attribute;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\AssignOp\Coalesce as AssignCoalesce;
 use PhpParser\Node\Expr\BinaryOp\BooleanAnd;
 use PhpParser\Node\Expr\BinaryOp\BooleanOr;
 use PhpParser\Node\Expr\BinaryOp\Coalesce;
 use PhpParser\Node\Expr\BinaryOp\Concat;
+use PhpParser\Node\Expr\BinaryOp\Identical;
 use PhpParser\Node\Expr\BinaryOp\LogicalAnd;
 use PhpParser\Node\Expr\BinaryOp\LogicalOr;
+use PhpParser\Node\Expr\BinaryOp\Minus;
+use PhpParser\Node\Expr\BinaryOp\NotIdentical;
 use PhpParser\Node\Expr\BinaryOp\Pipe;
+use PhpParser\Node\Expr\BinaryOp\Plus;
+use PhpParser\Node\Expr\BooleanNot;
 use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\ConstFetch;
@@ -58,6 +65,7 @@ use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\NullsafePropertyFetch;
 use PhpParser\Node\Expr\Print_;
+use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\ShellExec;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Ternary;
@@ -95,6 +103,7 @@ use PhpParser\Node\Stmt\If_;
 use PhpParser\Node\Stmt\Interface_;
 use PhpParser\Node\Stmt\Namespace_;
 use PhpParser\Node\Stmt\Property;
+use PhpParser\Node\Stmt\Return_;
 use PhpParser\Node\Stmt\Trait_;
 use PhpParser\Node\Stmt\TraitUse;
 use PhpParser\Node\Stmt\Unset_;
@@ -146,11 +155,22 @@ use function substr;
 final class AnalysisNodeCollector extends NodeVisitorAbstract
 {
     /**
-     * Nodes on which NameResolver does no work, with their single-node child
-     * properties in PHP-Parser order. Scalar/null values are ignored, including
-     * a plain variable's string name. Unlisted classes use the full traversal.
+     * The traversal shortcuts: node classes with their single-node child
+     * properties in PHP-Parser order. Unlisted classes use the full traversal.
+     * A class may be listed only while all of this holds:
+     *
+     * - NameResolver::enterNode() does no work on it: a shortcut node is
+     *   entered through AnalysisNodeVisitor::enterShortcutNode(), which
+     *   calls the collector only.
+     * - Each listed property holds one node, a scalar or null, never a list
+     *   of nodes. Scalar/null values are ignored, including a plain
+     *   variable's string name.
+     * - A property left out never holds a node that has a handler here or
+     *   in the NameResolver.
+     *
      * getTraversalShortcuts() derives callbacks from the collector's dispatch
-     * lists, so adding a handler does not require updating this table.
+     * lists, so adding a handler does not require updating this table: a
+     * class with a leave handler falls back to the full traversal.
      *
      * @var array<class-string<Node>, list<string>>
      */
@@ -166,6 +186,15 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         Arg::class               => ['value'],
         ArrayItem::class         => ['key', 'value'],
         Expression::class        => ['expr'],
+        Return_::class           => ['expr'],
+        Assign::class            => ['var', 'expr'],
+        PropertyFetch::class     => ['var', 'name'],
+        ArrayDimFetch::class     => ['var', 'dim'],
+        BooleanNot::class        => ['expr'],
+        Identical::class         => ['left', 'right'],
+        NotIdentical::class      => ['left', 'right'],
+        Plus::class              => ['left', 'right'],
+        Minus::class             => ['left', 'right'],
     ];
 
     private const SUPERGLOBALS = [
