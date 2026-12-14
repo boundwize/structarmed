@@ -627,7 +627,7 @@ final class AnalyserLayerMatcherTest extends TestCase
                 ->layerMatcher('Model', new AncestorMatcher('Vendor\Model'))
                 ->rule('anonymous.layers', $rule);
             // Each analysis gets fresh file hashes, while sharing the node cache.
-            $analyse = static fn () => (new Analyser(
+            $analyse = static fn (): array => (new Analyser(
                 $basePath,
                 new AnalysisResultCache($basePath, new FileHashProvider(), 'cache'),
                 'config',
