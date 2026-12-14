@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Tests\LayerMatcher\Matchers;
 
+use Boundwize\StructArmed\Analyser\AnonymousClassNode;
+use Boundwize\StructArmed\Analyser\AnonymousFunctionNode;
 use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\LayerMatcher\Matchers\AttributeMatcher;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -37,7 +40,17 @@ final class AttributeMatcherTest extends TestCase
             attributes:    $classAttributes,
         );
 
-        $this->assertSame($expected, (new AttributeMatcher(...$matcherAttributes))->matches($classNode));
+        $nodes = [
+            $classNode,
+            new FunctionNode('Acme\subject', '/src/Subject.php', 1, null, attributes: $classAttributes),
+            new AnonymousClassNode('/src/Subject.php', 1, 'Acme\Exported', attributes: $classAttributes),
+            new AnonymousFunctionNode('/src/Subject.php', 1, null, attributes: $classAttributes),
+            new AnonymousFunctionNode('/src/Subject.php', 1, null, isArrowFunction: true, attributes: $classAttributes),
+        ];
+
+        foreach ($nodes as $node) {
+            $this->assertSame($expected, (new AttributeMatcher(...$matcherAttributes))->matches($node));
+        }
     }
 
     /**

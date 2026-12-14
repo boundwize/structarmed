@@ -2324,6 +2324,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             superglobals:          $analysis['superglobals'],
             languageConstructs:    $analysis['languageConstructs'],
             nonClassDependencies:  $analysis['nonClassDependencies'],
+            attributes: $this->collectAttributes($class),
         );
     }
 
@@ -2363,6 +2364,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 languageConstructs:   $languageConstructs,
                 layers:               $layers,
                 isConditional: ! isset($this->fileReferenceAnalysis->declaredFunctions[strtolower($functionName)]),
+                attributes: $this->collectAttributes($functionLike),
             );
 
             return;
@@ -2394,6 +2396,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             languageConstructs:    $languageConstructs,
             layers:                $layers,
             requiresObjectBinding: $functionLikeAnalysis->requiresObjectBinding,
+            attributes: $this->collectAttributes($functionLike),
         );
     }
 
@@ -2597,12 +2600,11 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * The attributes on the class-like declaration. The NameResolver resolved
-     * their names on entering the class-like.
+     * The attributes on the declaration, with names resolved by the NameResolver.
      *
      * @return list<string>
      */
-    private function collectAttributes(ClassLike $classLike): array
+    private function collectAttributes(ClassLike|Function_|Closure|ArrowFunction $classLike): array
     {
         $attributes = [];
 

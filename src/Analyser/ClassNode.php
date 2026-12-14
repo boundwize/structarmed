@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser;
 
+use Boundwize\StructArmed\Analyser\NodeConcern\AttributeQueryTrait;
+use Boundwize\StructArmed\Analyser\NodeConcern\LayerAssignmentTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\MemberQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\NameQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\NodeQueryTrait;
@@ -21,6 +23,8 @@ use function substr;
 
 final class ClassNode
 {
+    use AttributeQueryTrait;
+    use LayerAssignmentTrait;
     use MemberQueryTrait;
     use NameQueryTrait;
     use NodeQueryTrait;
@@ -145,32 +149,6 @@ final class ClassNode
         }
 
         return false;
-    }
-
-    /**
-     * Whether the class-like declaration itself carries the attribute
-     * $attribute. PHP does not inherit attributes, so one on a parent class,
-     * an interface, a trait, or a member does not count.
-     */
-    public function hasAttribute(string $attribute): bool
-    {
-        $attribute = ltrim($attribute, '\\');
-        return $this->matchesAnyClassLike($attribute, $this->attributes);
-    }
-
-    /**
-     * Layers settled by the analyser once the layer matchers have run, after
-     * the node was collected with its path-based and pattern-based layers.
-     *
-     * @internal
-     *
-     * @param string       $primaryLayer One of $allLayers
-     * @param list<string> $allLayers    All layer names the class belongs to
-     */
-    public function setLayers(string $primaryLayer, array $allLayers): void
-    {
-        $this->layer  = $primaryLayer;
-        $this->layers = $allLayers;
     }
 
     public function isBackedEnum(): bool

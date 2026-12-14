@@ -1161,6 +1161,12 @@ final class AnalysisResultCacheTest extends TestCase
         yield 'function node with invalid dependencies' => [
             ['functionNodes' => [['dependencies' => [1]] + $validFunction]],
         ];
+        yield 'function node with non-array attributes' => [
+            ['functionNodes' => [['attributes' => 'App\\Exported'] + $validFunction]],
+        ];
+        yield 'function node with non-string attribute' => [
+            ['functionNodes' => [['attributes' => ['App\\Exported', 1]] + $validFunction]],
+        ];
         yield 'anonymous function nodes not an array' => [['anonymousFunctionNodes' => 'invalid']];
         yield 'anonymous function node entry not an array' => [['anonymousFunctionNodes' => ['invalid']]];
         yield 'anonymous function node with invalid arrow flag' => [
@@ -1180,6 +1186,12 @@ final class AnalysisResultCacheTest extends TestCase
         ];
         yield 'anonymous function node with invalid body' => [
             ['anonymousFunctionNodes' => [['lineCount' => '0'] + $validClosure]],
+        ];
+        yield 'anonymous function node with non-array attributes' => [
+            ['anonymousFunctionNodes' => [['attributes' => 'App\\Exported'] + $validClosure]],
+        ];
+        yield 'anonymous function node with non-string attribute' => [
+            ['anonymousFunctionNodes' => [['attributes' => ['App\\Exported', 1]] + $validClosure]],
         ];
     }
 
@@ -1237,6 +1249,12 @@ final class AnalysisResultCacheTest extends TestCase
         ];
         yield 'entry with invalid dependencies' => [
             [['file' => '/Foo.php', 'line' => 7, 'extends' => null, 'dependencies' => [1]]],
+        ];
+        yield 'entry with non-array attributes' => [
+            [['file' => '/Foo.php', 'line' => 7, 'extends' => null, 'attributes' => 'App\\Exported']],
+        ];
+        yield 'entry with non-string attribute' => [
+            [['file' => '/Foo.php', 'line' => 7, 'extends' => null, 'attributes' => ['App\\Exported', 1]]],
         ];
         yield 'entry with invalid methods' => [
             [['file' => '/Foo.php', 'line' => 7, 'extends' => null, 'methods' => ['invalid']]],

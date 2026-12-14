@@ -290,6 +290,38 @@ A matcher can rely on what is read from the class's own file, plus the parent ch
 
 It must not rely on what is worked out later or only for certain rules: the usage flags (`isExtended`, `isImplemented`, `isReferenced`, `isInstantiated`) are still `false`, `signatures` is filled only when a signature-aware rule is registered, and `functionCalls` may still hold unresolved namespace fallbacks.
 
+### Matching Functions And Anonymous Scopes
+
+`layerMatcher()` also accepts these interfaces from `Boundwize\StructArmed\LayerMatcher`:
+
+| Interface | Node passed to `matches()` |
+|---|---|
+| `LayerMatcherInterface` | `ClassNode` (named classes, interfaces, traits, enums) |
+| `FunctionLayerMatcherInterface` | `FunctionNode` |
+| `AnonymousClassLayerMatcherInterface` | `AnonymousClassNode` |
+| `AnonymousFunctionLayerMatcherInterface` | `AnonymousFunctionNode` (closures and arrow functions) |
+
+Existing class-only matchers keep working. To handle several node kinds, implement their interfaces and widen `matches()` to a union of their node types. A matcher is only called for the interfaces it implements.
+
+`AncestorMatcher` also matches anonymous classes, including transitive parents. `AttributeMatcher` supports every node kind above: an attribute must appear on that declaration itself. Attributes on parameters or members do not mark the enclosing declaration. Each node exposes `hasAttribute()` and its resolved `attributes` names.
+
+For example, a matcher for named functions can use their name:
+
+```php
+use Boundwize\StructArmed\Analyser\FunctionNode;
+use Boundwize\StructArmed\LayerMatcher\FunctionLayerMatcherInterface;
+
+final class HelperMatcher implements FunctionLayerMatcherInterface
+{
+    public function matches(FunctionNode $node): bool
+    {
+        return $node->nameStartsWith('helper');
+    }
+}
+```
+
+Register it with `->layerMatcher('Helpers', new HelperMatcher())`. All node kinds use the same precedence: matcher layers in registration order, followed by their existing path and pattern layers without duplicates. Matcher layers are recalculated on every analysis, including cached and parallel runs. Anonymous scopes are matched independently; they do not inherit matcher-assigned layers from their enclosing declaration. Methods, properties, constants, and enum cases remain members of their class's layer rather than independent layer targets.
+
 A custom [preset](../custom-rules-and-presets/#custom-presets) can register matchers through the same `layerMatcher()` call inside `apply()`.
 
 ## Declarative Rulesets
