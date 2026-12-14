@@ -9,6 +9,8 @@ use Boundwize\StructArmed\Rule\ComposerBasePathsAwareRuleInterface;
 use Boundwize\StructArmed\Rule\MultipleProjectRuleViolationInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
 
+use function array_push;
+
 /**
  * A rule evaluating the project composer.json and the nearest nested one of
  * each source path, one composer.json at a time.
@@ -36,7 +38,7 @@ abstract readonly class AbstractComposerBasePathsRule implements
         $violations = [];
 
         foreach ($this->composerBasePaths($basePath) as $composerBasePath) {
-            $violations = [...$violations, ...$this->evaluateComposerJson($composerBasePath)];
+            array_push($violations, ...$this->evaluateComposerJson($composerBasePath));
         }
 
         return $violations;

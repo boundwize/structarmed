@@ -51,6 +51,7 @@ use Boundwize\StructArmed\Rule\Rules\Method\MaxMethodLengthRule;
 use Boundwize\StructArmed\Rule\Rules\Usage\MayNotCallFunctionRule;
 use Boundwize\StructArmed\Rule\Rules\Usage\MayNotUseClassRule;
 use Boundwize\StructArmed\Rule\Rules\Usage\MayNotUseLanguageConstructRule;
+use Boundwize\StructArmed\Rule\Rules\Usage\MayNotUseNamespaceRule;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Rule\RuleViolationCollection;
 use Boundwize\StructArmed\Rule\SignatureTypesAwareRuleInterface;
@@ -8638,6 +8639,41 @@ PHP,
         $ruleViolationCollection = (new Analyser($basePath))->analyse($architecture);
 
         $this->assertCount(0, $ruleViolationCollection->forRule('ruleset.DataCaster'));
+    }
+
+    public function testNamespaceBanIncludesUnqualifiedFunctionsDeclaredInSameFile(): void
+    {
+        $basePath     = $this->makeTempProject([
+            'src/Calls.php'     => <<<'PHP'
+<?php
+namespace Forbidden;
+class ShortCall {
+    public function run(): int { return HELPER(); }
+}
+class FullCall {
+    public function run(): int { return \Forbidden\helper(); }
+}
+class OtherFileCall {
+    public function run(): int { return external(); }
+}
+class GlobalCall {
+    public function run(): int { return strlen('value'); }
+}
+function helper(): int { return 42; }
+PHP,
+            'src/functions.php' => '<?php namespace Forbidden; function external(): int { return 42; }',
+        ]);
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->rule('ban.namespace', new MayNotUseNamespaceRule('Source', 'Forbidden'));
+
+        $violations = (new Analyser($basePath))
+            ->analyse($architecture, analyserOptions: AnalyserOptions::sequential())
+            ->forRule('ban.namespace');
+
+        $classNames = array_map(static fn(RuleViolation $violation): string => $violation->className, $violations);
+        sort($classNames);
+        $this->assertSame(['Forbidden\\FullCall', 'Forbidden\\ShortCall'], $classNames);
     }
 
     /** @param array<string, string> $files */
