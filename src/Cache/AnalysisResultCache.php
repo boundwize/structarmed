@@ -67,7 +67,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 29;
+    public const FORMAT_VERSION = 30;
 
     private readonly string $cacheDirectory;
 
@@ -595,6 +595,7 @@ final class AnalysisResultCache
             'layer'                 => $anonymousClassNode->layer,
             'enclosingClassName'    => $anonymousClassNode->enclosingClassName,
             'enclosingFunctionName' => $anonymousClassNode->enclosingFunctionName,
+            'attributes'            => $anonymousClassNode->attributes,
             'hasEmptyParentheses'   => $anonymousClassNode->hasEmptyParentheses,
             'isReadonly'            => $anonymousClassNode->isReadonly,
         ];
@@ -649,6 +650,7 @@ final class AnalysisResultCache
             $layer                 = $rawNode['layer'] ?? null;
             $enclosingClassName    = $rawNode['enclosingClassName'] ?? null;
             $enclosingFunctionName = $rawNode['enclosingFunctionName'] ?? null;
+            $attributes            = $rawNode['attributes'] ?? [];
             $hasEmptyParentheses   = $rawNode['hasEmptyParentheses'] ?? false;
             $layers                = $rawNode['layers'] ?? [];
             $isReadonly            = $rawNode['isReadonly'] ?? false;
@@ -657,6 +659,10 @@ final class AnalysisResultCache
             $functionCalls         = $rawNode['functionCalls'] ?? [];
             $superglobals          = $rawNode['superglobals'] ?? [];
             $languageConstructs    = $rawNode['languageConstructs'] ?? [];
+
+            if (! $this->isStringArray($attributes)) {
+                return null;
+            }
 
             if (
                 ! is_string($file)
@@ -712,6 +718,7 @@ final class AnalysisResultCache
                 superglobals:          array_values($superglobals),
                 languageConstructs:    array_values($languageConstructs),
                 nonClassDependencies:  array_values($nonClassDependencies),
+                attributes: array_values($attributes),
             );
         }
 
@@ -725,6 +732,7 @@ final class AnalysisResultCache
     {
         return [
             'functionName'  => $functionNode->functionName,
+            'attributes'    => $functionNode->attributes,
             'isConditional' => $functionNode->isConditional,
         ] + $this->functionLikeBodyToArray(
             $functionNode->line,
@@ -813,8 +821,13 @@ final class AnalysisResultCache
             }
 
             $functionName  = $rawNode['functionName'] ?? null;
+            $attributes    = $rawNode['attributes'] ?? [];
             $isConditional = $rawNode['isConditional'] ?? null;
             $body          = $this->functionLikeBodyFromArray($rawNode, $file);
+
+            if (! $this->isStringArray($attributes)) {
+                return null;
+            }
 
             if (! is_string($functionName) || ! is_bool($isConditional) || $body === null) {
                 return null;
@@ -835,6 +848,7 @@ final class AnalysisResultCache
                 languageConstructs:   $body['languageConstructs'],
                 layers:               $body['layers'],
                 isConditional:        $isConditional,
+                attributes: array_values($attributes),
             );
         }
 
@@ -852,6 +866,7 @@ final class AnalysisResultCache
             'enclosingClassName'    => $anonymousFunctionNode->enclosingClassName,
             'enclosingFunctionName' => $anonymousFunctionNode->enclosingFunctionName,
             'usesThis'              => $anonymousFunctionNode->usesThis,
+            'attributes'            => $anonymousFunctionNode->attributes,
             'requiresObjectBinding' => $anonymousFunctionNode->requiresObjectBinding,
         ] + $this->functionLikeBodyToArray(
             $anonymousFunctionNode->line,
@@ -892,8 +907,13 @@ final class AnalysisResultCache
             $enclosingClassName    = $rawNode['enclosingClassName'] ?? null;
             $enclosingFunctionName = $rawNode['enclosingFunctionName'] ?? null;
             $usesThis              = $rawNode['usesThis'] ?? null;
+            $attributes            = $rawNode['attributes'] ?? [];
             $requiresObjectBinding = $rawNode['requiresObjectBinding'] ?? null;
             $body                  = $this->functionLikeBodyFromArray($rawNode, $file);
+
+            if (! $this->isStringArray($attributes)) {
+                return null;
+            }
 
             if (
                 ! is_bool($isArrowFunction)
@@ -926,6 +946,7 @@ final class AnalysisResultCache
                 languageConstructs:    $body['languageConstructs'],
                 layers:                $body['layers'],
                 requiresObjectBinding: $requiresObjectBinding,
+                attributes: array_values($attributes),
             );
         }
 

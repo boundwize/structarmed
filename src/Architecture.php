@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed;
 
 use Boundwize\StructArmed\Exception\RuleNotFoundException;
+use Boundwize\StructArmed\LayerMatcher\AnonymousClassLayerMatcherInterface;
+use Boundwize\StructArmed\LayerMatcher\AnonymousFunctionLayerMatcherInterface;
+use Boundwize\StructArmed\LayerMatcher\FunctionLayerMatcherInterface;
 use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
 use Boundwize\StructArmed\Preset\PresetInterface;
 use Boundwize\StructArmed\Rule\AnonymousClassRuleInterface;
@@ -49,6 +52,8 @@ use function sprintf;
  *
  *   ->skipRule(DddPreset::DOMAIN_NO_BASE_EXCEPTION)
  *   ->replaceRule(DddPreset::ENTITY_MUST_BE_FINAL, new MustBeFinalRule(...))
+ *
+ * @phpstan-type LayerMatcher LayerMatcherInterface|FunctionLayerMatcherInterface|AnonymousClassLayerMatcherInterface|AnonymousFunctionLayerMatcherInterface
  */
 final class Architecture
 {
@@ -90,9 +95,9 @@ final class Architecture
     private array $layerPatterns = [];
 
     /**
-     * Layers resolved by a class characteristic, such as an ancestor.
+     * Layers resolved by a node characteristic, such as an ancestor.
      *
-     * @var array<string, LayerMatcherInterface>
+     * @var array<string, LayerMatcher>
      */
     private array $layerMatchers = [];
 
@@ -246,17 +251,20 @@ final class Architecture
     }
 
     /**
-     * Define a layer by what a class is rather than where it lives, such as
+     * Define a layer by what a node is rather than where it lives, such as
      * every class extending a base class:
      *
      *   ->layerMatcher('Model', new AncestorMatcher(Model::class))
      *
-     * A class matched here keeps its path-based and pattern-based layers. The
+     * A node matched here keeps its path-based and pattern-based layers. The
      * matched layer becomes its primary layer; when several matchers match,
      * the one registered first does.
      */
-    public function layerMatcher(string $name, LayerMatcherInterface $layerMatcher): self
-    {
+    public function layerMatcher(
+        string $name,
+        LayerMatcherInterface|FunctionLayerMatcherInterface|AnonymousClassLayerMatcherInterface|
+        AnonymousFunctionLayerMatcherInterface $layerMatcher,
+    ): self {
         $this->assertNotSourceLayerName($name, 'layerMatcher()');
 
         $this->layerMatchers[$name] = $layerMatcher;
@@ -518,7 +526,7 @@ final class Architecture
         return $this->layerPatterns;
     }
 
-    /** @return array<string, LayerMatcherInterface> */
+    /** @return array<string, LayerMatcher> */
     public function getLayerMatchers(): array
     {
         return $this->layerMatchers;

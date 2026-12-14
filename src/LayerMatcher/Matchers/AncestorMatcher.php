@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\LayerMatcher\Matchers;
 
+use Boundwize\StructArmed\Analyser\AnonymousClassNode;
 use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\LayerMatcher\AnonymousClassLayerMatcherInterface;
 use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
 
 /**
@@ -23,7 +25,7 @@ use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
  *   new AncestorMatcher(Model::class, Pivot::class)
  *   `class User extends Model` matches, and so does `class RoleUser extends Pivot`.
  */
-final readonly class AncestorMatcher implements LayerMatcherInterface
+final readonly class AncestorMatcher implements LayerMatcherInterface, AnonymousClassLayerMatcherInterface
 {
     /** @var string[] */
     private array $ancestors;
@@ -36,7 +38,7 @@ final readonly class AncestorMatcher implements LayerMatcherInterface
         $this->ancestors = $ancestors;
     }
 
-    public function matches(ClassNode $classNode): bool
+    public function matches(ClassNode|AnonymousClassNode $classNode): bool
     {
         foreach ($this->ancestors as $ancestor) {
             if ($classNode->extendsClass($ancestor) || $classNode->implementsInterface($ancestor)) {

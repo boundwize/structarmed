@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser;
 
+use Boundwize\StructArmed\Analyser\NodeConcern\AttributeQueryTrait;
+use Boundwize\StructArmed\Analyser\NodeConcern\LayerAssignmentTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\NameQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\NodeQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
@@ -20,12 +22,14 @@ use function substr;
  */
 final class FunctionNode
 {
+    use AttributeQueryTrait;
+    use LayerAssignmentTrait;
     use NameQueryTrait;
     use NodeQueryTrait;
     use PropertyUnserializeTrait;
 
     /** @var list<string> */
-    public readonly array $layers;
+    public array $layers;
 
     /**
      * @param string       $functionName       Fully-qualified function name
@@ -36,12 +40,13 @@ final class FunctionNode
      * @param list<string> $layers             All layer names this function belongs to; defaults to [$layer]
      * @param bool         $isConditional      Declared in a conditional, a loop or another function, so it
      *                                         only exists once that code has run
+     * @param list<string> $attributes Fully-qualified attribute names on this declaration
      */
     public function __construct(
         public readonly string $functionName,
         public readonly string $file,
         public readonly int $line,
-        public readonly ?string $layer,
+        public ?string $layer,
         public readonly bool $hasReturnType = false,
         public readonly int $paramCount = 0,
         public readonly int $cyclomaticComplexity = 1,
@@ -53,6 +58,7 @@ final class FunctionNode
         array $layers = [],
         public bool $isReferenced = false,
         public readonly bool $isConditional = false,
+        public readonly array $attributes = [],
     ) {
         $this->layers = $layers ?: array_filter([$this->layer]);
     }

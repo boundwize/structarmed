@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Tests\LayerMatcher\Matchers;
 
+use Boundwize\StructArmed\Analyser\AnonymousClassNode;
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\LayerMatcher\Matchers\AncestorMatcher;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -71,6 +72,13 @@ final class AncestorMatcherTest extends TestCase
         );
 
         $this->assertSame($expected, (new AncestorMatcher(...$ancestors))->matches($classNode));
+        $anonymousClassNode = new AnonymousClassNode(
+            '/src/Subject.php',
+            1,
+            'Acme\Pivot',
+            implements: ['Acme\Repository'],
+        );
+        $this->assertSame($expected, (new AncestorMatcher(...$ancestors))->matches($anonymousClassNode));
     }
 
     /**

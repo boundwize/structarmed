@@ -14,6 +14,9 @@ use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Composer\Psr4PathResolver;
 use Boundwize\StructArmed\File\PhpFileCollector;
 use Boundwize\StructArmed\File\SkipPathMatcher;
+use Boundwize\StructArmed\LayerMatcher\AnonymousClassLayerMatcherInterface;
+use Boundwize\StructArmed\LayerMatcher\AnonymousFunctionLayerMatcherInterface;
+use Boundwize\StructArmed\LayerMatcher\FunctionLayerMatcherInterface;
 use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
 use Boundwize\StructArmed\LayerResolver\ChainLayerResolver;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
@@ -61,6 +64,9 @@ use function strrchr;
 use function strtolower;
 use function substr;
 
+/**
+ * @phpstan-import-type LayerMatcher from Architecture
+ */
 final readonly class Analyser
 {
     private string $basePath;
@@ -275,7 +281,12 @@ final readonly class Analyser
         // they are settled here on every run rather than in the node cache,
         // before anything below reads a layer.
         if ($layerMatchers !== []) {
-            $this->applyLayerMatchers($classNodes, $layerMatchers);
+            $this->applyLayerMatchers([
+                ...$classNodes,
+                ...$extractionResult->functionNodes,
+                ...$extractionResult->anonymousClassNodes,
+                ...$extractionResult->anonymousFunctionNodes,
+            ], $layerMatchers);
         }
 
         // Node rules may query resolved function calls.
@@ -1400,20 +1411,29 @@ final readonly class Analyser
     }
 
     /**
-     * Put each class a layer matcher matches in that matcher's layer, ahead of
+     * Put each node a layer matcher matches in that matcher's layer, ahead of
      * the path-based and pattern-based layers it was collected with: the first
      * matched layer, in registration order, becomes the primary layer.
      *
-     * @param list<ClassNode>                      $classNodes
-     * @param array<string, LayerMatcherInterface> $layerMatchers
+     * @param list<ClassNode|FunctionNode|AnonymousClassNode|AnonymousFunctionNode> $nodes
+     * @param array<string, LayerMatcher> $layerMatchers
      */
-    private function applyLayerMatchers(array $classNodes, array $layerMatchers): void
+    private function applyLayerMatchers(array $nodes, array $layerMatchers): void
     {
-        foreach ($classNodes as $classNode) {
+        foreach ($nodes as $node) {
             $layers = [];
 
             foreach ($layerMatchers as $layerName => $layerMatcher) {
-                if ($layerMatcher->matches($classNode)) {
+                $supportsNode = match (true) {
+                    $node instanceof ClassNode => $layerMatcher instanceof LayerMatcherInterface,
+                    $node instanceof FunctionNode => $layerMatcher instanceof FunctionLayerMatcherInterface,
+                    $node instanceof AnonymousClassNode =>
+                        $layerMatcher instanceof AnonymousClassLayerMatcherInterface,
+                    $node instanceof AnonymousFunctionNode =>
+                        $layerMatcher instanceof AnonymousFunctionLayerMatcherInterface,
+                };
+
+                if ($supportsNode && $layerMatcher->matches($node)) {
                     // A numeric layer name is an int as an array key.
                     $layers[] = (string) $layerName;
                 }
@@ -1423,13 +1443,13 @@ final readonly class Analyser
                 continue;
             }
 
-            foreach ($classNode->layers as $layer) {
+            foreach ($node->layers as $layer) {
                 if (! in_array($layer, $layers, true)) {
                     $layers[] = $layer;
                 }
             }
 
-            $classNode->setLayers($layers[0], $layers);
+            $node->setLayers($layers[0], $layers);
         }
     }
 
