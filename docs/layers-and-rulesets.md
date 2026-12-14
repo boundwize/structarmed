@@ -7,7 +7,15 @@ nav_order: 4
 # Layers And Rulesets
 {: .no_toc }
 
-Layers tell StructArmed where classes belong. Rulesets tell StructArmed which layer dependencies are allowed.
+A layer is a named collection of code. The same class or function can belong to several layers. Rulesets tell StructArmed which layer dependencies are allowed.
+
+A layer is defined by path, by name, or by what a class is:
+
+| Defined by | Method | A class is in the layer when | Functions, closures, and anonymous classes |
+|---|---|---|---|
+| Path | `layer()` | its file is under one of the layer's paths | Included, by their file |
+| Name | `layerPattern()` | its fully-qualified name matches one of the layer's regexes | Included, by [the name they are matched by](#functions-closures-and-anonymous-classes-in-layer-patterns) |
+| What the class is | `layerMatcher()` | the layer's matcher accepts it, such as by a parent class or an attribute | Not included |
 
 ## Contents
 {: .no_toc }
@@ -17,7 +25,7 @@ Layers tell StructArmed where classes belong. Rulesets tell StructArmed which la
 
 ## Path-Based Layers
 
-Each class is assigned a layer based on which registered `layer()` path its file falls under. No class attributes are needed.
+A class is in a path-based layer when its file falls under a path registered with `layer()`. Nothing has to be added to the class itself.
 
 ```php
 // Files under src/Domain/ resolve to layer 'Domain'.
@@ -69,7 +77,7 @@ Excluding only removes the files from that one layer: they still resolve to any 
 
 ## Namespace-Based Layers
 
-When your architecture is expressed through namespace conventions rather than directory structure, use `layerPattern()` to resolve layers by matching the fully-qualified class name against a regex.
+When your architecture is expressed through namespace conventions rather than directory structure, use `layerPattern()` to resolve layers by matching the fully-qualified name of a class or function against a regex.
 
 ```php
 return Architecture::define()
@@ -77,6 +85,45 @@ return Architecture::define()
     ->layerPattern('HTTP',   '/^App\\\\HTTP\\\\.*$/')
     ->layerPattern('Router', '/^App\\\\Router\\\\.*$/');
 ```
+
+### Functions, Closures, And Anonymous Classes In Layer Patterns
+
+A layer pattern is not limited to classes. Each kind of code is matched by a name:
+
+| Code | Name the regex is matched against |
+|---|---|
+| Class, interface, trait, or enum | Its fully-qualified name |
+| Named function | Its fully-qualified name, such as `App\Billing\send_invoice` |
+| Closure, arrow function, or anonymous class | The name of the class it is declared in, otherwise of the named function it is declared in |
+| Closure, arrow function, or anonymous class at file level | An empty name, so it is in no pattern-based layer unless the regex matches an empty string |
+
+With `->layerPattern('Billing', '/^App\\\\Billing\\\\.*$/')`:
+
+```php
+namespace App\Billing;
+
+// In Billing, and so is the closure it returns.
+function send_invoice(): callable
+{
+    return static function (): void {
+    };
+}
+
+final class Invoice
+{
+    public function run(): callable
+    {
+        // In Billing: declared in App\Billing\Invoice.
+        return static fn (): bool => true;
+    }
+}
+
+// Not in Billing: declared at file level.
+$callback = static function (): void {
+};
+```
+
+A pattern written for a class suffix also matches a function whose name ends the same way: `'/Handler$/'` matches the class `App\InvoiceHandler` and the function `App\invoiceHandler`.
 
 ### Multiple Layer Patterns
 
@@ -177,7 +224,7 @@ With the configuration above:
 
 Like `AncestorMatcher`, it takes several names and matches when the class-like carries any of them. The attributes are read from the scanned files as names, so the attribute class itself may live outside the scanned paths. `$classNode->hasAttribute(Exported::class)` gives the same check to a custom matcher or rule.
 
-Matchers see named classes, interfaces, traits, and enums. Functions, closures, and anonymous classes keep their path-based layers.
+A matcher only receives named class-likes: classes, interfaces, traits, and enums, each as a `ClassNode`. Functions, closures, arrow functions, and anonymous classes are never passed to a matcher, so they keep their path-based and pattern-based layers, also when declared inside a matched class: a closure in `class User extends Model` is not in `Model`.
 
 ### How Matched Layers Combine With Other Layers
 
@@ -208,7 +255,7 @@ Here the `Source` layer is left to the `composer.json` PSR-4 paths, so a class n
 
 ### Writing A Custom Matcher
 
-Implement `LayerMatcherInterface` to match on anything a `ClassNode` records:
+Implement `LayerMatcherInterface` to match on anything a `ClassNode` records. `matches()` receives a `ClassNode` and nothing else:
 
 ```php
 <?php
@@ -264,6 +311,49 @@ return Architecture::define()
 Layers absent from the ruleset keys are not checked. Dependencies on external, non-registered classes are always allowed.
 
 Same-layer dependencies are always allowed regardless of the ruleset.
+
+### What A Ruleset Checks
+
+A ruleset checks dependencies from one named class-like to another: classes, interfaces, traits, and enums. This holds however the layer is defined: by path, by class name, or by a matcher.
+
+| Code in a layer the ruleset restricts | Checked |
+|---|---|
+| A class, interface, trait, or enum | Yes |
+| A closure, arrow function, or anonymous class declared inside one of those | Yes, as a dependency of the enclosing class |
+| A named function | No |
+| A closure, arrow function, or anonymous class declared outside any named class-like, such as in a function or at file level | No |
+
+On the other side, only a dependency on a scanned class-like can break the ruleset. A call to a function of another layer does not.
+
+```php
+namespace App\Domain;
+
+use App\Infrastructure\Mailer;
+
+use function App\Infrastructure\send_mail;
+
+// With ->ruleset(['Domain' => []]) and App\Infrastructure in its own layer:
+
+final class Invoice
+{
+    public function send(): void
+    {
+        // Violation, reported for Invoice.
+        $send = static fn () => new Mailer();
+
+        // Not checked: a function, not a class-like.
+        send_mail();
+    }
+}
+
+// Not checked: a named function.
+function send_invoice(): void
+{
+    new Mailer();
+}
+```
+
+To constrain functions, closures, and anonymous classes on their own, register a rule that receives them. See [Analysing Functions, Closures, And Anonymous Classes](../custom-rules-and-presets/#analysing-functions-closures-and-anonymous-classes).
 
 ### Inheriting Allowed Layers
 
