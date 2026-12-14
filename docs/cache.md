@@ -40,6 +40,12 @@ When a custom config defines its own cache directory, both `analyse` and `--clea
 vendor/bin/structarmed analyse --config=path/to/structarmed.php
 ```
 
+## Class-Based Layers And The Cache
+
+Layers assigned by `layerMatcher()` are not stored with the cached classes: they are worked out again on every analysis, so a change to a parent class or interface is picked up even when the classes extending it are unchanged.
+
+The cached result is keyed by the config file and the analysed files. As with a custom rule class, when the code of a custom matcher class changes and its file is outside the analysed paths, clear the cache once.
+
 ## Clearing Cache
 
 Use `--clear-cache` when you need to force StructArmed to discard cached analysis data before running again.

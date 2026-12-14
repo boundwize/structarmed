@@ -14,6 +14,7 @@ use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Composer\Psr4PathResolver;
 use Boundwize\StructArmed\File\PhpFileCollector;
 use Boundwize\StructArmed\File\SkipPathMatcher;
+use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
 use Boundwize\StructArmed\LayerResolver\ChainLayerResolver;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
 use Boundwize\StructArmed\Rule\AbstractLayerAwareRule;
@@ -49,6 +50,7 @@ use function gc_disable;
 use function gc_enable;
 use function gc_enabled;
 use function getcwd;
+use function in_array;
 use function is_dir;
 use function is_file;
 use function sprintf;
@@ -261,11 +263,23 @@ final readonly class Analyser
             unset($fileAnalyses);
         }
 
-        // Node rules may query inheritance and resolved function calls.
-        // Declarative ruleset checks use separate dependency resolution.
-        if ($nodeRules !== []) {
-            $this->resolveRecursiveParents($classNodes, $extractionResult->anonymousClassNodes);
+        $layerMatchers = $architecture->getLayerMatchers();
 
+        // Node rules and layer matchers may query inheritance. Declarative
+        // ruleset checks use separate dependency resolution.
+        if ($nodeRules !== [] || $layerMatchers !== []) {
+            $this->resolveRecursiveParents($classNodes, $extractionResult->anonymousClassNodes);
+        }
+
+        // Matched layers depend on other files through the parent chain, so
+        // they are settled here on every run rather than in the node cache,
+        // before anything below reads a layer.
+        if ($layerMatchers !== []) {
+            $this->applyLayerMatchers($classNodes, $layerMatchers);
+        }
+
+        // Node rules may query resolved function calls.
+        if ($nodeRules !== []) {
             $this->resolveFunctionFallbackCalls(
                 [
                     $classNodes,
@@ -1379,6 +1393,40 @@ final readonly class Analyser
             }
 
             $users[] = $user;
+        }
+    }
+
+    /**
+     * Put each class a layer matcher matches in that matcher's layer, ahead of
+     * the path-based and pattern-based layers it was collected with: the first
+     * matched layer, in registration order, becomes the primary layer.
+     *
+     * @param list<ClassNode>                      $classNodes
+     * @param array<string, LayerMatcherInterface> $layerMatchers
+     */
+    private function applyLayerMatchers(array $classNodes, array $layerMatchers): void
+    {
+        foreach ($classNodes as $classNode) {
+            $layers = [];
+
+            foreach ($layerMatchers as $layerName => $layerMatcher) {
+                if ($layerMatcher->matches($classNode)) {
+                    // A numeric layer name is an int as an array key.
+                    $layers[] = (string) $layerName;
+                }
+            }
+
+            if ($layers === []) {
+                continue;
+            }
+
+            foreach ($classNode->layers as $layer) {
+                if (! in_array($layer, $layers, true)) {
+                    $layers[] = $layer;
+                }
+            }
+
+            $classNode->setLayers($layers[0], $layers);
         }
     }
 

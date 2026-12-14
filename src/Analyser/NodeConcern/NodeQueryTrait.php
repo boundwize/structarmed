@@ -28,7 +28,7 @@ use function trim;
  * @see Analyser\FunctionNode
  * @see Analyser\AnonymousFunctionNode
  *
- * @property list<string> $layers All layer names this node belongs to; assigned once in each node's constructor
+ * @property list<string> $layers All layer names this node belongs to; assigned in each node's constructor
  * @property-read list<string> $dependencies       Fully-qualified class, function, or constant dependencies
  * @property      string[]     $functionCalls      Functions called within this node
  * @property-read string[]     $superglobals       Superglobals accessed ($_GET, $_POST, etc.)

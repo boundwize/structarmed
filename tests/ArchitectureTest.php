@@ -7,6 +7,7 @@ namespace Boundwize\StructArmed\Tests;
 use App\Foo;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Exception\RuleNotFoundException;
+use Boundwize\StructArmed\LayerMatcher\Matchers\AncestorMatcher;
 use Boundwize\StructArmed\Preset\Preset;
 use Boundwize\StructArmed\Preset\Presets\DddPreset;
 use Boundwize\StructArmed\Preset\Presets\Psr1Preset;
@@ -419,6 +420,39 @@ final class ArchitectureTest extends TestCase
         yield 'lowercase' => ['source'];
         yield 'unclosed bracket' => ['Source[lib/'];
         yield 'other name' => ['HTTP'];
+    }
+
+    public function testLayerMatcherIsRegisteredInOrderAndReplacedByName(): void
+    {
+        $modelMatcher     = new AncestorMatcher('Acme\Model');
+        $commandMatcher   = new AncestorMatcher('Acme\Command');
+        $baseModelMatcher = new AncestorMatcher('Acme\BaseModel');
+
+        $architecture = Architecture::define()
+            ->layerMatcher('Model', $modelMatcher)
+            ->layerMatcher('Command', $commandMatcher)
+            ->layerMatcher('Model', $baseModelMatcher);
+
+        $this->assertSame(
+            ['Model' => $baseModelMatcher, 'Command' => $commandMatcher],
+            $architecture->getLayerMatchers()
+        );
+        $this->assertSame([], Architecture::define()->getLayerMatchers());
+    }
+
+    #[DataProvider('provideReservedSourceLayerNames')]
+    public function testLayerMatcherRejectsReservedSourceLayerName(string $name): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            sprintf(
+                'Layer name "%s" is reserved for the path-based Source layer registered via ->layer(). '
+                . 'Use ->layer() to define source paths, or choose a different name for your layerMatcher().',
+                $name
+            )
+        );
+
+        Architecture::define()->layerMatcher($name, new AncestorMatcher('Acme\Model'));
     }
 
     public function testRulesetIsRegistered(): void

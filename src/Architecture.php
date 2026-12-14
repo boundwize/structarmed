@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed;
 
 use Boundwize\StructArmed\Exception\RuleNotFoundException;
+use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
 use Boundwize\StructArmed\Preset\PresetInterface;
 use Boundwize\StructArmed\Rule\AnonymousClassRuleInterface;
 use Boundwize\StructArmed\Rule\AnonymousFunctionRuleInterface;
@@ -87,6 +88,13 @@ final class Architecture
      * }>
      */
     private array $layerPatterns = [];
+
+    /**
+     * Layers resolved by a class characteristic, such as an ancestor.
+     *
+     * @var array<string, LayerMatcherInterface>
+     */
+    private array $layerMatchers = [];
 
     /**
      * Allowed layer dependencies: layer name → list of layers it may depend on.
@@ -227,20 +235,31 @@ final class Architecture
      */
     public function layerPattern(string $name, string|array $pattern, string|array|null $excludePattern = null): self
     {
-        if (SourceLayerName::matches($name)) {
-            throw new InvalidArgumentException(
-                sprintf(
-                    'Layer name "%s" is reserved for the path-based Source layer registered via ->layer(). '
-                    . 'Use ->layer() to define source paths, or choose a different name for your layerPattern().',
-                    $name
-                )
-            );
-        }
+        $this->assertNotSourceLayerName($name, 'layerPattern()');
 
         $this->layerPatterns[$name] = [
             'pattern'        => $pattern,
             'excludePattern' => $excludePattern,
         ];
+
+        return $this;
+    }
+
+    /**
+     * Define a layer by what a class is rather than where it lives, such as
+     * every class extending a base class:
+     *
+     *   ->layerMatcher('Model', new AncestorMatcher(Model::class))
+     *
+     * A class matched here keeps its path-based and pattern-based layers. The
+     * matched layer becomes its primary layer; when several matchers match,
+     * the one registered first does.
+     */
+    public function layerMatcher(string $name, LayerMatcherInterface $layerMatcher): self
+    {
+        $this->assertNotSourceLayerName($name, 'layerMatcher()');
+
+        $this->layerMatchers[$name] = $layerMatcher;
 
         return $this;
     }
@@ -499,6 +518,12 @@ final class Architecture
         return $this->layerPatterns;
     }
 
+    /** @return array<string, LayerMatcherInterface> */
+    public function getLayerMatchers(): array
+    {
+        return $this->layerMatchers;
+    }
+
     /**
      * @return array<string, list<string>>
      */
@@ -570,6 +595,20 @@ final class Architecture
     public function getImportedFiles(): array
     {
         return $this->importedFiles;
+    }
+
+    private function assertNotSourceLayerName(string $name, string $method): void
+    {
+        if (SourceLayerName::matches($name)) {
+            throw new InvalidArgumentException(
+                sprintf(
+                    'Layer name "%s" is reserved for the path-based Source layer registered via ->layer(). '
+                    . 'Use ->layer() to define source paths, or choose a different name for your %s.',
+                    $name,
+                    $method
+                )
+            );
+        }
     }
 
     private function registerPendingSkip(string $skip): void

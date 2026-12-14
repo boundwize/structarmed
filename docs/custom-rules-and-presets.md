@@ -810,4 +810,6 @@ Extend `AbstractLayerAwareRule` when a rule must know the layer of a class other
 
 Use a custom `PresetInterface` class when several layers and rules should be applied together or reused across repositories.
 
+Use a custom `LayerMatcherInterface` class when a layer is defined by what a class is, such as its parent class, rather than by its path or name. See [Class-Based Layers](../layers-and-rulesets/#class-based-layers).
+
 Use `AbstractPhpParserFixableRule` with a `PhpParser\NodeVisitor` when a rule can rewrite the offending file; extend `AbstractTokenAwareVisitor` for that visitor when the fix targets punctuation or whitespace PHP-Parser records in no node.

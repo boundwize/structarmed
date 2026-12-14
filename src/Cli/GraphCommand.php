@@ -121,6 +121,7 @@ final readonly class GraphCommand
         $layerNames = [
             ...array_keys($architecture->getLayers()),
             ...array_keys($architecture->getLayerPatterns()),
+            ...array_keys($architecture->getLayerMatchers()),
             ...array_keys($rulesetNames),
         ];
 
