@@ -58,14 +58,14 @@ final readonly class AnalysisNodeTraverser
         }
 
         if ($shortcut === true) {
-            $this->analysisNodeVisitor->enterNode($node);
+            $this->analysisNodeVisitor->enterShortcutNode($node);
             return;
         }
 
         if ($shortcut !== null) {
             if (
                 ! $shortcut['enter']
-                || $this->analysisNodeVisitor->enterNode($node) !== NodeVisitor::DONT_TRAVERSE_CHILDREN
+                || $this->analysisNodeVisitor->enterShortcutNode($node) !== NodeVisitor::DONT_TRAVERSE_CHILDREN
             ) {
                 foreach ($shortcut['children'] as $property) {
                     $child = $node->$property ?? null;
