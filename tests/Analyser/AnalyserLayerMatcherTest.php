@@ -13,6 +13,7 @@ use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\FileHashProvider;
+use Boundwize\StructArmed\LayerMatcher\AnonymousClassLayerMatcherInterface;
 use Boundwize\StructArmed\LayerMatcher\FunctionLayerMatcherInterface;
 use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
 use Boundwize\StructArmed\LayerMatcher\Matchers\AncestorMatcher;
@@ -29,6 +30,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 use function array_diff_assoc;
+use function array_reverse;
 use function dirname;
 use function file_put_contents;
 use function implode;
@@ -132,6 +134,70 @@ final class AnalyserLayerMatcherTest extends TestCase
             ],
             array_diff_assoc($layersByClass(), self::EXPECTED_LAYERS)
         );
+    }
+
+    public function testCustomMatchersReceiveSharedTransitiveParentsWithoutNodeRules(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-layer-matcher');
+        $this->writeFiles($basePath, [
+            'src/Leaf.php'    => '<?php namespace App; class Leaf extends Middle implements Right {}',
+            'src/Sibling.php' => '<?php namespace App; class Sibling extends Middle {}',
+            'src/Middle.php'  => '<?php namespace App; class Middle extends Base implements Left {}',
+            'src/Base.php'    => '<?php namespace App; class Base implements Root {}',
+            'src/Root.php'    => '<?php namespace App; interface Root extends \\Vendor\\Contract {}',
+            'src/Left.php'    => '<?php namespace App; interface Left extends Root {}',
+            'src/Right.php'   => '<?php namespace App; interface Right extends Root {}',
+            'src/factory.php' => '<?php namespace App; return new class extends Leaf {};',
+        ]);
+        $matcher      = new class implements LayerMatcherInterface, AnonymousClassLayerMatcherInterface {
+            /** @var array<string, array{list<string>, list<string>}> */
+            public array $parents = [];
+
+            public function matches(ClassNode|AnonymousClassNode $node): bool
+            {
+                $name                 = $node instanceof ClassNode ? $node->className : 'anonymous';
+                $this->parents[$name] = [$node->parentClasses, $node->parentInterfaces];
+
+                return $node->implementsInterface('Vendor\Contract');
+            }
+        };
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->layerMatcher('Contract', $matcher);
+        $cache        = new AnalysisResultCache($basePath, new FileHashProvider(), 'cache');
+        $analyser     = new Analyser($basePath, $cache, 'config');
+        $files        = $analyser->filesForAnalysis($architecture);
+
+        foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $options) {
+            // Resolve parents both before and after their descendants, cold and cached.
+            foreach ([$files, array_reverse($files)] as $orderedFiles) {
+                $matcher->parents = [];
+                $analyser->analyse($architecture, [], null, $options, $orderedFiles);
+                ksort($matcher->parents);
+
+                $this->assertSame([
+                    'App\Base'    => [[], ['App\Root', 'Vendor\Contract']],
+                    'App\Leaf'    => [
+                        ['App\Middle', 'App\Base'],
+                        ['App\Root', 'Vendor\Contract', 'App\Left', 'App\Right'],
+                    ],
+                    'App\Left'    => [[], ['App\Root', 'Vendor\Contract']],
+                    'App\Middle'  => [['App\Base'], ['App\Root', 'Vendor\Contract', 'App\Left']],
+                    'App\Right'   => [[], ['App\Root', 'Vendor\Contract']],
+                    'App\Root'    => [[], ['Vendor\Contract']],
+                    'App\Sibling' => [
+                        ['App\Middle', 'App\Base'],
+                        ['App\Root', 'Vendor\Contract', 'App\Left'],
+                    ],
+                    'anonymous'   => [
+                        ['App\Leaf', 'App\Middle', 'App\Base'],
+                        ['App\Root', 'Vendor\Contract', 'App\Left', 'App\Right'],
+                    ],
+                ], $matcher->parents);
+            }
+
+            $cache->clear();
+        }
     }
 
     public function testMatcherConfigurationChangeIsNotServedFromTheNodeCache(): void
