@@ -365,7 +365,9 @@ final readonly class SimplePhpDocParser
      * type, and has to read as one: an operator left without its operand, or
      * two types side by side, drops the annotation.
      *
-     * @return array<string, true> Empty unless the type ends complete and balanced
+     * @return array<string, true> Empty unless the type ends complete and balanced;
+     *                             a description read as the signature of a callable
+     *                             keeps the names before it
      */
     private function scanType(string $docblock, int $position, int $limit): array
     {
@@ -384,6 +386,8 @@ final readonly class SimplePhpDocParser
         // A signature after whitespace is one only with its return type:
         // `callable (optional)` is a callable and a description.
         $unreturned = false;
+        // The names of the type that was complete before such a signature.
+        $complete = [];
 
         while (true) {
             $next = $position + strspn($docblock, " \t\r", $position, $limit - $position);
@@ -403,6 +407,7 @@ final readonly class SimplePhpDocParser
                 // signature of a callable and to the colon of its return type.
                 if ($char === '(' && $position === $callableEnd) {
                     $unreturned = true;
+                    $complete   = $names;
                 } elseif ($char !== ':' || ! $signature || $docblock[$position - 1] !== ')') {
                     break;
                 }
@@ -455,7 +460,7 @@ final readonly class SimplePhpDocParser
                 case '}':
                 case ']':
                     if ($requiresOperand || substr($closers, -1) !== $char) {
-                        return [];
+                        return $complete;
                     }
 
                     $closers        = substr($closers, 0, -1);
@@ -496,6 +501,7 @@ final readonly class SimplePhpDocParser
                         }
 
                         $unreturned = false;
+                        $complete   = [];
                     } elseif ($keyCandidate !== null && str_ends_with($closers, '}')) {
                         unset($names[$keyCandidate]);
                     }
@@ -520,14 +526,14 @@ final readonly class SimplePhpDocParser
                 // name (`$user`, `...$users`), the `=` of an optional
                 // parameter or the `is` of a conditional.
                 if (preg_match(self::WORD_PATTERN, $docblock, $match, 0, $position) !== 1) {
-                    return [];
+                    return $complete;
                 }
 
                 if ($match[0] === 'is') {
                     $expectsOperand  = true;
                     $requiresOperand = true;
                 } elseif ($match[0][0] !== '$' && $match[0][0] !== '.' && $match[0] !== '=') {
-                    return [];
+                    return $complete;
                 }
 
                 $position += strlen($match[0]);
@@ -541,14 +547,14 @@ final readonly class SimplePhpDocParser
 
             if ($char === '\\') {
                 if (preg_match(self::NAME_PATTERN, $docblock, $match, 0, $position) !== 1) {
-                    return [];
+                    return $complete;
                 }
 
                 $position += strlen($match[0]);
 
                 // `\App\\User` and `\App\Foo-Bar` are not class-like names.
                 if (strspn($docblock, '\\-', $position, 1) === 1) {
-                    return [];
+                    return $complete;
                 }
 
                 $name = $match[0];
@@ -565,14 +571,14 @@ final readonly class SimplePhpDocParser
                 $position = $this->skipQuoted($docblock, $position, $limit, $char);
 
                 if ($position === null) {
-                    return [];
+                    return $complete;
                 }
 
                 continue;
             }
 
             if (preg_match(self::WORD_PATTERN, $docblock, $match, 0, $position) !== 1) {
-                return [];
+                return $complete;
             }
 
             $word = $match[0];
@@ -620,7 +626,7 @@ final readonly class SimplePhpDocParser
             }
         }
 
-        return $closers === '' && ! $expectsOperand && ! $unreturned ? $names : [];
+        return $closers === '' && ! $expectsOperand && ! $unreturned ? $names : $complete;
     }
 
     /**

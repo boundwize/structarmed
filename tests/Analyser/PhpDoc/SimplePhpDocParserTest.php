@@ -151,6 +151,11 @@ final class SimplePhpDocParserTest extends TestCase
             ['Admin', 'User', 'Result'],
         ];
         yield 'callable with a description in parentheses' => ['callable (handler)', []];
+        yield 'union before callable description' => ['User|callable (optional)', ['User']];
+        yield 'multiple dependencies before callable description' => [
+            'User|Admin|callable (see docs)',
+            ['User', 'Admin'],
+        ];
         yield 'name with a description in parentheses' => ['User (formerly Admin)', ['User']];
         yield 'parenthesized type before a spaced colon' => ['(User|Admin) : the owner', ['User', 'Admin']];
         yield 'unqualified conditional' => ['($user is User ? Admin : null)', ['User', 'Admin']];
