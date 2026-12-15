@@ -18,6 +18,15 @@ final class NamespaceAnalysis
     /** @var array<string, true> Class imports only, excluding use function and use const */
     public array $classUses = [];
 
+    /**
+     * The class imports by their lowercase alias, which a relative name in a
+     * docblock resolves through. Only filled when docblock dependencies are
+     * collected.
+     *
+     * @var array<string, string>
+     */
+    public array $classAliases = [];
+
     public function __construct(
         /** The value of __NAMESPACE__; empty in the global namespace. */
         public readonly string $name = '',

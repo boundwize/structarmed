@@ -14,15 +14,18 @@ use function strcspn;
 use function strlen;
 use function strpos;
 use function strspn;
+use function strtolower;
 use function substr;
 
 use const PREG_OFFSET_CAPTURE;
 
 /**
- * Finds the explicitly fully qualified class-like names (`\App\Entity\User`)
- * in the type declarations of a docblock. It is a dependency scanner, not a
- * PHPDoc parser: a type is only walked far enough to tell where it ends and
- * which names sit in a type position, and nothing is resolved or validated.
+ * Finds the class-like names in the type declarations of a docblock: the
+ * fully qualified ones (`\App\Entity\User`) and the relative ones (`User`,
+ * `ORM\Entity`), resolved against the namespace and the imports like a name
+ * in code. It is a dependency scanner, not a PHPDoc parser: a type is only
+ * walked far enough to tell where it ends and which names sit in a type
+ * position, and nothing is validated.
  *
  * An annotation whose type cannot be delimited safely contributes nothing:
  * a missed dependency is preferred over one made up from prose.
@@ -69,6 +72,65 @@ final class SimplePhpDocParser
     ];
 
     /**
+     * The annotations that declare a name local to the docblock, or to the
+     * class-like it documents: a template or a type alias, not a class-like.
+     */
+    private const LOCAL_TYPE_TAGS = [
+        'template'                       => true,
+        'template-covariant'             => true,
+        'template-contravariant'         => true,
+        'phpstan-template'               => true,
+        'phpstan-template-covariant'     => true,
+        'phpstan-template-contravariant' => true,
+        'psalm-template'                 => true,
+        'psalm-template-covariant'       => true,
+        'psalm-template-contravariant'   => true,
+        'phpstan-type'                   => true,
+        'phpstan-import-type'            => true,
+        'psalm-type'                     => true,
+        'psalm-import-type'              => true,
+    ];
+
+    /**
+     * The words of a type that read like a relative name but are none. The
+     * hyphenated keywords (`class-string`, `non-empty-list`) need no entry:
+     * a name has no hyphen.
+     */
+    private const KEYWORDS = [
+        'int'      => true,
+        'integer'  => true,
+        'string'   => true,
+        'bool'     => true,
+        'boolean'  => true,
+        'true'     => true,
+        'false'    => true,
+        'null'     => true,
+        'float'    => true,
+        'double'   => true,
+        'array'    => true,
+        'iterable' => true,
+        'callable' => true,
+        'resource' => true,
+        'mixed'    => true,
+        'void'     => true,
+        'object'   => true,
+        'never'    => true,
+        'noreturn' => true,
+        'list'     => true,
+        'scalar'   => true,
+        'number'   => true,
+        'numeric'  => true,
+        'empty'    => true,
+        'self'     => true,
+        'static'   => true,
+        'parent'   => true,
+        'min'      => true,
+        'max'      => true,
+        'new'      => true,
+        'not'      => true,
+    ];
+
+    /**
      * An annotation at the start of a docblock line. The name also takes `\`,
      * so an annotation class (`@ORM\Column`) ends the annotation before it.
      */
@@ -84,6 +146,15 @@ final class SimplePhpDocParser
      */
     private const WORD_PATTERN = '~\G[A-Za-z0-9_\x80-\xff\\\\$.*=+-]++~';
 
+    /** A relative name, as the whole of a word. */
+    private const RELATIVE_NAME_PATTERN =
+        '~^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+(?:\\\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+)*+$~';
+
+    /** The name a template or type alias annotation declares, and the alias it is imported as. */
+    private const LOCAL_TYPE_PATTERN =
+        '~\G[ \t]++([A-Za-z_][A-Za-z0-9_]*+)'
+        . '(?:[ \t]++from[ \t]++[^ \t\r\n]++[ \t]++as[ \t]++([A-Za-z_][A-Za-z0-9_]*+))?+~';
+
     private const CLOSERS = [
         '<' => '>',
         '(' => ')',
@@ -92,53 +163,123 @@ final class SimplePhpDocParser
     ];
 
     /**
-     * @return list<string> Without the leading `\`, spelled as written, each once
+     * @param string                $namespace  The namespace the docblock is in, '' for the global one
+     * @param array<string, string> $aliases    The imported names by their lowercase alias
+     * @param array<string, true>   $localTypes The templates and type aliases of the documented class-like
+     * @return list<string> Fully qualified without the leading `\`, each once
      */
-    public function extractClassNames(string $docblock): array
-    {
-        if (! str_contains($docblock, '\\')) {
-            return [];
-        }
-
+    public function extractClassNames(
+        string $docblock,
+        string $namespace = '',
+        array $aliases = [],
+        array $localTypes = [],
+    ): array {
         if (! preg_match_all(self::TAG_PATTERN, $docblock, $tags, PREG_OFFSET_CAPTURE)) {
             return [];
         }
 
         $end   = str_ends_with($docblock, '*/') ? strlen($docblock) - 2 : strlen($docblock);
         $names = [];
-        // The next `\` at or after the annotation read last: searched again
-        // only once an annotation starts past it, so the docblock is searched once.
-        $separator = 0;
 
         // Keep only each full tag and its offset; capturing the name separately
         // would allocate another pair of values for every annotation.
         foreach ($tags[0] as $index => [$tag, $tagOffset]) {
             $tagName = substr($tag, strpos($tag, '@') + 1);
+            $start   = $tagOffset + strlen($tag);
 
             if (! isset(self::TYPE_TAGS[$tagName])) {
+                if (isset(self::LOCAL_TYPE_TAGS[$tagName])) {
+                    $localTypes += $this->declaredLocalTypes($docblock, $start);
+                }
+
                 continue;
             }
 
-            $start = $tagOffset + strlen($tag);
-
-            if ($separator < $start) {
-                $separator = strpos($docblock, '\\', $start);
-
-                if ($separator === false) {
-                    break;
-                }
-            }
-
-            // The annotation ends where the next one starts.
-            $limit = $tags[0][$index + 1][1] ?? $end;
-
-            if ($separator < $limit && strspn($docblock, " \t\r\n", $start, 1) === 1) {
+            if (strspn($docblock, " \t\r\n", $start, 1) === 1) {
+                // The annotation ends where the next one starts.
                 /** @disregard P1006 offsets are int under PREG_OFFSET_CAPTURE */
-                $names += $this->scanType($docblock, $start, $limit);
+                $names += $this->scanType($docblock, $start, $tags[0][$index + 1][1] ?? $end);
             }
         }
 
-        return array_keys($names);
+        $classNames = [];
+
+        // A fully qualified name still has its leading `\`, a relative one none.
+        foreach (array_keys($names) as $name) {
+            if ($name[0] === '\\') {
+                $classNames[substr($name, 1)] = true;
+
+                continue;
+            }
+
+            // A template or type alias may be declared after its first use.
+            if (isset($localTypes[$name])) {
+                continue;
+            }
+
+            $classNames[$this->resolve($name, $namespace, $aliases)] = true;
+        }
+
+        return array_keys($classNames);
+    }
+
+    /**
+     * The templates and type aliases a class-like's docblock declares. They
+     * are in scope in the docblocks of its members too.
+     *
+     * @return array<string, true>
+     */
+    public function extractLocalTypes(string $docblock): array
+    {
+        if (! str_contains($docblock, 'template') && ! str_contains($docblock, '-type')) {
+            return [];
+        }
+
+        preg_match_all(self::TAG_PATTERN, $docblock, $tags, PREG_OFFSET_CAPTURE);
+
+        $localTypes = [];
+
+        foreach ($tags[0] as [$tag, $tagOffset]) {
+            if (isset(self::LOCAL_TYPE_TAGS[substr($tag, strpos($tag, '@') + 1)])) {
+                $localTypes += $this->declaredLocalTypes($docblock, $tagOffset + strlen($tag));
+            }
+        }
+
+        return $localTypes;
+    }
+
+    /** @return array<string, true> */
+    private function declaredLocalTypes(string $docblock, int $position): array
+    {
+        if (preg_match(self::LOCAL_TYPE_PATTERN, $docblock, $match, 0, $position) !== 1) {
+            return [];
+        }
+
+        // `@phpstan-import-type Row from Table as TableRow` declares `TableRow`.
+        return [$match[2] ?? $match[1] => true];
+    }
+
+    /**
+     * Resolves a relative name like PHP resolves a class name in code: through
+     * the import its first segment is the alias of, or against the namespace.
+     *
+     * @param array<string, string> $aliases
+     */
+    private function resolve(string $name, string $namespace, array $aliases): string
+    {
+        $separator = strpos($name, '\\');
+        $first     = strtolower($separator === false ? $name : substr($name, 0, $separator));
+
+        if (isset($aliases[$first])) {
+            return $separator === false ? $aliases[$first] : $aliases[$first] . substr($name, $separator);
+        }
+
+        // `namespace\Entity\User` names the current namespace explicitly.
+        if ($first === 'namespace' && $separator !== false) {
+            $name = substr($name, $separator + 1);
+        }
+
+        return $namespace === '' ? $name : $namespace . '\\' . $name;
     }
 
     /**
@@ -310,7 +451,7 @@ final class SimplePhpDocParser
                     return [];
                 }
 
-                $name = substr($match[0], 1);
+                $name = $match[0];
 
                 if (! isset($names[$name])) {
                     $keyCandidate = $name;
@@ -334,12 +475,23 @@ final class SimplePhpDocParser
                 return [];
             }
 
-            $position = min($position + strlen($match[0]), $limit);
+            $word = $match[0];
 
             // `$flag is not \App\User`: the negated type still follows.
-            if ($match[0] === 'not') {
+            if ($word === 'not') {
                 $expectsOperand = true;
+            } elseif (
+                ! isset($names[$word])
+                && ! isset(self::KEYWORDS[strtolower($word)])
+                // `\App\Status::ACTIVE`: the word is the constant name.
+                && substr($docblock, $position - 2, 2) !== '::'
+                && preg_match(self::RELATIVE_NAME_PATTERN, $word) === 1
+            ) {
+                $keyCandidate = $word;
+                $names[$word] = true;
             }
+
+            $position = min($position + strlen($word), $limit);
         }
 
         return $closers === '' && ! $expectsOperand ? $names : [];

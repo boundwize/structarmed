@@ -444,13 +444,13 @@ final class Architecture
     }
 
     /**
-     * Count the fully qualified class-like names in docblock types
+     * Count the class-like names in docblock types
      * (`@param list<\App\Entity\User> $users`) as dependencies of the
      * class-like declaring them. Off by default; the last call wins.
      *
-     * Only the docblocks of class-likes and their members are read, and only
-     * names written with a leading `\`: an imported name is a dependency
-     * through its `use` statement already.
+     * Only the docblocks of class-likes and their members are read. A name
+     * without a leading `\` is resolved like one in code: through the imports
+     * (`ORM\Entity`), otherwise against the current namespace.
      */
     public function withDocblockDependencies(bool $enabled = true): self
     {
