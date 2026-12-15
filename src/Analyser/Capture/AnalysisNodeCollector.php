@@ -756,6 +756,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
                     if ($node->type === Use_::TYPE_NORMAL) {
                         $this->namespaceAnalysis->classUses[$name] = true;
+
+                        if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
+                            $this->namespaceAnalysis->classAliases[$use->getAlias()->toLowerString()] = $name;
+                        }
                     }
                 }
 
@@ -776,6 +780,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
                     if ($type === Use_::TYPE_NORMAL) {
                         $this->namespaceAnalysis->classUses[$name] = true;
+
+                        if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
+                            $this->namespaceAnalysis->classAliases[$use->getAlias()->toLowerString()] = $name;
+                        }
                     }
                 }
 
@@ -2156,10 +2164,11 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * The fully qualified class-like names in the types of the node's own
-     * docblock are dependencies of the active class-like scopes, like the
-     * names its code spells. Only called for a class-like and its members,
-     * with the owning scope already active; the docblock is not kept.
+     * The class-like names in the types of the node's own docblock are
+     * dependencies of the active class-like scopes, like the names its code
+     * spells; a relative name resolves against the namespace and its imports.
+     * Only called for a class-like and its members, with the owning scope
+     * already active; the docblock is not kept.
      */
     private function collectDocblockDependencies(SimplePhpDocParser $simplePhpDocParser, Node $node): void
     {
@@ -2169,7 +2178,22 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             return;
         }
 
-        foreach ($simplePhpDocParser->extractClassNames($docComment->getText()) as $className) {
+        $docblock = $docComment->getText();
+        /** @var ClassLikeAnalysis $classLikeAnalysis the owning scope is active */
+        $classLikeAnalysis = $this->activeClassLikeAnalyses[count($this->activeClassLikeAnalyses) - 1];
+
+        if ($node instanceof ClassLike) {
+            $classLikeAnalysis->docblockLocalTypes = $simplePhpDocParser->extractLocalTypes($docblock);
+        }
+
+        $classNames = $simplePhpDocParser->extractClassNames(
+            $docblock,
+            $this->namespaceAnalysis->name,
+            $this->namespaceAnalysis->classAliases,
+            $classLikeAnalysis->docblockLocalTypes,
+        );
+
+        foreach ($classNames as $className) {
             $this->addDependency($className, true);
         }
     }

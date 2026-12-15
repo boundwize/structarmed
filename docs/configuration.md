@@ -81,7 +81,7 @@ Use `replaceRule()` to swap a preset rule's configuration:
 
 ## Docblock Dependencies
 
-By default, a class name that appears only in a docblock is not a dependency. `withDocblockDependencies()` makes StructArmed also read the fully qualified class-like names in docblock types:
+By default, a class name that appears only in a docblock is not a dependency. `withDocblockDependencies()` makes StructArmed also read the class-like names in docblock types:
 
 ```php
 return Architecture::define()
@@ -110,15 +110,26 @@ With the option, `ListUsers` depends on `App\Infrastructure\UserRecord` and brea
 
 The option is off by default. `withDocblockDependencies(false)` turns it off again, and the last call wins, also across [imported config files](#importing-config-files).
 
-**Only names with a leading backslash are read.** An imported name is a dependency through its `use` statement already, so this needs no option:
+**A name without a leading backslash is resolved like a class name in code**: through the `use` statement its first segment is the alias of, otherwise against the current namespace.
 
 ```php
-use App\Infrastructure\UserRecord;
+namespace App\Application;
 
-/** @return list<UserRecord> */
+use App\Infrastructure\UserRecord;
+use Doctrine\ORM\Mapping as ORM;
+
+/**
+ * @var UserRecord       App\Infrastructure\UserRecord
+ * @var ORM\Entity       Doctrine\ORM\Mapping\Entity
+ * @var Query            App\Application\Query
+ * @var Query\Filter     App\Application\Query\Filter
+ * @var \App\Query       App\Query
+ */
 ```
 
-A relative or unqualified name that is not imported (`UserRecord`, `Infrastructure\UserRecord`, `namespace\UserRecord`) is not resolved. If your docblocks always use imported names, you do not need the option.
+In a file without a namespace, `Query` is the global class `Query`.
+
+Type keywords (`int`, `list`, `class-string`, `self`, ...) are not names, and neither are the templates and type aliases declared by `@template`, `@phpstan-type`, `@phpstan-import-type`, and their `@psalm-` and variance forms in the same docblock or in the docblock of the class-like. The name is not checked for existence: a docblock that starts a description where a type belongs (`@return The user`) makes `The` a dependency in the current namespace.
 
 **Where docblocks are read**
 
@@ -139,7 +150,7 @@ A relative or unqualified name that is not imported (`UserRecord`, `Infrastructu
 - `@phpstan-param`, `@phpstan-return`, `@phpstan-var`, `@phpstan-property`, `@phpstan-property-read`, `@phpstan-property-write`, `@phpstan-throws`, `@phpstan-extends`, `@phpstan-implements`, `@phpstan-use`
 - `@psalm-param`, `@psalm-return`, `@psalm-var`, `@psalm-property`, `@psalm-property-read`, `@psalm-property-write`
 
-Every other annotation is ignored, including `@see`, `@deprecated`, `@method`, `@template`, and type aliases. An annotation counts only when it starts a docblock line, so one quoted in a sentence, or an inline `{@see \App\User}`, is not read.
+Template and type-alias declarations are read to exclude their declared names from dependencies. Their bounds, definitions, and import sources do not contribute dependencies. Every other annotation is ignored, including `@see`, `@deprecated`, and `@method`. An annotation counts only when it starts a docblock line, so one quoted in a sentence, or an inline `{@see \App\User}`, is not read.
 
 **Which types are read**
 
@@ -154,7 +165,7 @@ Names are found in nullable, array, union, intersection, parenthesized, generic,
 
 Both annotations yield `App\Entity\User` only: the description, the shape key, and the string literal are not types.
 
-This is a dependency scanner, not a PHPDoc parser. It does not resolve imports, templates, or type aliases, and it does not validate anything. An annotation it cannot read safely, such as one with an unclosed `<` or `{`, is skipped as a whole, without a warning, and the annotations after it are still read.
+This dependency scanner resolves class names against the namespace and `use` imports. It does not expand templates or type aliases, or validate types. An annotation it cannot read safely, such as one with an unclosed `<` or `{`, is skipped as a whole, without a warning, and the annotations after it are still read.
 
 **What a docblock dependency is not**
 

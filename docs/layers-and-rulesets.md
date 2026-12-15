@@ -433,7 +433,7 @@ To constrain functions, closures, and anonymous classes on their own, register a
 
 ### Dependencies Named Only In Docblocks
 
-A class named only in a docblock is not a dependency by default, so a ruleset does not see it. With [`withDocblockDependencies()`](../configuration/#docblock-dependencies), fully qualified names in the docblock types of a class-like and its members are dependencies as well:
+A class named only in a docblock is not a dependency by default, so a ruleset does not see it. With [`withDocblockDependencies()`](../configuration/#docblock-dependencies), fully qualified and relative class names in the docblock types of a class-like and its members are dependencies as well. Relative names resolve through `use` imports or against the current namespace:
 
 ```php
 return Architecture::define()
@@ -459,7 +459,7 @@ final class Invoice
 }
 ```
 
-A name imported with `use` is a dependency without the option. See [Docblock Dependencies](../configuration/#docblock-dependencies) for what is and is not read.
+A class imported directly with `use` is a dependency without the option. A namespace import such as `use App\Infrastructure as Infra` records the imported namespace; the option is needed to also record `App\Infrastructure\Mailer` from a docblock type such as `Infra\Mailer`. See [Docblock Dependencies](../configuration/#docblock-dependencies) for what is and is not read.
 
 ### Inheriting Allowed Layers
 

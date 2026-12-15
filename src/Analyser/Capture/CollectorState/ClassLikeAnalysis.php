@@ -34,6 +34,14 @@ final class ClassLikeAnalysis
      */
     public array $constantFetches = [];
 
+    /**
+     * The templates and type aliases its docblock declares: no class-like
+     * names in the docblocks of its members either.
+     *
+     * @var array<string, true>
+     */
+    public array $docblockLocalTypes = [];
+
     /** @var list<Analyser\ClassSignature> */
     public array $signatures = [];
 

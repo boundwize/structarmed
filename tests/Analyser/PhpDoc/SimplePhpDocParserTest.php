@@ -57,9 +57,9 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'parenthesized' => ['(\Acme\Foo&\Acme\Bar)|\Acme\Baz', ['Acme\Foo', 'Acme\Bar', 'Acme\Baz']];
         yield 'list' => ['list<\Acme\User>', ['Acme\User']];
         yield 'keyed array' => ['array<int, \Acme\User>', ['Acme\User']];
-        yield 'relative generic' => ['Collection<int, \Acme\User>', ['Acme\User']];
+        yield 'relative generic' => ['Collection<int, \Acme\User>', ['Collection', 'Acme\User']];
         yield 'qualified generic' => ['\Acme\Collection<int, \Acme\User>', ['Acme\Collection', 'Acme\User']];
-        yield 'nested generic' => ['Collection<int, list<\Acme\User>>', ['Acme\User']];
+        yield 'nested generic' => ['Collection<int, list<\Acme\User>>', ['Collection', 'Acme\User']];
         yield 'class-string' => ['class-string<\Acme\User>', ['Acme\User']];
         yield 'array shape' => ['array{user: \Acme\User}', ['Acme\User']];
         yield 'object shape' => ['object{user: \Acme\User}', ['Acme\User']];
@@ -93,12 +93,47 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'spaces inside delimiters' => ['array< int , \Acme\User >', ['Acme\User']];
         yield 'this and static' => ['$this|static|\Acme\User', ['Acme\User']];
 
+        // relative names, in the global namespace
+        yield 'unqualified' => ['User', ['User']];
+        yield 'qualified' => ['Acme\Entity\User', ['Acme\Entity\User']];
+        yield 'namespace-relative' => ['namespace\Entity\User', ['Entity\User']];
+        yield 'unqualified argument' => ['Collection<int, User>', ['Collection', 'User']];
+        yield 'unqualified and fully qualified' => ['User|\User|\Acme\User', ['User', 'Acme\User']];
+        yield 'unqualified array' => ['User[]|null', ['User']];
+        yield 'unqualified class constant' => ['Status::ACTIVE|self::DEFAULT', ['Status']];
+        yield 'unqualified shape' => ['array{user: User, admin?: Admin, int: int}', ['User', 'Admin']];
+        yield 'unqualified shape key and value' => ['array{User: User}', ['User']];
+        yield 'unqualified callable' => ['callable(User $user, Admin ...$admins): Result', ['User', 'Admin', 'Result']];
+        yield 'unqualified conditional' => ['($user is User ? Admin : null)', ['User', 'Admin']];
+        yield 'name starting with a keyword' => ['Stringable|int_|namespace', ['Stringable', 'int_', 'namespace']];
+        yield 'description after an unqualified name' => ['User The Legacy user', ['User']];
+        yield 'nullable relative nested array' => ['?User[][]', ['User']];
+        yield 'fully qualified keyword' => ['\\int|\\string', ['int', 'string']];
+        yield 'keyword prefixes in class names' => [
+            'integerThing|int0|string_type',
+            ['integerThing', 'int0', 'string_type'],
+        ];
+        yield 'lowercase relative generic argument' => ['array<string, user>', ['user']];
+        yield 'non-ASCII relative generic argument' => ["list<User\xc3\xa9>", ["User\xc3\xa9"]];
+        yield 'negated relative operand' => ['not User', ['User']];
+        yield 'simple name before multiline union' => ["User\n * | Admin", ['User', 'Admin']];
+        yield 'simple name before multiline intersection' => ["User\n * & Owner", ['User', 'Owner']];
+        yield 'scalar before multiline union' => ["string\n * | User", ['User']];
+        yield 'array before multiline union' => ["User[]\n * | Admin", ['User', 'Admin']];
+
         // nothing to find
-        yield 'unqualified' => ['User', []];
-        yield 'qualified' => ['Acme\Entity\User', []];
-        yield 'namespace-relative' => ['namespace\Entity\User', []];
-        yield 'template argument' => ['Collection<int, T>', []];
-        yield 'unqualified argument' => ['Collection<int, User>', []];
+        yield 'keywords' => [
+            'int|integer|string|bool|boolean|true|false|null|float|double|array|iterable|callable|resource'
+            . '|mixed|void|object|never|noreturn|list|scalar|number|numeric|empty|self|static|parent',
+            [],
+        ];
+        yield 'keywords in any case' => ['INT|String|NULL|Static', []];
+        yield 'hyphenated keywords' => ['class-string|non-empty-list<positive-int>|array-key', []];
+        yield 'integer range bounds' => ['int<min, max>', []];
+        yield 'variable in a conditional' => ['($flag is not null ? int : string)', []];
+        yield 'doubled separator in a relative name' => ['Acme\\\\User', []];
+        yield 'separator after a relative name' => ['Acme\\', []];
+        yield 'digit first in a relative name' => ['1Acme|Acme\1User', []];
         yield 'scalars' => ['array<string, mixed>', []];
         yield 'numbers' => ['int<-1, 100>|1.5', []];
 
@@ -248,7 +283,9 @@ final class SimplePhpDocParserTest extends TestCase
     /** @return Iterator<string, array{string, list<string>}> */
     public static function provideDocblocks(): Iterator
     {
-        yield 'no namespace separator' => ['/** @return User */', []];
+        yield 'no namespace separator' => ['/** @return User */', ['User']];
+
+        yield 'no annotation at all' => ['/** Returns the User. */', []];
 
         yield 'no annotation' => ['/** This class references \Acme\User. */', []];
 
@@ -351,7 +388,7 @@ final class SimplePhpDocParserTest extends TestCase
              * >
              */
             DOC,
-            ['Acme\Entity\User', 'Acme\Collection', 'Acme\Entity\Admin'],
+            ['Collection', 'Acme\Entity\User', 'Acme\Collection', 'Acme\Entity\Admin'],
         ];
 
         yield 'multiline description' => [
@@ -464,6 +501,95 @@ final class SimplePhpDocParserTest extends TestCase
             . " * @return \\Acme\\Last\n */";
 
         $this->assertSame(['Acme\Last'], (new SimplePhpDocParser())->extractClassNames($docblock));
+    }
+
+    public function testReadsLateRelativeNamesAndLocalTypesAfterManyScalarAnnotations(): void
+    {
+        $docblock = "/**\n"
+            . str_repeat(" * @param array<string, list<int|null>> \$values\n", 20_000)
+            . " * @return T|user\n * @template T\n */";
+        $parser   = new SimplePhpDocParser();
+
+        $this->assertSame(['App\\user'], $parser->extractClassNames($docblock, 'App'));
+        $this->assertSame(['T' => true], $parser->extractLocalTypes($docblock));
+    }
+
+    /**
+     * @param array<string, string> $aliases
+     * @param list<string>          $expected
+     */
+    #[DataProvider('provideRelativeNames')]
+    public function testResolvesARelativeNameLikeANameInCode(
+        string $type,
+        string $namespace,
+        array $aliases,
+        array $expected
+    ): void {
+        $this->assertSame(
+            $expected,
+            (new SimplePhpDocParser())->extractClassNames(sprintf('/** @var %s */', $type), $namespace, $aliases)
+        );
+    }
+
+    /** @return Iterator<string, array{string, string, array<string, string>, list<string>}> */
+    public static function provideRelativeNames(): Iterator
+    {
+        $aliases = [
+            'orm'  => 'Doctrine\ORM\Mapping',
+            'user' => 'Acme\Entity\User',
+            'base' => 'Acme\Entity\AbstractUser',
+        ];
+
+        yield 'global namespace' => ['Bar', '', [], ['Bar']];
+        yield 'global namespace, qualified' => ['Entity\Bar', '', [], ['Entity\Bar']];
+        yield 'current namespace' => ['Bar', 'App', [], ['App\Bar']];
+        yield 'subnamespace' => ['Entity\Bar', 'App\Domain', [], ['App\Domain\Entity\Bar']];
+        yield 'namespace keyword' => ['namespace\Entity\Bar', 'App', [], ['App\Entity\Bar']];
+        yield 'imported class' => ['User', 'App', $aliases, ['Acme\Entity\User']];
+        yield 'imported class in another case' => ['USER', 'App', $aliases, ['Acme\Entity\User']];
+        yield 'aliased class' => ['Base', 'App', $aliases, ['Acme\Entity\AbstractUser']];
+        yield 'imported namespace' => ['ORM\Entity', 'App', $aliases, ['Doctrine\ORM\Mapping\Entity']];
+        yield 'imported namespace, nested' => ['ORM\Id\Uuid', 'App', $aliases, ['Doctrine\ORM\Mapping\Id\Uuid']];
+        yield 'imported in the global namespace' => ['ORM\Entity', '', $aliases, ['Doctrine\ORM\Mapping\Entity']];
+        yield 'only the first segment is an alias' => ['Entity\User', 'App', $aliases, ['App\Entity\User']];
+        yield 'fully qualified ignores the imports' => ['\User|\ORM\Entity', 'App', $aliases, ['User', 'ORM\Entity']];
+        yield 'same class by two spellings' => ['User|\Acme\Entity\User', 'App', $aliases, ['Acme\Entity\User']];
+        yield 'keyword in a namespace' => ['string|self|list<int>', 'App', $aliases, []];
+        yield 'mixed' => [
+            'array<string, Bar|ORM\Entity|\Acme\Baz>',
+            'App',
+            $aliases,
+            ['App\Bar', 'Doctrine\ORM\Mapping\Entity', 'Acme\Baz'],
+        ];
+    }
+
+    public function testATemplateOrTypeAliasIsNoClassName(): void
+    {
+        $simplePhpDocParser = new SimplePhpDocParser();
+        $docblock           = <<<'DOC'
+            /**
+             * @param class-string<T> $class
+             * @template T of object
+             * @template-covariant TValue
+             * @phpstan-type Row array{id: int}
+             * @psalm-type Rows = list<Row>
+             * @phpstan-import-type Cell from Table
+             * @phpstan-import-type Header from Table as TableHeader
+             * @template
+             * @return T|TValue|Row|Rows|Cell|TableHeader|TKey|Header|Entity\T
+             */
+            DOC;
+
+        $this->assertSame(
+            ['App\Header', 'App\Entity\T'],
+            $simplePhpDocParser->extractClassNames($docblock, 'App', [], ['TKey' => true])
+        );
+        $this->assertSame(
+            ['T' => true, 'TValue' => true, 'Row' => true, 'Rows' => true, 'Cell' => true, 'TableHeader' => true],
+            $simplePhpDocParser->extractLocalTypes($docblock)
+        );
+        $this->assertSame([], $simplePhpDocParser->extractLocalTypes('/** @return T */'));
+        $this->assertSame([], $simplePhpDocParser->extractLocalTypes('/** A template-free -type of prose. */'));
     }
 
     public function testKeepsNoStateBetweenDocblocks(): void

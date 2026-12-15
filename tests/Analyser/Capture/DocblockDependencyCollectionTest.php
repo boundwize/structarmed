@@ -144,6 +144,71 @@ PHP;
         $this->assertSame(3, $enabled['App\Service']->methods[0]->paramCount);
     }
 
+    public function testResolvesRelativeDocblockNamesAgainstTheNamespaceAndItsImports(): void
+    {
+        $classNodes = $this->classNodes(<<<'PHP'
+<?php
+
+namespace App {
+    use Doctrine\ORM\Mapping as ORM;
+    use Acme\Entity\User;
+    use Acme\Entity\{Admin as Root, function helper};
+
+    /**
+     * @template T of object
+     * @phpstan-type Row array{id: int}
+     */
+    final class Service
+    {
+        /** @var Bar|Entity\Baz|ORM\Entity|User|Root|helper|string|null */
+        public mixed $property;
+
+        /**
+         * @template TKey
+         * @param array<TKey, T> $items
+         * @return list<Row>|T|namespace\Result
+         */
+        public function run(array $items): mixed
+        {
+            return null;
+        }
+    }
+
+    final class Other
+    {
+        /** @var T|ORM\Column */
+        public mixed $property;
+    }
+}
+
+namespace {
+    final class GlobalService
+    {
+        /** @var Bar|Entity\Baz|ORM\Entity */
+        public mixed $property;
+    }
+}
+PHP, true);
+
+        $this->assertSame(
+            [
+                'Doctrine\ORM\Mapping',
+                'Acme\Entity\User',
+                'Acme\Entity\Admin',
+                'Acme\Entity\helper',
+                'App\Bar',
+                'App\Entity\Baz',
+                'Doctrine\ORM\Mapping\Entity',
+                'App\helper',
+                'App\Result',
+            ],
+            $classNodes['App\Service']->dependencies
+        );
+        $this->assertContains('App\T', $classNodes['App\Other']->dependencies);
+        $this->assertContains('Doctrine\ORM\Mapping\Column', $classNodes['App\Other']->dependencies);
+        $this->assertSame(['Bar', 'Entity\Baz', 'ORM\Entity'], $classNodes['GlobalService']->dependencies);
+    }
+
     public function testDocblockDependenciesStayInTheScopeDeclaringThem(): void
     {
         $analysisNodeCollector = $this->collect(<<<'PHP'

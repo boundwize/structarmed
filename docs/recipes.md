@@ -79,13 +79,15 @@ return Architecture::define()
     ]);
 ```
 
-The option is not needed when the docblock uses an imported name. The `use` statement is the dependency:
+When the class itself is imported, its `use` statement already supplies the dependency, even with the option off:
 
 ```php
 use App\Modules\LocalGroup\Models\LocalGroup;
 
 /** @param Collection<int, LocalGroup> $localGroups */
 ```
+
+The option also reads relative names. With `use App\Modules\LocalGroup\Models as Models`, a docblock type of `Models\LocalGroup` adds `App\Modules\LocalGroup\Models\LocalGroup` as a dependency. Without a matching import, a relative name resolves against the current namespace.
 
 </div>
 
