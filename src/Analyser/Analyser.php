@@ -1640,9 +1640,17 @@ final readonly class Analyser
                     default => $node->enclosingClassName ?? $node->enclosingFunctionName ?? '',
                 };
 
+                // With zero or one match, resolveAll() already determines the
+                // primary layer; resolve() only settles overlapping matches.
+                $remainingLayers = $layerResolver->resolveAll($scopeName, $node->file);
+
                 $node->setLayers(
-                    $layerResolver->resolve($scopeName, $node->file),
-                    $layerResolver->resolveAll($scopeName, $node->file)
+                    match (count($remainingLayers)) {
+                        0       => null,
+                        1       => $remainingLayers[0],
+                        default => $layerResolver->resolve($scopeName, $node->file),
+                    },
+                    $remainingLayers
                 );
 
                 if ($excludedPatterns !== [] && $node instanceof ClassNode) {
