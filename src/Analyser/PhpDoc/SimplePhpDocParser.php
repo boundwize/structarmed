@@ -573,8 +573,9 @@ final readonly class SimplePhpDocParser
             if (($word === 'covariant' || $word === 'contravariant') && str_ends_with($closers, '>')) {
                 $after   = $position + strlen($word);
                 $operand = $this->skipWhitespace($docblock, $after, $limit);
-                // `Collection<covariant >` names a class-like, like `Collection<covariant>`.
-                $isModifier = $operand !== $after && strcspn($docblock, '>,', $operand, 1) === 1;
+                // `Collection<covariant >` and `Collection<covariant | User>` name a
+                // class-like, like `Collection<covariant>`.
+                $isModifier = $operand !== $after && strcspn($docblock, '>,|&[', $operand, 1) === 1;
             }
 
             if ($isModifier) {
