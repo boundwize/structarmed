@@ -67,7 +67,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 30;
+    public const FORMAT_VERSION = 31;
 
     private readonly string $cacheDirectory;
 
@@ -333,8 +333,15 @@ final class AnalysisResultCache
         bool $withFileAnalysis = false,
         bool $withSignatures = false,
         bool $withFileReferences = true,
+        bool $withDocblockDependencies = false,
     ): ?array {
         $payload = $this->analysisNodePayload($file, $namespace);
+
+        // Docblock dependencies are merged into the dependency lists, so a
+        // payload only serves the mode it was built in.
+        if ($payload !== null && ($payload['withDocblockDependencies'] ?? false) !== $withDocblockDependencies) {
+            return null;
+        }
 
         // An empty signature list cannot tell "none declared" from "not
         // collected", so the payload records that it was collected.
@@ -456,6 +463,7 @@ final class AnalysisResultCache
         array $anonymousFunctionNodes = [],
         bool $withSignatures = false,
         bool $withFileReferences = true,
+        bool $withDocblockDependencies = false,
     ): void {
         $this->ensureCacheInitialised();
 
@@ -472,6 +480,10 @@ final class AnalysisResultCache
 
         if (! $withFileReferences) {
             $payload['withoutFileReferences'] = true;
+        }
+
+        if ($withDocblockDependencies) {
+            $payload['withDocblockDependencies'] = true;
         }
 
         // Most files have none of these; leave their keys out entirely.

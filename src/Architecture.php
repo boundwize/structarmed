@@ -129,6 +129,8 @@ final class Architecture
 
     private ?string $baseline = null;
 
+    private bool $hasDocblockDependencies = false;
+
     /** @var list<string> config files applied through import(), nested imports included */
     private array $importedFiles = [];
 
@@ -397,6 +399,22 @@ final class Architecture
     }
 
     /**
+     * Count the fully qualified class-like names in docblock types
+     * (`@param list<\App\Entity\User> $users`) as dependencies of the
+     * class-like declaring them. Off by default; the last call wins.
+     *
+     * Only the docblocks of class-likes and their members are read, and only
+     * names written with a leading `\`: an imported name is a dependency
+     * through its `use` statement already.
+     */
+    public function withDocblockDependencies(bool $enabled = true): self
+    {
+        $this->hasDocblockDependencies = $enabled;
+
+        return $this;
+    }
+
+    /**
      * Preset management
      */
     public function withPreset(PresetInterface $preset): self
@@ -592,6 +610,11 @@ final class Architecture
     public function getCacheDirectory(): ?string
     {
         return $this->cacheDirectory;
+    }
+
+    public function hasDocblockDependencies(): bool
+    {
+        return $this->hasDocblockDependencies;
     }
 
     public function getBaseline(): ?string

@@ -388,6 +388,36 @@ function send_invoice(): void
 
 To constrain functions, closures, and anonymous classes on their own, register a rule that receives them. See [Analysing Functions, Closures, And Anonymous Classes](../custom-rules-and-presets/#analysing-functions-closures-and-anonymous-classes).
 
+### Dependencies Named Only In Docblocks
+
+A class named only in a docblock is not a dependency by default, so a ruleset does not see it. With [`withDocblockDependencies()`](../configuration/#docblock-dependencies), fully qualified names in the docblock types of a class-like and its members are dependencies as well:
+
+```php
+return Architecture::define()
+    ->withDocblockDependencies()
+    ->layerPattern('Domain', 'App\\Domain\\')
+    ->layerPattern('Infrastructure', 'App\\Infrastructure\\')
+    ->ruleset(['Domain' => []]);
+```
+
+```php
+namespace App\Domain;
+
+final class Invoice
+{
+    /**
+     * Violation with the option: reported for Invoice.
+     *
+     * @param list<\App\Infrastructure\Mailer> $mailers
+     */
+    public function __construct(private array $mailers)
+    {
+    }
+}
+```
+
+A name imported with `use` is a dependency without the option. See [Docblock Dependencies](../configuration/#docblock-dependencies) for what is and is not read.
+
 ### Inheriting Allowed Layers
 
 Use the `+` prefix to merge a layer's allowed dependencies into another layer's allowed list.

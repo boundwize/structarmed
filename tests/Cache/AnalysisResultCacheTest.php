@@ -53,6 +53,7 @@ use function mkdir;
 use function preg_match;
 use function random_bytes;
 use function rmdir;
+use function str_contains;
 use function str_replace;
 use function str_starts_with;
 use function sys_get_temp_dir;
@@ -1769,6 +1770,58 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertNotNull($loaded);
             $this->assertEquals($classNodes, $loaded['classNodes']);
             $this->assertEquals($fileAnalysis, $loaded['fileAnalysis']);
+        } finally {
+            unlink($sourceFile);
+            $this->removeTempDirectory($cacheDirectory);
+        }
+    }
+
+    public function testDocblockDependencyPayloadOnlyServesTheModeItWasBuiltIn(): void
+    {
+        $cacheDirectory      = $this->createTempDirectory();
+        $sourceFile          = $cacheDirectory . '/Foo.php';
+        $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
+        $classNodes          = [$this->makeClassNode($sourceFile)];
+
+        file_put_contents($sourceFile, '<?php class Foo {}');
+
+        try {
+            $analysisResultCache->storeAnalysisNodes($sourceFile, 'with', $classNodes, withDocblockDependencies: true);
+            $analysisResultCache->storeAnalysisNodes($sourceFile, 'without', $classNodes);
+
+            $this->assertNotNull(
+                $analysisResultCache->loadAnalysisNodes($sourceFile, 'with', withDocblockDependencies: true)
+            );
+            $this->assertNull($analysisResultCache->loadAnalysisNodes($sourceFile, 'with'));
+            $this->assertNotNull($analysisResultCache->loadAnalysisNodes($sourceFile, 'without'));
+            $this->assertNull(
+                $analysisResultCache->loadAnalysisNodes($sourceFile, 'without', withDocblockDependencies: true)
+            );
+            $this->assertNull(
+                $analysisResultCache->loadAnalysisNodes($sourceFile, 'missing', withDocblockDependencies: true)
+            );
+
+            // A run without the option stores the payload it always stored.
+            $marked = array_filter(
+                (array) glob($cacheDirectory . '/analysis-nodes-*'),
+                static fn (mixed $payload): bool => str_contains(
+                    (string) file_get_contents((string) $payload),
+                    'withDocblockDependencies'
+                )
+            );
+
+            $this->assertCount(1, $marked);
+
+            $analysisCacheMetadataFactory = new AnalysisCacheMetadataFactory(new FileHashProvider());
+            $without                      = $analysisCacheMetadataFactory->metadata(__DIR__, $sourceFile, [], []);
+            $with                         = $analysisCacheMetadataFactory->metadata(__DIR__, $sourceFile, [], [], true);
+
+            $this->assertArrayNotHasKey('withDocblockDependencies', $without);
+            $this->assertSame($without + ['withDocblockDependencies' => true], $with);
+            $this->assertSame(
+                $analysisCacheMetadataFactory->key($without),
+                $analysisCacheMetadataFactory->key($with)
+            );
         } finally {
             unlink($sourceFile);
             $this->removeTempDirectory($cacheDirectory);

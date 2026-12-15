@@ -554,6 +554,39 @@ final class ArchitectureTest extends TestCase
         );
     }
 
+    public function testDocblockDependenciesAreOptInAndTheLastCallWins(): void
+    {
+        $architecture = Architecture::define();
+
+        $this->assertFalse($architecture->hasDocblockDependencies());
+        $this->assertSame($architecture, $architecture->withDocblockDependencies());
+        $this->assertTrue($architecture->hasDocblockDependencies());
+        $this->assertFalse($architecture->withDocblockDependencies(false)->hasDocblockDependencies());
+        $this->assertTrue(
+            $architecture->withDocblockDependencies(false)->withDocblockDependencies(true)->hasDocblockDependencies()
+        );
+    }
+
+    public function testImportedConfigurationSetsDocblockDependencies(): void
+    {
+        $directory = $this->makeTemporaryDirectory('structarmed-import');
+        file_put_contents($directory . '/docblock.php', <<<'PHP'
+            <?php
+
+            use Boundwize\StructArmed\Architecture;
+
+            return static function (Architecture $architecture): void {
+                $architecture->withDocblockDependencies();
+            };
+
+            PHP);
+
+        $architecture = Architecture::define()->import($directory . '/docblock.php');
+
+        $this->assertTrue($architecture->hasDocblockDependencies());
+        $this->assertFalse($architecture->withDocblockDependencies(false)->hasDocblockDependencies());
+    }
+
     public function testImportThrowsWhenFileDoesNotReturnCallable(): void
     {
         $path = $this->makeTemporaryFile('structarmed-import');
