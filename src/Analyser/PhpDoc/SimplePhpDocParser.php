@@ -11,6 +11,7 @@ use function preg_match;
 use function sprintf;
 use function str_contains;
 use function str_ends_with;
+use function strcasecmp;
 use function strcspn;
 use function strlen;
 use function strpos;
@@ -251,7 +252,8 @@ final readonly class SimplePhpDocParser
                 $after = $this->skipWhitespace($docblock, $typeEnd, $end);
                 $char  = $docblock[$after] ?? '';
 
-                if ($char !== '|' && $char !== '&') {
+                // `callable (User): void`: the signature still follows.
+                if ($char !== '|' && $char !== '&' && ($char !== '(' || strcasecmp($simpleName, 'callable') !== 0)) {
                     if (! isset(self::KEYWORDS[strtolower($simpleName)])) {
                         $names[$simpleName] = true;
                     }
@@ -375,6 +377,13 @@ final readonly class SimplePhpDocParser
         $requiresOperand = false;
         // The name read last, while it can still turn out to be a shape key.
         $keyCandidate = null;
+        // Where the `callable` read last ends: its signature may follow whitespace.
+        $callableEnd = -1;
+        // The top-level parentheses read last are the signature of a callable.
+        $signature = false;
+        // A signature after whitespace is one only with its return type:
+        // `callable (optional)` is a callable and a description.
+        $unreturned = false;
 
         while (true) {
             $next = $position + strspn($docblock, " \t\r", $position, $limit - $position);
@@ -390,10 +399,17 @@ final readonly class SimplePhpDocParser
             $char = $docblock[$next];
 
             if ($next !== $position && $closers === '' && ! $expectsOperand && $char !== '|' && $char !== '&') {
-                break;
+                // `callable (User) : Result`: whitespace may lead to the
+                // signature of a callable and to the colon of its return type.
+                if ($char === '(' && $position === $callableEnd) {
+                    $unreturned = true;
+                } elseif ($char !== ':' || ! $signature || $docblock[$position - 1] !== ')') {
+                    break;
+                }
             }
 
-            $position = $next;
+            $operandEnd = $position;
+            $position   = $next;
 
             switch ($char) {
                 case '&':
@@ -422,6 +438,10 @@ final readonly class SimplePhpDocParser
                 case '(':
                 case '{':
                 case '[':
+                    if ($closers === '') {
+                        $signature = ! $expectsOperand;
+                    }
+
                     $closers        .= self::CLOSERS[$char];
                     $expectsOperand  = true;
                     $requiresOperand = false;
@@ -471,9 +491,11 @@ final readonly class SimplePhpDocParser
 
                     if ($closers === '') {
                         // Only the return type of a callable continues a top-level type.
-                        if ($docblock[$position - 1] !== ')') {
+                        if ($docblock[$operandEnd - 1] !== ')') {
                             break 2;
                         }
+
+                        $unreturned = false;
                     } elseif ($keyCandidate !== null && str_ends_with($closers, '}')) {
                         unset($names[$keyCandidate]);
                     }
@@ -592,9 +614,13 @@ final readonly class SimplePhpDocParser
             }
 
             $position = min($position + strlen($word), $limit);
+
+            if (strcasecmp($word, 'callable') === 0) {
+                $callableEnd = $position;
+            }
         }
 
-        return $closers === '' && ! $expectsOperand ? $names : [];
+        return $closers === '' && ! $expectsOperand && ! $unreturned ? $names : [];
     }
 
     /**
