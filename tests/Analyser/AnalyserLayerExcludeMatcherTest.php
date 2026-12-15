@@ -195,21 +195,35 @@ final class AnalyserLayerExcludeMatcherTest extends TestCase
                 final class Course
                 {
                     // a class-like name is case-insensitive
-                    public function __construct(public CourseAPI $courseApi)
+                    public function __construct(public CourseAPI $courseApi, public ?CourseApi $other)
                     {
                     }
                 }
 
                 PHP,
-            'app/Modules/Course/Lesson.php' => <<<'PHP'
+            // checked on either side of Course, whatever the order of the classes
+            'app/Modules/Course/Assignment.php' => <<<'PHP'
+                <?php
+
+                namespace Acme\Modules\Course;
+
+                final class Assignment
+                {
+                    public int $limit = \Acme\Modules\Course\CourseApi;
+                }
+
+                PHP,
+            'app/Modules/Course/Lesson.php'     => <<<'PHP'
                 <?php
 
                 namespace Acme\Modules\Course;
 
                 final class Lesson
                 {
-                    // a constant, not the class of the same name
+                    // constants, not the class of the same name, however they are spelled
                     public int $limit = \Acme\Modules\Course\COURSEAPI;
+
+                    public int $other = \Acme\Modules\Course\CourseApi;
                 }
 
                 PHP,
@@ -232,18 +246,28 @@ final class AnalyserLayerExcludeMatcherTest extends TestCase
 
         $this->assertSame(
             [
+                'Class [Acme\Modules\Course\Assignment] in layer [Course] must not depend on '
+                . '[Acme\Modules\Course\CourseApi] which belongs to layer [Api]',
                 'Class [Acme\Modules\Course\Course] in layer [Course] must not depend on '
                 . '[Acme\Modules\Course\CourseAPI] which belongs to layer [Api]',
+                'Class [Acme\Modules\Course\Course] in layer [Course] must not depend on '
+                . '[Acme\Modules\Course\CourseApi] which belongs to layer [Api]',
                 'Class [Acme\Modules\Course\Lesson] in layer [Course] must not depend on '
                 . '[Acme\Modules\Course\COURSEAPI] which belongs to layer [Api]',
+                'Class [Acme\Modules\Course\Lesson] in layer [Course] must not depend on '
+                . '[Acme\Modules\Course\CourseApi] which belongs to layer [Api]',
             ],
             $messages(null)
         );
-        // the constant is not the excluded class
+        // the constants are not the excluded class, and the class allowed in Course is not memoised for them
         $this->assertSame(
             [
+                'Class [Acme\Modules\Course\Assignment] in layer [Course] must not depend on '
+                . '[Acme\Modules\Course\CourseApi] which belongs to layer [Api]',
                 'Class [Acme\Modules\Course\Lesson] in layer [Course] must not depend on '
                 . '[Acme\Modules\Course\COURSEAPI] which belongs to layer [Api]',
+                'Class [Acme\Modules\Course\Lesson] in layer [Course] must not depend on '
+                . '[Acme\Modules\Course\CourseApi] which belongs to layer [Api]',
             ],
             $messages(new AttributeMatcher(self::EXPORTED))
         );

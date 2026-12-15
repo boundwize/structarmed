@@ -467,6 +467,8 @@ final readonly class Analyser
                     continue;
                 }
 
+                $isMemoised = true;
+
                 if ($primaryLayer !== null && ! array_key_exists($primaryLayer, $scanScopeLayerMap)) {
                     // Scanned dep in a specific layer (not a PSR4 catch-all): keep every
                     // layer collected at scan time, including path-based ones.
@@ -478,9 +480,11 @@ final readonly class Analyser
                     // The name alone would bring back a pattern layer the
                     // class was excluded from by a matcher. Class-like names
                     // are case-insensitive; a function or constant of the
-                    // same name is not that class.
+                    // same name is not that class, so the outcome for such a
+                    // name depends on the class using it and is not memoised.
                     if ($excludedPatternLayers !== []) {
                         $excludedLayers = $excludedPatternLayers[strtolower($dependency)] ?? [];
+                        $isMemoised     = $excludedLayers === [];
 
                         if (
                             $excludedLayers !== []
@@ -493,7 +497,10 @@ final readonly class Analyser
 
                 if ($depLayers === []) {
                     // External / unregistered dependency — not restricted.
-                    $allowedDependencies[$classNode->layer][$dependency] = true;
+                    if ($isMemoised) {
+                        $allowedDependencies[$classNode->layer][$dependency] = true;
+                    }
+
                     continue;
                 }
 
@@ -502,7 +509,10 @@ final readonly class Analyser
                 // of whether the dependency was scanned or resolved without a file path.
                 foreach ($depLayers as $depLayer) {
                     if ($classNode->layer === $depLayer || isset($allowedLayerMap[$depLayer])) {
-                        $allowedDependencies[$classNode->layer][$dependency] = true;
+                        if ($isMemoised) {
+                            $allowedDependencies[$classNode->layer][$dependency] = true;
+                        }
+
                         continue 2;
                     }
                 }
