@@ -49,6 +49,7 @@ use function array_filter;
 use function array_flip;
 use function array_key_exists;
 use function array_keys;
+use function array_pop;
 use function array_unique;
 use function array_values;
 use function count;
@@ -385,6 +386,16 @@ final readonly class Analyser
 
         $resolvedInheritedDependencies = [];
 
+        // Only a name of a class excluded from a pattern layer is ever looked
+        // up here, to tell that class from a function or constant.
+        $nonClassDependencyMap = [];
+
+        foreach ($hasRuleset && $excludedPatternLayers !== [] ? $classNodes : [] as $classNode) {
+            if ($classNode->nonClassDependencies !== []) {
+                $nonClassDependencyMap[strtolower($classNode->className)] = $classNode->nonClassDependencies;
+            }
+        }
+
         // Whether a dependency is allowed depends only on the class's layer, and
         // the same dependencies recur across many classes, so each allowed
         // (layer, dependency) pair is checked once.
@@ -488,7 +499,13 @@ final readonly class Analyser
 
                         if (
                             $excludedLayers !== []
-                            && ! in_array($dependency, $classNode->nonClassDependencies, true)
+                            && ! $this->isNonClassDependency(
+                                $dependency,
+                                $classNode->className,
+                                $dependencyMap,
+                                $inheritanceDependencyMap,
+                                $nonClassDependencyMap
+                            )
                         ) {
                             $depLayers = array_values(array_diff($depLayers, $excludedLayers));
                         }
@@ -844,6 +861,50 @@ final readonly class Analyser
             'classPrimaryLayerMap'    => $classPrimaryLayerMap,
             'classNodeMap'            => $classNodeMap,
         ];
+    }
+
+    /**
+     * Whether the class and the class-likes it inherits from only ever use
+     * $dependency as a function or constant name.
+     *
+     * @param array<string, list<string>>          $dependencyMap            Keyed by lowercase class-like name
+     * @param array<string, array<string, string>> $inheritanceDependencyMap Keyed by lowercase class-like name
+     * @param array<string, list<string>>          $nonClassDependencyMap    Keyed by lowercase class-like name
+     */
+    private function isNonClassDependency(
+        string $dependency,
+        string $className,
+        array $dependencyMap,
+        array $inheritanceDependencyMap,
+        array $nonClassDependencyMap,
+    ): bool {
+        $isNonClassDependency = false;
+        $classNameKeys        = [strtolower($className)];
+        $seen                 = [];
+
+        while ($classNameKeys !== []) {
+            $classNameKey = array_pop($classNameKeys);
+
+            if (isset($seen[$classNameKey])) {
+                continue;
+            }
+
+            $seen[$classNameKey] = true;
+
+            if (in_array($dependency, $dependencyMap[$classNameKey] ?? [], true)) {
+                if (! in_array($dependency, $nonClassDependencyMap[$classNameKey] ?? [], true)) {
+                    return false;
+                }
+
+                $isNonClassDependency = true;
+            }
+
+            foreach ($inheritanceDependencyMap[$classNameKey] ?? [] as $inheritedKey => $inherited) {
+                $classNameKeys[] = $inheritedKey;
+            }
+        }
+
+        return $isNonClassDependency;
     }
 
     /**

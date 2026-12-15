@@ -273,6 +273,92 @@ final class AnalyserLayerExcludeMatcherTest extends TestCase
         );
     }
 
+    public function testInheritedConstantNamedLikeAnExcludedClassKeepsItsPatternLayer(): void
+    {
+        $basePath = $this->makeCourseProject();
+        $this->writeFiles($basePath, [
+            'app/Modules/Course/Marker.php' => <<<'PHP'
+                <?php
+
+                namespace Acme\Modules\Course;
+
+                interface Marker
+                {
+                }
+
+                PHP,
+            'app/Modules/Course/Limits.php' => <<<'PHP'
+                <?php
+
+                namespace Acme\Modules\Course;
+
+                abstract class Limits implements Marker
+                {
+                    // a constant, not the class of the same name
+                    public int $limit = \Acme\Modules\Course\CourseApi;
+                }
+
+                PHP,
+            // inherits the constant, through two paths to Marker
+            'app/Modules/Course/Quota.php'      => <<<'PHP'
+                <?php
+
+                namespace Acme\Modules\Course;
+
+                class Quota extends Limits implements Marker
+                {
+                }
+
+                PHP,
+            'app/Modules/Course/DailyQuota.php' => <<<'PHP'
+                <?php
+
+                namespace Acme\Modules\Course;
+
+                final class DailyQuota extends Quota
+                {
+                }
+
+                PHP,
+            // inherits the constant, and uses the class itself
+            'app/Modules/Course/Usage.php' => <<<'PHP'
+                <?php
+
+                namespace Acme\Modules\Course;
+
+                final class Usage extends Limits
+                {
+                    public function __construct(public CourseApi $courseApi)
+                    {
+                    }
+                }
+
+                PHP,
+        ]);
+
+        $architecture = Architecture::define()
+            ->layer('Course', 'app/Modules/Course/', excludePath: 'app/Modules/Course/CourseApi.php')
+            ->layerPattern('Api', '/CourseApi$/', excludeMatcher: new AttributeMatcher(self::EXPORTED))
+            ->ruleset(['Course' => []]);
+        $messages     = [];
+
+        foreach ((new Analyser($basePath))->analyse($architecture) as $violation) {
+            $messages[] = $violation->message;
+        }
+
+        $this->assertSame(
+            [
+                'Class [Acme\Modules\Course\DailyQuota] in layer [Course] must not depend on '
+                . '[Acme\Modules\Course\CourseApi] which belongs to layer [Api]',
+                'Class [Acme\Modules\Course\Limits] in layer [Course] must not depend on '
+                . '[Acme\Modules\Course\CourseApi] which belongs to layer [Api]',
+                'Class [Acme\Modules\Course\Quota] in layer [Course] must not depend on '
+                . '[Acme\Modules\Course\CourseApi] which belongs to layer [Api]',
+            ],
+            $messages
+        );
+    }
+
     public function testAttributeAddedAndRemovedBetweenCachedRuns(): void
     {
         $basePath = $this->makeCourseProject();
