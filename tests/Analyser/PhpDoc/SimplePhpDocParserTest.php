@@ -104,6 +104,18 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'unqualified shape' => ['array{user: User, admin?: Admin, int: int}', ['User', 'Admin']];
         yield 'unqualified shape key and value' => ['array{User: User}', ['User']];
         yield 'unqualified callable' => ['callable(User $user, Admin ...$admins): Result', ['User', 'Admin', 'Result']];
+        yield 'optional relative callable parameter' => ['callable(User=): Result', ['User', 'Result']];
+        yield 'variadic relative callable parameter' => ['callable(User...): Result', ['User', 'Result']];
+        yield 'optional fully qualified callable parameter' => [
+            'callable(\Acme\User=): \Acme\Result',
+            ['Acme\User', 'Acme\Result'],
+        ];
+        yield 'optional and variadic callable parameters' => [
+            'callable(User=, Admin...): Result',
+            ['User', 'Admin', 'Result'],
+        ];
+        yield 'optional generic callable parameter' => ['callable(array<User>=): void', ['User']];
+        yield 'optional callable parameter as the only name' => ['callable(User=): void', ['User']];
         yield 'unqualified conditional' => ['($user is User ? Admin : null)', ['User', 'Admin']];
         yield 'name starting with a keyword' => ['Stringable|int_|namespace', ['Stringable', 'int_', 'namespace']];
         yield 'description after an unqualified name' => ['User The Legacy user', ['User']];

@@ -161,7 +161,7 @@ final readonly class SimplePhpDocParser
         (?<! [A-Za-z0-9_\x80-\xff$.*=+-] )
         (?! (?i: %s ) (?! [A-Za-z0-9_\x80-\xff] ) )
         [A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+
-        (?! [A-Za-z0-9_\x80-\xff$.*=+-] )
+        (?! [A-Za-z0-9_\x80-\xff$*+-] )
         ~x
         REGEX;
 
@@ -495,7 +495,8 @@ final readonly class SimplePhpDocParser
                 }
 
                 // Inside delimiters a type is only followed by a parameter
-                // name (`$user`, `...$users`) or the `is` of a conditional.
+                // name (`$user`, `...$users`), the `=` of an optional
+                // parameter or the `is` of a conditional.
                 if (preg_match(self::WORD_PATTERN, $docblock, $match, 0, $position) !== 1) {
                     return [];
                 }
@@ -503,7 +504,7 @@ final readonly class SimplePhpDocParser
                 if ($match[0] === 'is') {
                     $expectsOperand  = true;
                     $requiresOperand = true;
-                } elseif ($match[0][0] !== '$' && $match[0][0] !== '.') {
+                } elseif ($match[0][0] !== '$' && $match[0][0] !== '.' && $match[0] !== '=') {
                     return [];
                 }
 
@@ -553,19 +554,29 @@ final readonly class SimplePhpDocParser
             }
 
             $word = $match[0];
+            $name = $word;
+
+            // `callable(User=, Admin...)`: an optional and a variadic parameter.
+            if ($closers !== '') {
+                if (str_ends_with($word, '=')) {
+                    $name = substr($word, 0, -1);
+                } elseif (str_ends_with($word, '...')) {
+                    $name = substr($word, 0, -3);
+                }
+            }
 
             // `$flag is not \App\User`: the negated type still follows.
             if ($word === 'not') {
                 $expectsOperand = true;
             } elseif (
-                ! isset($names[$word])
-                && ! isset(self::KEYWORDS[strtolower($word)])
+                ! isset($names[$name])
+                && ! isset(self::KEYWORDS[strtolower($name)])
                 // `\App\Status::ACTIVE`: the word is the constant name.
                 && substr($docblock, $position - 2, 2) !== '::'
-                && preg_match(self::RELATIVE_NAME_PATTERN, $word) === 1
+                && preg_match(self::RELATIVE_NAME_PATTERN, $name) === 1
             ) {
-                $keyCandidate = $word;
-                $names[$word] = true;
+                $keyCandidate = $name;
+                $names[$name] = true;
             }
 
             $position = min($position + strlen($word), $limit);
