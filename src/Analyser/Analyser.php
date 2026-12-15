@@ -476,9 +476,18 @@ final readonly class Analyser
                     $depLayers = $chainLayerResolver->resolveAll($dependency, '');
 
                     // The name alone would bring back a pattern layer the
-                    // class was excluded from by a matcher.
-                    if (isset($excludedPatternLayers[$dependency])) {
-                        $depLayers = array_values(array_diff($depLayers, $excludedPatternLayers[$dependency]));
+                    // class was excluded from by a matcher. Class-like names
+                    // are case-insensitive; a function or constant of the
+                    // same name is not that class.
+                    if ($excludedPatternLayers !== []) {
+                        $excludedLayers = $excludedPatternLayers[strtolower($dependency)] ?? [];
+
+                        if (
+                            $excludedLayers !== []
+                            && ! in_array($dependency, $classNode->nonClassDependencies, true)
+                        ) {
+                            $depLayers = array_values(array_diff($depLayers, $excludedLayers));
+                        }
                     }
                 }
 
@@ -1494,7 +1503,7 @@ final readonly class Analyser
      *     excludePattern: string|list<string|null>|null
      * }> $layerPatterns
      * @param array<string, list<string>> $layerExcludePaths
-     * @return array<string, list<string>> class name → pattern-based layers it was excluded from
+     * @return array<string, list<string>> lowercase class name → pattern-based layers it was excluded from
      */
     private function applyLayerExcludeMatchers(
         array $nodes,
@@ -1537,7 +1546,7 @@ final readonly class Analyser
             );
 
             if ($excludedPatterns !== [] && $node instanceof ClassNode) {
-                $excludedPatternLayers[$node->className] = $excludedPatterns;
+                $excludedPatternLayers[strtolower($node->className)] = $excludedPatterns;
             }
         }
 

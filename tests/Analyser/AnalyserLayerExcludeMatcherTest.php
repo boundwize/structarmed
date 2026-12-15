@@ -194,9 +194,22 @@ final class AnalyserLayerExcludeMatcherTest extends TestCase
 
                 final class Course
                 {
-                    public function __construct(public CourseApi $courseApi)
+                    // a class-like name is case-insensitive
+                    public function __construct(public CourseAPI $courseApi)
                     {
                     }
+                }
+
+                PHP,
+            'app/Modules/Course/Lesson.php' => <<<'PHP'
+                <?php
+
+                namespace Acme\Modules\Course;
+
+                final class Lesson
+                {
+                    // a constant, not the class of the same name
+                    public int $limit = \Acme\Modules\Course\COURSEAPI;
                 }
 
                 PHP,
@@ -206,7 +219,7 @@ final class AnalyserLayerExcludeMatcherTest extends TestCase
         $messages = static function (?AttributeMatcher $attributeMatcher) use ($basePath): array {
             $architecture = Architecture::define()
                 ->layer('Course', 'app/Modules/Course/', excludePath: 'app/Modules/Course/CourseApi.php')
-                ->layerPattern('Api', '/CourseApi$/', excludeMatcher: $attributeMatcher)
+                ->layerPattern('Api', '/CourseApi$/i', excludeMatcher: $attributeMatcher)
                 ->ruleset(['Course' => []]);
             $messages     = [];
 
@@ -220,11 +233,20 @@ final class AnalyserLayerExcludeMatcherTest extends TestCase
         $this->assertSame(
             [
                 'Class [Acme\Modules\Course\Course] in layer [Course] must not depend on '
-                . '[Acme\Modules\Course\CourseApi] which belongs to layer [Api]',
+                . '[Acme\Modules\Course\CourseAPI] which belongs to layer [Api]',
+                'Class [Acme\Modules\Course\Lesson] in layer [Course] must not depend on '
+                . '[Acme\Modules\Course\COURSEAPI] which belongs to layer [Api]',
             ],
             $messages(null)
         );
-        $this->assertSame([], $messages(new AttributeMatcher(self::EXPORTED)));
+        // the constant is not the excluded class
+        $this->assertSame(
+            [
+                'Class [Acme\Modules\Course\Lesson] in layer [Course] must not depend on '
+                . '[Acme\Modules\Course\COURSEAPI] which belongs to layer [Api]',
+            ],
+            $messages(new AttributeMatcher(self::EXPORTED))
+        );
     }
 
     public function testAttributeAddedAndRemovedBetweenCachedRuns(): void

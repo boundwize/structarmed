@@ -99,7 +99,7 @@ With the configuration above:
 
 Only the membership of that one `layer()` is removed. The class or function keeps every other layer, including a `layerPattern()` or `layerMatcher()` registered under the same name, and its primary layer is worked out again among the layers that remain. When none remains, it resolves to no layer. The matcher is only asked about code that is in a layer of that name, and only about the node kinds it supports.
 
-`excludeMatcher` combines with the exclude paths, and like them it is not supported for the `Source` layer.:
+`excludeMatcher` combines with the exclude paths, and like them it is not supported for the `Source` layer:
 
 ```php
 ->layer(
