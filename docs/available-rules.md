@@ -39,7 +39,7 @@ return Architecture::define()
     );
 ```
 
-Most class, method, layer, and usage rules receive named class-likes: classes, interfaces, traits, and enums. Each rule decides which kinds and layers it checks. Function rules and anonymous-class rules receive their corresponding node kinds. Composer and file rules evaluate project structure, such as `composer.json` PSR-4 mappings or source file contents.
+Rules can inspect named classes, interfaces, traits, and enums, including their members and dependencies. Each rule decides which kinds and layers it checks. Function rules and anonymous-class rules receive their corresponding node kinds. Composer and file rules evaluate project structure, such as `composer.json` PSR-4 mappings or source file contents.
 
 The key identifies a registered rule in reports, skips, and baselines; it is separate from the rule class and its `layer` argument. Using `MustBeFinalRule` in the `Domain` layer does not require a `DddPreset` constant. The `domain.*` keys above belong to this configuration and do not imply missing built-in constants.
 
