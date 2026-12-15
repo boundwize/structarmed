@@ -114,7 +114,7 @@ final class SimplePhpDocParserTest extends TestCase
             ['integerThing', 'int0', 'string_type'],
         ];
         yield 'lowercase relative generic argument' => ['array<string, user>', ['user']];
-        yield 'non-ASCII relative generic argument' => ["list<Entit\xc3\xa9>", ["Entit\xc3\xa9"]];
+        yield 'non-ASCII relative generic argument' => ["list<User\xc3\xa9>", ["User\xc3\xa9"]];
         yield 'negated relative operand' => ['not User', ['User']];
         yield 'simple name before multiline union' => ["User\n * | Admin", ['User', 'Admin']];
         yield 'simple name before multiline intersection' => ["User\n * & Owner", ['User', 'Owner']];
