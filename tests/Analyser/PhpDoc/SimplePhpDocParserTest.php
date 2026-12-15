@@ -118,6 +118,26 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'named variadic as the only class' => ['callable(User...$users): void', ['User']];
         yield 'optional generic callable parameter' => ['callable(array<User>=): void', ['User']];
         yield 'optional callable parameter as the only name' => ['callable(User=): void', ['User']];
+        yield 'covariant generic argument' => ['Collection<covariant User>', ['Collection', 'User']];
+        yield 'contravariant generic argument' => ['Collection<contravariant User>', ['Collection', 'User']];
+        yield 'fully qualified covariant argument' => ['Collection<covariant \App\User>', ['Collection', 'App\User']];
+        yield 'nested generic variance' => ['list<Collection<covariant User>>', ['Collection', 'User']];
+        yield 'multiple generic variance arguments' => [
+            'Map<contravariant Key, covariant Value>',
+            ['Map', 'Key', 'Value'],
+        ];
+        yield 'multiline generic variance' => [
+            "Collection<\n *     covariant\n *     User\n * >",
+            ['Collection', 'User'],
+        ];
+        yield 'class-like named like a variance' => [
+            'Collection<covariant>|Map<covariant , contravariant >|callable(contravariant $a): void',
+            ['Collection', 'covariant', 'Map', 'contravariant'],
+        ];
+        yield 'class-like named like a variance before an operator' => [
+            'Collection<covariant | User, contravariant & Admin, covariant []>',
+            ['Collection', 'covariant', 'User', 'contravariant', 'Admin'],
+        ];
         yield 'unqualified conditional' => ['($user is User ? Admin : null)', ['User', 'Admin']];
         yield 'name starting with a keyword' => ['Stringable|int_|namespace', ['Stringable', 'int_', 'namespace']];
         yield 'description after an unqualified name' => ['User The Legacy user', ['User']];
