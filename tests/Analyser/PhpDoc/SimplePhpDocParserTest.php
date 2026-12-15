@@ -107,6 +107,19 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'unqualified conditional' => ['($user is User ? Admin : null)', ['User', 'Admin']];
         yield 'name starting with a keyword' => ['Stringable|int_|namespace', ['Stringable', 'int_', 'namespace']];
         yield 'description after an unqualified name' => ['User The Legacy user', ['User']];
+        yield 'nullable relative nested array' => ['?User[][]', ['User']];
+        yield 'fully qualified keyword' => ['\\int|\\string', ['int', 'string']];
+        yield 'keyword prefixes in class names' => [
+            'integerThing|int0|string_type',
+            ['integerThing', 'int0', 'string_type'],
+        ];
+        yield 'lowercase relative generic argument' => ['array<string, user>', ['user']];
+        yield 'non-ASCII relative generic argument' => ["list<Entit\xc3\xa9>", ["Entit\xc3\xa9"]];
+        yield 'negated relative operand' => ['not User', ['User']];
+        yield 'simple name before multiline union' => ["User\n * | Admin", ['User', 'Admin']];
+        yield 'simple name before multiline intersection' => ["User\n * & Owner", ['User', 'Owner']];
+        yield 'scalar before multiline union' => ["string\n * | User", ['User']];
+        yield 'array before multiline union' => ["User[]\n * | Admin", ['User', 'Admin']];
 
         // nothing to find
         yield 'keywords' => [
@@ -488,6 +501,17 @@ final class SimplePhpDocParserTest extends TestCase
             . " * @return \\Acme\\Last\n */";
 
         $this->assertSame(['Acme\Last'], (new SimplePhpDocParser())->extractClassNames($docblock));
+    }
+
+    public function testReadsLateRelativeNamesAndLocalTypesAfterManyScalarAnnotations(): void
+    {
+        $docblock = "/**\n"
+            . str_repeat(" * @param array<string, list<int|null>> \$values\n", 20_000)
+            . " * @return T|user\n * @template T\n */";
+        $parser   = new SimplePhpDocParser();
+
+        $this->assertSame(['App\\user'], $parser->extractClassNames($docblock, 'App'));
+        $this->assertSame(['T' => true], $parser->extractLocalTypes($docblock));
     }
 
     /**

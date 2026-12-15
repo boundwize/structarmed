@@ -150,7 +150,7 @@ Type keywords (`int`, `list`, `class-string`, `self`, ...) are not names, and ne
 - `@phpstan-param`, `@phpstan-return`, `@phpstan-var`, `@phpstan-property`, `@phpstan-property-read`, `@phpstan-property-write`, `@phpstan-throws`, `@phpstan-extends`, `@phpstan-implements`, `@phpstan-use`
 - `@psalm-param`, `@psalm-return`, `@psalm-var`, `@psalm-property`, `@psalm-property-read`, `@psalm-property-write`
 
-Every other annotation is ignored, including `@see`, `@deprecated`, `@method`, `@template`, and type aliases. An annotation counts only when it starts a docblock line, so one quoted in a sentence, or an inline `{@see \App\User}`, is not read.
+Template and type-alias declarations are read to exclude their declared names from dependencies. Their bounds, definitions, and import sources do not contribute dependencies. Every other annotation is ignored, including `@see`, `@deprecated`, and `@method`. An annotation counts only when it starts a docblock line, so one quoted in a sentence, or an inline `{@see \App\User}`, is not read.
 
 **Which types are read**
 
@@ -165,7 +165,7 @@ Names are found in nullable, array, union, intersection, parenthesized, generic,
 
 Both annotations yield `App\Entity\User` only: the description, the shape key, and the string literal are not types.
 
-This is a dependency scanner, not a PHPDoc parser. It does not resolve imports, templates, or type aliases, and it does not validate anything. An annotation it cannot read safely, such as one with an unclosed `<` or `{`, is skipped as a whole, without a warning, and the annotations after it are still read.
+This dependency scanner resolves class names against the namespace and `use` imports. It does not expand templates or type aliases, or validate types. An annotation it cannot read safely, such as one with an unclosed `<` or `{`, is skipped as a whole, without a warning, and the annotations after it are still read.
 
 **What a docblock dependency is not**
 
