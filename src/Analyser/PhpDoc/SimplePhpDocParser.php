@@ -17,7 +17,6 @@ use function strspn;
 use function substr;
 
 use const PREG_OFFSET_CAPTURE;
-use const PREG_SET_ORDER;
 
 /**
  * Finds the explicitly fully qualified class-like names (`\App\Entity\User`)
@@ -73,7 +72,7 @@ final class SimplePhpDocParser
      * An annotation at the start of a docblock line. The name also takes `\`,
      * so an annotation class (`@ORM\Column`) ends the annotation before it.
      */
-    private const TAG_PATTERN = '~^[ \t]*+(?:/\*\*|\*)?+[ \t]*+@([A-Za-z0-9_\\\\-]++)~m';
+    private const TAG_PATTERN = '~^[ \t]*+(?:/\*\*|\*)?+[ \t]*+@[A-Za-z0-9_\\\\-]++~m';
 
     /** A fully qualified name at the scan position. */
     private const NAME_PATTERN =
@@ -101,7 +100,7 @@ final class SimplePhpDocParser
             return [];
         }
 
-        if (! preg_match_all(self::TAG_PATTERN, $docblock, $tags, PREG_OFFSET_CAPTURE | PREG_SET_ORDER)) {
+        if (! preg_match_all(self::TAG_PATTERN, $docblock, $tags, PREG_OFFSET_CAPTURE)) {
             return [];
         }
 
@@ -111,14 +110,16 @@ final class SimplePhpDocParser
         // only once an annotation starts past it, so the docblock is searched once.
         $separator = 0;
 
-        foreach ($tags as $index => $tag) {
-            [$tagName, $tagNameOffset] = $tag[1];
+        // Keep only each full tag and its offset; capturing the name separately
+        // would allocate another pair of values for every annotation.
+        foreach ($tags[0] as $index => [$tag, $tagOffset]) {
+            $tagName = substr($tag, strpos($tag, '@') + 1);
 
             if (! isset(self::TYPE_TAGS[$tagName])) {
                 continue;
             }
 
-            $start = $tagNameOffset + strlen($tagName);
+            $start = $tagOffset + strlen($tag);
 
             if ($separator < $start) {
                 $separator = strpos($docblock, '\\', $start);
@@ -129,9 +130,10 @@ final class SimplePhpDocParser
             }
 
             // The annotation ends where the next one starts.
-            $limit = $tags[$index + 1][0][1] ?? $end;
+            $limit = $tags[0][$index + 1][1] ?? $end;
 
             if ($separator < $limit && strspn($docblock, " \t\r\n", $start, 1) === 1) {
+                /** @disregard P1006 offsets are int under PREG_OFFSET_CAPTURE */
                 $names += $this->scanType($docblock, $start, $limit);
             }
         }
