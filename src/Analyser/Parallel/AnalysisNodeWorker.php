@@ -41,6 +41,8 @@ final readonly class AnalysisNodeWorker
             $withSignatures = $payload['withSignatures'] ?? false;
             /** @var bool $withFileReferences */
             $withFileReferences = $payload['withFileReferences'] ?? true;
+            /** @var bool $withDocblockDependencies */
+            $withDocblockDependencies = $payload['withDocblockDependencies'] ?? false;
             /**
              * @var array<string, array{
              *     pattern: string|list<string>,
@@ -72,7 +74,14 @@ final readonly class AnalysisNodeWorker
                 $layerResolver,
                 analysisResultCache: $cache instanceof AnalysisResultCache ? $cache : null,
                 analysisNodeCacheNamespace: $cacheNamespace,
-            ))->extract($files, $progressHandler, $withFileAnalysis, $withSignatures, $withFileReferences);
+            ))->extract(
+                $files,
+                $progressHandler,
+                $withFileAnalysis,
+                $withSignatures,
+                $withFileReferences,
+                $withDocblockDependencies,
+            );
 
             file_put_contents($outputFile, serialize([
                 'nodes'                  => $result->classNodes,

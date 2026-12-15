@@ -18,6 +18,7 @@ use Boundwize\StructArmed\Analyser\ConstantNode;
 use Boundwize\StructArmed\Analyser\EnumCaseNode;
 use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Analyser\MethodNode;
+use Boundwize\StructArmed\Analyser\PhpDoc\SimplePhpDocParser;
 use Boundwize\StructArmed\Analyser\PropertyNode;
 use Boundwize\StructArmed\LayerResolver\LayerResolverInterface;
 use Boundwize\StructArmed\Util\PhpParser\AnonymousClassParentheses;
@@ -442,6 +443,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
     private readonly ConstExprEvaluator $constExprEvaluator;
 
+    /** Only set when docblock dependencies are collected. */
+    private readonly ?SimplePhpDocParser $simplePhpDocParser;
+
     private NamespaceAnalysis $namespaceAnalysis;
 
     private FileReferenceAnalysis $fileReferenceAnalysis;
@@ -488,12 +492,17 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      *                                 that track class-like or function usage read them.
      *                                 Without it, the nodes and bookkeeping that only
      *                                 feed them are skipped, not just their result
+     * @param bool $withDocblockDependencies Whether the fully qualified class-like names in the
+     *                                       docblock types of class-likes and their members
+     *                                       count as dependencies, see
+     *                                       {@see collectDocblockDependencies()}
      */
     public function __construct(
         private readonly LayerResolverInterface $layerResolver,
         private readonly bool $withFileAnalysis = true,
         private readonly bool $withSignatures = false,
         private readonly bool $withFileReferences = true,
+        bool $withDocblockDependencies = false,
     ) {
         // The fallback reaches the collector weakly: a bound callable would tie
         // the collector and its evaluator into a cycle, which is never freed
@@ -503,6 +512,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $this->constExprEvaluator = new ConstExprEvaluator(
             static fn (Expr $expr): ?string => $collector->get()?->evaluateClassNameFetch($expr)
         );
+        $this->simplePhpDocParser = $withDocblockDependencies ? new SimplePhpDocParser() : null;
         $this->initGroupedAnalysis();
 
         $this->enterNodes = $withFileReferences
@@ -781,11 +791,26 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             if ($node instanceof ClassLike) {
                 $this->startClassLikeAnalysis($node);
 
+                if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
+                    $this->collectDocblockDependencies($this->simplePhpDocParser, $node);
+                }
+
                 return null;
             }
 
             if ($node instanceof ClassMethod) {
                 $this->activeMethodAnalyses[] = new MethodAnalysis($node->name->toLowerString(), $node->isStatic());
+
+                if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
+                    $this->collectDocblockDependencies($this->simplePhpDocParser, $node);
+
+                    // A promoted parameter documents the property it declares.
+                    foreach ($node->params as $param) {
+                        if ($param->isPromoted()) {
+                            $this->collectDocblockDependencies($this->simplePhpDocParser, $param);
+                        }
+                    }
+                }
 
                 return null;
             }
@@ -1064,6 +1089,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             return;
         }
 
+        if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
+            $this->collectDocblockDependencies($this->simplePhpDocParser, $stmt);
+        }
+
         if ($stmt instanceof Property) {
             $visibility            = $this->resolveVisibilityName($stmt);
             $hasExplicitVisibility = VisibilityFlagChecker::hasExplicitVisibilityFlag($stmt->flags);
@@ -1183,6 +1212,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             : $this->createEnumConstantEvaluator($constants);
 
         foreach ($enumCases as $enumCase) {
+            if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
+                $this->collectDocblockDependencies($this->simplePhpDocParser, $enumCase);
+            }
+
             $analysis->enumCases[] = new EnumCaseNode(
                 name:       (string) $enumCase->name,
                 line:       $enumCase->getStartLine(),
@@ -2120,6 +2153,25 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     private function stripLeadingNamespaceSeparator(string $name): string
     {
         return str_starts_with($name, '\\') ? substr($name, 1) : $name;
+    }
+
+    /**
+     * The fully qualified class-like names in the types of the node's own
+     * docblock are dependencies of the active class-like scopes, like the
+     * names its code spells. Only called for a class-like and its members,
+     * with the owning scope already active; the docblock is not kept.
+     */
+    private function collectDocblockDependencies(SimplePhpDocParser $simplePhpDocParser, Node $node): void
+    {
+        $docComment = $node->getDocComment();
+
+        if (! $docComment instanceof Doc) {
+            return;
+        }
+
+        foreach ($simplePhpDocParser->extractClassNames($docComment->getText()) as $className) {
+            $this->addDependency($className, true);
+        }
     }
 
     private function addDependency(string $dependency, bool $isClassName): void

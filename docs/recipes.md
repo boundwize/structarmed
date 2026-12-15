@@ -43,6 +43,50 @@ Layers can overlap, so rules stack. Register the broad rule on `Source` and the 
 ->rule('domain.max_dependency_count', new MaxDependencyCountRule(layer: 'Domain', maxCount: 3))
 ```
 
+
+**Catch a dependency that is only named in a docblock**
+
+A fully qualified class name used only as a docblock type is invisible to rulesets by default:
+
+```php
+namespace App\Modules\Membership\Events;
+
+use Illuminate\Database\Eloquent\Collection;
+
+final readonly class MembershipCancelled
+{
+    /**
+     * @param Collection<
+     *     int,
+     *     \App\Modules\LocalGroup\Models\LocalGroup
+     * > $localGroups
+     */
+    public function __construct(
+        public Collection $localGroups,
+    ) {}
+}
+```
+
+Turn on [docblock dependencies](../configuration/#docblock-dependencies) to make `App\Modules\LocalGroup\Models\LocalGroup` a dependency of `MembershipCancelled`, even though it only appears as a generic type argument:
+
+```php
+return Architecture::define()
+    ->withDocblockDependencies()
+    ->layer('Membership', 'app/Modules/Membership/')
+    ->layer('LocalGroup', 'app/Modules/LocalGroup/')
+    ->ruleset([
+        'Membership' => [],
+    ]);
+```
+
+The option is not needed when the docblock uses an imported name. The `use` statement is the dependency:
+
+```php
+use App\Modules\LocalGroup\Models\LocalGroup;
+
+/** @param Collection<int, LocalGroup> $localGroups */
+```
+
 </div>
 
 <input type="radio" name="recipe-tabs" id="recipe-tab-best-practices">

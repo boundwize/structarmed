@@ -128,6 +128,44 @@ PHP);
         }
     }
 
+    public function testRunCollectsDocblockDependenciesOnlyWhenThePayloadAsksForThem(): void
+    {
+        $dir     = $this->makeTemporaryDirectory('structarmed-worker-test');
+        $srcFile = $dir . '/Foo.php';
+
+        file_put_contents($srcFile, <<<'PHP'
+<?php
+
+final class Foo
+{
+    /** @return list<\Acme\Entity\User> */
+    public function run(): array
+    {
+        return [];
+    }
+}
+PHP);
+
+        $outputFile = $this->makeTemporaryFile('structarmed-worker-output');
+        $payload    = ['basePath' => $dir, 'layers' => [], 'layerPatterns' => [], 'files' => [$srcFile]];
+        $options    = [
+            [[], []],
+            [['withDocblockDependencies' => false], []],
+            [['withDocblockDependencies' => true], ['Acme\Entity\User']],
+        ];
+
+        foreach ($options as [$option, $dependencies]) {
+            $this->assertSame(0, AnalysisNodeWorker::run($payload + $option, $outputFile, $this->silentStream()));
+
+            $result = unserialize((string) file_get_contents($outputFile));
+
+            $this->assertIsArray($result);
+            $this->assertIsArray($result['nodes']);
+            $this->assertInstanceOf(ClassNode::class, $result['nodes'][0]);
+            $this->assertSame($dependencies, $result['nodes'][0]->dependencies);
+        }
+    }
+
     public function testRunWithInvalidPayloadReturnsOneAndWritesError(): void
     {
         $outputFile = $this->makeTemporaryFile('structarmed-worker-output');

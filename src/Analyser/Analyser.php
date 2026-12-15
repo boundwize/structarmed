@@ -240,6 +240,7 @@ final readonly class Analyser
             $layerExcludePaths,
             $withSignatures,
             $hasClassLikeUsageRule || $hasUsedFunctionAwareRule,
+            $architecture->hasDocblockDependencies(),
         );
         $classNodes            = $extractionResult->classNodes;
 
@@ -1669,6 +1670,7 @@ final readonly class Analyser
         array $layerExcludePaths,
         bool $withSignatures,
         bool $withFileReferences,
+        bool $withDocblockDependencies,
     ): ExtractionResult {
         // Each extractor hydrates its files' node-cache payloads itself, so in
         // parallel mode that work is split across the workers instead of being
@@ -1683,13 +1685,27 @@ final readonly class Analyser
                 $this->analysisResultCache,
                 $this->analysisNodeCacheNamespace,
                 $layerExcludePaths,
-            ))->extract($files, $progressHandler, $withFileAnalysis, $withSignatures, $withFileReferences);
+            ))->extract(
+                $files,
+                $progressHandler,
+                $withFileAnalysis,
+                $withSignatures,
+                $withFileReferences,
+                $withDocblockDependencies,
+            );
         } else {
             $extractionResult = (new AnalysisNodeExtractor(
                 $chainLayerResolver,
                 analysisResultCache: $this->analysisResultCache,
                 analysisNodeCacheNamespace: $this->analysisNodeCacheNamespace,
-            ))->extract($files, $progressHandler, $withFileAnalysis, $withSignatures, $withFileReferences);
+            ))->extract(
+                $files,
+                $progressHandler,
+                $withFileAnalysis,
+                $withSignatures,
+                $withFileReferences,
+                $withDocblockDependencies,
+            );
         }
 
         $progressHandler?->finish();

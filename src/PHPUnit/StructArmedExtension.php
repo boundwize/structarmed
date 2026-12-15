@@ -93,7 +93,13 @@ final class StructArmedExtension implements Extension
         $ruleViolationCollection = null;
 
         if ($analysisResultCache instanceof AnalysisResultCache) {
-            $metadata                = $analysisCacheMetadataFactory->metadata($basePath, $configFile, [], $files);
+            $metadata                = $analysisCacheMetadataFactory->metadata(
+                $basePath,
+                $configFile,
+                [],
+                $files,
+                $architecture->hasDocblockDependencies()
+            );
             $cacheKey                = $analysisCacheMetadataFactory->key($metadata);
             $ruleViolationCollection = $analysisResultCache->load($cacheKey, $metadata);
         }

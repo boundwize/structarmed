@@ -31,13 +31,19 @@ final readonly class AnalysisCacheMetadataFactory
     /**
      * @param list<string> $scanPaths
      * @param list<string> $files
+     * @param bool         $withDocblockDependencies Whether docblock dependencies are collected
      * @return array<string, mixed>
      */
-    public function metadata(string $basePath, string $configPath, array $scanPaths, array $files): array
-    {
+    public function metadata(
+        string $basePath,
+        string $configPath,
+        array $scanPaths,
+        array $files,
+        bool $withDocblockDependencies = false,
+    ): array {
         sort($files, SORT_STRING);
 
-        return [
+        $metadata = [
             'version'                      => 5,
             'basePath'                     => $basePath,
             'configPath'                   => $configPath,
@@ -47,6 +53,14 @@ final readonly class AnalysisCacheMetadataFactory
             'scanPaths'                    => $scanPaths,
             'filesHash'                    => $this->filesHash($files),
         ];
+
+        // The option can follow a condition in the config, which leaves the
+        // config hash as it is, so the violations are cached per mode.
+        if ($withDocblockDependencies) {
+            $metadata['withDocblockDependencies'] = true;
+        }
+
+        return $metadata;
     }
 
     /**
