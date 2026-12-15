@@ -36,6 +36,9 @@ vendor/bin/structarmed init --preset=psr1
 # PSR-12 extends PSR-1 with lowercase keyword constants and explicit member visibility checks
 vendor/bin/structarmed init --preset=psr12
 
+# PER Coding Style extends PSR-12 with enum, anonymous-class, and attribute checks
+vendor/bin/structarmed init --preset=per
+
 # PSR-15 middleware and request handler interface checks
 vendor/bin/structarmed init --preset=psr15
 
@@ -124,6 +127,7 @@ return Architecture::define()
     Preset::PSR4(),
     Preset::PSR1(),
     Preset::PSR12(),
+    Preset::PER(),
     Preset::PSR15(),
     Preset::MVC(),
     Preset::DDD(),

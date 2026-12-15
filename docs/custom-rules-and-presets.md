@@ -157,7 +157,7 @@ Each `ClassNode` records whether the docblock of its class, interface, trait, or
 | `$classNode->isApi` | The class-like docblock has an `@api` tag |
 | `$classNode->isInternal` | The class-like docblock has an `@internal` tag |
 
-A tag counts when it starts a docblock line, also when a description follows, such as `@internal only used by the analyser`. A tag name mentioned within the description does not count, and neither do longer tag names such as `@apiVersion` and `@api-version` or the phpDocumentor inline `{@internal ...}}` form, which marks part of the description as internal rather than the class-like itself. Member docblocks are not read.
+A tag counts when it starts a docblock line, also when a description follows, such as `@internal only used by the analyser`. A tag name mentioned within the description does not count, and neither do longer tag names such as `@apiVersion` and `@api-version` or the phpDocumentor inline `{@internal ...}` form, which marks part of the description as internal rather than the class-like itself. Member docblocks do not contribute to these flags.
 
 The built-in `ApiMayNotBeInternalRule`, `ApiMayNotExtendInternalRule`, and `ApiMayNotExposeInternalRule` read these flags. The example below enforces that every class-like in a layer declares one of the two tags:
 
@@ -236,7 +236,7 @@ For `public function find(Criteria $criteria): Result`, the signatures read as f
 
 A parameter's signature holds the parameter's name, not its method's; use `$signature->line` to point at where it is written.
 
-Nullable, union, intersection, and DNF types are flattened into one `ClassSignature` per type name, and the same type is recorded again in every signature that names it, including each property of `public Pool $a, $b;` and each constant of `public const Status A = Status::On, B = Status::Off;`. A promoted constructor parameter is recorded as a property with its own visibility and `isPromoted` set to `true`. A private one is also recorded as a parameter with the constructor's visibility and `isPromoted` set to `true`, so `public function __construct(private Pool $pool)` is exposed through the parameter, as callers must pass a `Pool`. `parent` is recorded as the direct parent class it names. Built-in types, `self`, and `static` are left out, as are the bodies of methods, inherited members, and members coming from a used trait. Docblock types are not read.
+Nullable, union, intersection, and DNF types are flattened into one `ClassSignature` per type name, and the same type is recorded again in every signature that names it, including each property of `public Pool $a, $b;` and each constant of `public const Status A = Status::On, B = Status::Off;`. A promoted constructor parameter is recorded as a property with its own visibility and `isPromoted` set to `true`. A private one is also recorded as a parameter with the constructor's visibility and `isPromoted` set to `true`, so `public function __construct(private Pool $pool)` is exposed through the parameter, as callers must pass a `Pool`. `parent` is recorded as the direct parent class it names. Built-in types, `self`, and `static` are left out, as are the bodies of methods, inherited members, and members coming from a used trait. Docblock types do not populate `signatures`, even when [docblock dependencies](../configuration/#docblock-dependencies) are enabled.
 
 The example below keeps database details inside repositories. A repository may build queries with Doctrine's `QueryBuilder`, but no public or protected method may return one, or callers could keep changing the query outside the repository:
 
@@ -345,6 +345,7 @@ final readonly class ServiceClassMustBeFinalRule implements ExtendedClassAwareRu
     public function appliesTo(ClassNode $classNode): bool
     {
         return $classNode->isClass()
+            && ! $classNode->isAbstract
             && $classNode->isInLayer('Application')
             && $classNode->nameEndsWith('Service');
     }
@@ -436,7 +437,7 @@ final class ControllerMayOnlyDependOnApplicationRule extends AbstractLayerAwareR
 }
 ```
 
-The base class holds the property, its `injectClassNodeMap()` setter, and the `getDependencyNode()` lookup, so the rule adds nothing but the check itself. A dependency outside the scanned paths — a vendor class, a PHP built-in — has no entry in the map, so `getDependencyNode()` returns null for it; fall back to path or namespace matching for those, or skip them as above. The built-in `MayNotDependOnRule` follows this pattern: it reads the dependency's layers from the map first and falls back to the `toPath` prefix only when the dependency was not scanned.
+The base class holds the property, its `injectClassNodeMap()` setter, and the `getDependencyNode()` lookup, so the rule adds nothing but the check itself. A dependency outside the scanned paths — a vendor class, a PHP built-in — has no entry in the map, so `getDependencyNode()` returns null for it; fall back to path or namespace matching for those, or skip them as above. The built-in `MayNotDependOnRule` follows this pattern: it reads the dependency's layers from the map first. When the dependency was not scanned or has no layers, it falls back to matching `toPath` against namespace segments, case-insensitively.
 
 
 ## Analysing Functions, Closures, And Anonymous Classes

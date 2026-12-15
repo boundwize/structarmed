@@ -39,7 +39,7 @@ return Architecture::define()
     );
 ```
 
-Class, method, layer, and usage rules evaluate classes already assigned to layers. Composer and file rules evaluate project-level structure, such as `composer.json` PSR-4 mappings or source file contents.
+Most class, method, layer, and usage rules receive named class-likes: classes, interfaces, traits, and enums. Each rule decides which kinds and layers it checks. Function rules and anonymous-class rules receive their corresponding node kinds. Composer and file rules evaluate project structure, such as `composer.json` PSR-4 mappings or source file contents.
 
 The key identifies a registered rule in reports, skips, and baselines; it is separate from the rule class and its `layer` argument. Using `MustBeFinalRule` in the `Domain` layer does not require a `DddPreset` constant. The `domain.*` keys above belong to this configuration and do not imply missing built-in constants.
 
@@ -97,12 +97,12 @@ Namespace: `Boundwize\StructArmed\Rule\Rules\Class_`.
 | <a id="EnumConstantMayNotBeProtectedRule"></a>`EnumConstantMayNotBeProtectedRule` | `new EnumConstantMayNotBeProtectedRule(layer: 'Source')` | Enum constants are not declared `protected` — enums cannot be extended, so `private` is used instead, per [PER Coding Style](https://www.php-fig.org/per/coding-style/#9-enumerations). Supports `--fix` by changing `protected` to `private`. |
 | <a id="EnumMethodMayNotBeProtectedRule"></a>`EnumMethodMayNotBeProtectedRule` | `new EnumMethodMayNotBeProtectedRule(layer: 'Source')` | Enum methods are not declared `protected` — enums cannot be extended, so `private` is used instead, per [PER Coding Style](https://www.php-fig.org/per/coding-style/#9-enumerations). Supports `--fix` by changing `protected` to `private`. |
 | <a id="ExtendedClassMustBeAbstractOrInstantiatedRule"></a>`ExtendedClassMustBeAbstractOrInstantiatedRule` | `new ExtendedClassMustBeAbstractOrInstantiatedRule(layer: 'Source')` | Classes another scanned class extends are declared `abstract` unless they are also instantiated (`new X`, a `new self`/`new static`/`new parent` resolving to them, a constant class expression such as `new (X::class)` or `new ('App\X')`, a chained `(new ReflectionClass(X::class))->newInstance*()`, or use as an attribute such as `#[X]`). Type hints, `instanceof`, and `::class` keep working on an abstract class, so they do not count. Runtime-fed construction (`new $class` from a parameter, `unserialize()`, container factories) is outside the scanned-code boundary — exclude such factories' targets with rule-scoped `skip()` or `skipRule()`. `*Test` classes extending `PHPUnit\Framework\TestCase` are skipped: the PHPUnit runner instantiates them, so a test another test extends must stay concrete (`*TestCase` base classes are still checked). Supports `--fix` by adding the `abstract` modifier. |
-| <a id="MaxDependencyCountRule"></a>`MaxDependencyCountRule` | `new MaxDependencyCountRule(layer: 'Controller', maxCount: 5)` | Constructor dependency count stays below the configured limit. |
+| <a id="MaxDependencyCountRule"></a>`MaxDependencyCountRule` | `new MaxDependencyCountRule(layer: 'Controller', maxCount: 5)` | The declared constructor has at most `maxCount` parameters. Scalar and optional parameters count too. |
 | <a id="MaxInterfaceMethodCountRule"></a>`MaxInterfaceMethodCountRule` | `new MaxInterfaceMethodCountRule(layer: 'Source', maxCount: 5)` | Interfaces in a layer declare at most `maxCount` methods. Only the methods the interface declares itself are counted: constants, property declarations, and the methods of the interfaces it extends are not, so small interfaces can still be composed into an aggregate one. |
 | <a id="MaxExposedMethodCountRule"></a>`MaxExposedMethodCountRule` | `new MaxExposedMethodCountRule(layer: 'Source', maxCount: 20)` | Classes in a layer, abstract or concrete, declare at most `maxCount` public and protected methods: static methods, the constructor, and magic methods included. Private methods are not counted, since they are usually extracted from another method rather than a further responsibility. Inherited methods and methods imported from traits are not counted, and interfaces, traits, and enums are skipped. A structural hint that a class may carry more than one responsibility, not proof of it. |
 | <a id="MayNotExtendClassRule"></a>`MayNotExtendClassRule` | `new MayNotExtendClassRule(layer: 'Domain', class: 'Illuminate\\Database\\Eloquent\\Model')` | Classes in a layer do not extend a forbidden class, directly or through any parent class. |
 | <a id="MayNotImplementInterfaceRule"></a>`MayNotImplementInterfaceRule` | `new MayNotImplementInterfaceRule(layer: 'Domain', interface: JsonSerializable::class)` | Classes in a layer do not implement a forbidden interface. |
-| <a id="MustBeFinalRule"></a>`MustBeFinalRule` | `new MustBeFinalRule(layer: 'Domain', classNamePattern: '/Entity$/')` | Matching classes in a layer are declared `final`. Classes extended by another scanned class are skipped (making them `final` would break the child). Supports `--fix`. |
+| <a id="MustBeFinalRule"></a>`MustBeFinalRule` | `new MustBeFinalRule(layer: 'Domain', classNamePattern: '/Entity$/')` | Matching concrete classes in a layer are declared `final`; abstract classes are skipped. Classes extended by another scanned class are skipped (making them `final` would break the child). Supports `--fix`. |
 | <a id="MustBeUsedInterfaceRule"></a>`MustBeUsedInterfaceRule` | `new MustBeUsedInterfaceRule(layer: 'Source')` | Interfaces are implemented by a scanned class (directly or through inheritance), extended by another scanned interface, or referenced as a dependency (type hint, `instanceof`, `::class`, a class-name string, ...). Supports `--fix` by removing the unused interface (and deleting its file when only boilerplate remains). |
 | <a id="MustBeInterfaceRule"></a>`MustBeInterfaceRule` | `new MustBeInterfaceRule(layer: 'Contract', classNamePattern: '/Interface$/')` | Matching declarations in a layer are interfaces. |
 | <a id="MustBeUsedAbstractClassRule"></a>`MustBeUsedAbstractClassRule` | `new MustBeUsedAbstractClassRule(layer: 'Source')` | Abstract classes are extended by a scanned class or referenced as a dependency (type hint, `instanceof`, `::class`, static call, a class-name string, ...). Supports `--fix` by removing the unused abstract class (and deleting its file when only boilerplate remains). |
@@ -131,11 +131,14 @@ The following rules implement `Boundwize\StructArmed\Rule\FixableInterface` and 
 | `AttributeMayNotHaveEmptyParenthesesRule` | Removes empty parentheses from attributes that pass no arguments. |
 | `AnonymousClassMayNotHaveEmptyParenthesesRule` | Removes empty parentheses from anonymous classes that pass no constructor arguments. |
 | `EnumCaseMustBeOnOwnLineRule` | Moves an enum case that shares a line onto its own line. |
+| `EnumConstantMayNotBeProtectedRule` | Changes a protected enum constant to private. |
+| `EnumMethodMayNotBeProtectedRule` | Changes a protected enum method to private. |
 | `ExtendedClassMustBeAbstractOrInstantiatedRule` | Adds the `abstract` modifier to an extended class that is not instantiated. |
 | `MustBeFinalRule` | Adds the `final` modifier. |
 | `MustBeUsedInterfaceRule` | Removes an unused interface, deleting its file when only boilerplate remains. |
 | `MustBeUsedAbstractClassRule` | Removes an unused abstract class, deleting its file when only boilerplate remains. |
 | `MustBeUsedTraitRule` | Removes an unused trait, deleting its file when only boilerplate remains. |
+| `MustBeStaticAnonymousFunctionRule` | Adds `static` to a closure or arrow function that does not need object binding. |
 | `MustBeUsedFunctionRule` | Removes an unused function and the `if (! function_exists(...))` guard it leaves empty, deleting its file when only boilerplate remains. |
 | `MustDeclareConstantVisibilityRule` | Adds a missing constant visibility modifier. |
 | `MustDeclareMethodVisibilityRule` | Adds a missing method visibility modifier. |
@@ -164,7 +167,7 @@ Namespace: `Boundwize\StructArmed\Rule\Rules\Layer`.
 | <a id="MayNotDependOnRule"></a>`MayNotDependOnRule` | `new MayNotDependOnRule(from: 'Domain', to: 'Infrastructure', toPath: 'Infrastructure')` | Classes in one layer do not depend on classes from a forbidden layer. |
 {: .rule-table }
 
-`toPath` is optional. It is only needed when the forbidden layer name differs from the namespace or path segment that should be matched.
+`toPath` is optional and defaults to the forbidden layer name. It supplies a case-insensitive namespace-segment fallback when a dependency was not scanned or has no assigned layers. When a scanned dependency has layers, its layer membership determines the result.
 
 ## Method Rules
 
@@ -172,10 +175,10 @@ Namespace: `Boundwize\StructArmed\Rule\Rules\Method`.
 
 | Rule | Constructor | Checks |
 |---|---|---|
-| <a id="MaxCyclomaticComplexityRule"></a>`MaxCyclomaticComplexityRule` | `new MaxCyclomaticComplexityRule(layer: 'Controller', maxComplexity: 5)` | Method cyclomatic complexity stays below the configured limit. |
-| <a id="MaxMethodLengthRule"></a>`MaxMethodLengthRule` | `new MaxMethodLengthRule(layer: 'Controller', maxLines: 30)` | Method line count stays below the configured limit. |
+| <a id="MaxCyclomaticComplexityRule"></a>`MaxCyclomaticComplexityRule` | `new MaxCyclomaticComplexityRule(layer: 'Controller', maxComplexity: 5)` | Method cyclomatic complexity is at most `maxComplexity`. |
+| <a id="MaxMethodLengthRule"></a>`MaxMethodLengthRule` | `new MaxMethodLengthRule(layer: 'Controller', maxLines: 30)` | Method line count is at most `maxLines`. |
 | <a id="MethodNameMustBeCamelCaseRule"></a>`MethodNameMustBeCamelCaseRule` | `new MethodNameMustBeCamelCaseRule(layer: 'Source')` | Method names use camelCase. Magic methods are ignored. |
-| <a id="MustHaveReturnTypeRule"></a>`MustHaveReturnTypeRule` | `new MustHaveReturnTypeRule(layer: 'Domain', classNamePattern: '/Service$/')` | Public non-constructor methods declare a return type. |
+| <a id="MustHaveReturnTypeRule"></a>`MustHaveReturnTypeRule` | `new MustHaveReturnTypeRule(layer: 'Domain', classNamePattern: '/Service$/')` | Public methods declare a return type, except constructors and destructors. |
 {: .rule-table }
 
 ## Usage Rules

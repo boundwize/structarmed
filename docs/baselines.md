@@ -64,7 +64,7 @@ A configured baseline file that does not exist does not block the analysis for n
 Warning: Baseline file [structarmed-baseline.php] does not exist, violations are reported without baseline filtering.
 ```
 
-The exit code still depends only on the reported violations.
+The missing file alone does not change the exit code; the selected report keeps its usual exit behavior.
 
 The `json` report cannot carry a warning without breaking its output, so with `--report=json` a missing baseline file still stops the run:
 
@@ -119,7 +119,7 @@ vendor/bin/structarmed analyse --report=json --baseline-info
 }
 ```
 
-`no_longer_found` is `null` when paths are passed, and `file` is `null` without a configured baseline. The key is left out without `--baseline-info`.
+`no_longer_found` is `null` when paths are passed or no baseline is configured. `file` is also `null` without a configured baseline. The `baseline` key is included only with `--baseline-info` or `--fail-on-stale-baseline`.
 
 The [PHPUnit extension](../phpunit-extension/#baseline-info) prints the same line through its `baseline-info` parameter.
 

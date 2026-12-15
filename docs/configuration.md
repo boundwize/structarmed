@@ -171,7 +171,7 @@ This dependency scanner resolves class names against the namespace and `use` imp
 
 It is a dependency and a reference, nothing more. `@extends`, `@implements`, and `@use` do not make the class extend, implement, or use anything, a documented type is not a native type, and a name in a docblock never counts as an instantiation. A referenced interface or trait does count as used for [YAGNI](../presets/) rules, as a native type hint would.
 
-Reading docblocks adds a little work to each parsed file. Cached files are not read again, and a file is parsed again when the option changes.
+Reading docblocks adds a little work to each parsed file. Unchanged files can reuse cached parsing results, although cache validation still reads their contents to compute hashes. Changing the option causes those files to be parsed again.
 
 ## Importing Config Files
 
@@ -200,7 +200,7 @@ return static function (Architecture $architecture): void {
 };
 ```
 
-Paths in imported files are still resolved from the project root. Imported files can import other files. Changing any imported file invalidates the analysis cache, just like changing the main config.
+Layer paths configured in imported files are still resolved from the project root. Imported files can import other files. Changing any imported file invalidates the analysis cache, just like changing the main config.
 
 A file that returns a callable can also be used as the main config, for example with `--config`. It is then applied to a fresh `Architecture::define()`:
 

@@ -9,13 +9,13 @@ nav_order: 4
 
 A layer is a named collection of code. The same class or function can belong to several layers. Rulesets tell StructArmed which layer dependencies are allowed.
 
-A layer is defined by path, by name, or by what a class is:
+A layer is defined by path, by name, or by a matcher that inspects a declaration:
 
 | Defined by | Method | A class is in the layer when | Functions, closures, and anonymous classes |
 |---|---|---|---|
 | Path | `layer()` | its file is under one of the layer's paths | Included, by their file |
 | Name | `layerPattern()` | its fully-qualified name matches one of the layer's regexes | Included, by [the name they are matched by](#functions-closures-and-anonymous-classes-in-layer-patterns) |
-| What the class is | `layerMatcher()` | the layer's matcher accepts it, such as by a parent class or an attribute | Not included |
+| Declaration | `layerMatcher()` | the layer's matcher accepts it, such as by a parent class or an attribute | Included when the matcher implements the corresponding [node interface](#matching-functions-and-anonymous-scopes) |
 
 ## Contents
 {: .no_toc }
@@ -205,7 +205,7 @@ With the configuration above, classes such as `App\HTTP\Request` still resolve t
 
 ## Class-Based Layers
 
-When a layer is defined by what a class is rather than where it lives, such as every Eloquent model or every console command spread across module directories, use `layerMatcher()`. It takes a layer name and a `Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface`.
+When a layer is defined by what a class is rather than where it lives, such as every Eloquent model or every console command spread across module directories, use `layerMatcher()`. For named class-likes, pass a layer name and a `Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface`; [other matcher interfaces](#matching-functions-and-anonymous-scopes) support functions and anonymous scopes.
 
 `AncestorMatcher` matches every class-like that extends the given class or implements the given interface, directly or through its parents:
 
@@ -237,7 +237,7 @@ Pass several names when one layer has more than one base class or interface. A c
 ->layerMatcher('Model', new AncestorMatcher(Model::class, Pivot::class))
 ```
 
-The parent chain is read from the scanned files. No class is loaded and no Reflection is used, so `Model::class` in the config is only a name. A parent declared outside the scanned paths, such as a vendor class, is known by name, but what it extends in turn is not: `class Trend extends Laravel\Nova\Metrics\Trend` matches `new AncestorMatcher(Trend::class)`, not `new AncestorMatcher(Metric::class)`.
+The parent chain is read from the scanned files. No class is loaded and no Reflection is used, so `Model::class` in the config is only a name. A parent declared outside the scanned paths, such as a vendor class, is known by name, but what it extends in turn is not: `class Trend extends Laravel\Nova\Metrics\Trend` matches `new AncestorMatcher(Laravel\Nova\Metrics\Trend::class)`, but its unscanned parent does not establish a match for `new AncestorMatcher(Laravel\Nova\Metrics\Metric::class)`.
 
 `AttributeMatcher` matches every class-like whose declaration carries the given attribute. It suits a marker such as `#[Exported]`, where a class carrying it joins a shared "public API" layer every module may depend on:
 
@@ -267,7 +267,7 @@ With the configuration above:
 
 Like `AncestorMatcher`, it takes several names and matches when the class-like carries any of them. The attributes are read from the scanned files as names, so the attribute class itself may live outside the scanned paths. `$classNode->hasAttribute(Exported::class)` gives the same check to a custom matcher or rule.
 
-A matcher only receives named class-likes: classes, interfaces, traits, and enums, each as a `ClassNode`. Functions, closures, arrow functions, and anonymous classes are never passed to a matcher, so they keep their path-based and pattern-based layers, also when declared inside a matched class: a closure in `class User extends Model` does not join `Model` through the matcher, though a path or pattern registered under the same layer name can still include it.
+A matcher implementing only `LayerMatcherInterface` receives named class-likes: classes, interfaces, traits, and enums, each as a `ClassNode`. Other node kinds are passed only to matchers implementing their corresponding interfaces. Anonymous scopes are matched independently: a closure in `class User extends Model` does not join `Model` just because the enclosing class does. It can still belong to that layer through its own matcher, path, or pattern match.
 
 ### How Matched Layers Combine With Other Layers
 
@@ -369,7 +369,7 @@ A custom [preset](../custom-rules-and-presets/#custom-presets) can register matc
 
 ## Declarative Rulesets
 
-Once layers are defined, declare which layers each layer is allowed to depend on. Any dependency that resolves to a layer outside the allowed list is a violation.
+Once layers are defined, declare which layers each layer is allowed to depend on. A dependency is allowed when any of its resolved layers is the source class's primary layer or appears in that layer's allowed list. It is a violation when none of its resolved layers meets either condition.
 
 ```php
 return Architecture::define()
@@ -383,7 +383,7 @@ return Architecture::define()
     ]);
 ```
 
-Layers absent from the ruleset keys are not checked. Dependencies on external, non-registered classes are always allowed.
+Layers absent from the ruleset keys are not checked. Dependencies that resolve to no layer are allowed; an unscanned class can still resolve to a layer through `layerPattern()`.
 
 Same-layer dependencies are always allowed regardless of the ruleset.
 
@@ -438,8 +438,8 @@ A class named only in a docblock is not a dependency by default, so a ruleset do
 ```php
 return Architecture::define()
     ->withDocblockDependencies()
-    ->layerPattern('Domain', 'App\\Domain\\')
-    ->layerPattern('Infrastructure', 'App\\Infrastructure\\')
+    ->layerPattern('Domain', '/^App\\\\Domain\\\\/')
+    ->layerPattern('Infrastructure', '/^App\\\\Infrastructure\\\\/')
     ->ruleset(['Domain' => []]);
 ```
 
@@ -480,7 +480,7 @@ Each `+LayerName` entry expands to that layer itself plus all layers it is allow
 +'RESTful' => ['+API', '+Controller'],
 ```
 
-When the allowed layers of `API` or `Controller` change, `RESTful` picks them up automatically. Unknown `+` references expand to nothing silently.
+When the allowed layers of `API` or `Controller` change, `RESTful` picks them up automatically. If the referenced layer has no ruleset entry, `+LayerName` still allows `LayerName` itself, but adds no further layers.
 
 ### Skipping Class-Level Violations
 
