@@ -8,6 +8,7 @@ use function array_keys;
 use function implode;
 use function min;
 use function preg_match;
+use function sprintf;
 use function str_contains;
 use function str_ends_with;
 use function strcspn;
@@ -32,7 +33,7 @@ use const PREG_OFFSET_CAPTURE;
  *
  * @internal
  */
-final class SimplePhpDocParser
+final readonly class SimplePhpDocParser
 {
     /**
      * The annotations whose value starts with a type. Anything else, including
@@ -136,30 +137,62 @@ final class SimplePhpDocParser
      * Capture a simple type too, when possible: a name with an optional `?`
      * and `[]` suffixes. A following union or intersection still needs scanning.
      */
-    private const TAG_PATTERN =
-        '~^[ \t]*+(?:/\*\*|\*)?+[ \t]*+@([A-Za-z0-9_\\\\-]++)'
-        . '(?:[ \t]++\??(\\\\?+[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+'
-        . '(?:\\\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+)*+)(?:\[\])*+'
-        . '(?=[ \t\r\n,]|\*/|$))?~m';
+    private const TAG_PATTERN = <<<'REGEX'
+        ~
+        ^[ \t]*+ (?: /\*\* | \* )?+ [ \t]*+ @ ([A-Za-z0-9_\\-]++) # 1: tag name
+        (?:
+            [ \t]++ \??
+            (\\?+ [A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+ # 2: simple type name
+                (?: \\ [A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+ )*+)
+            (?: \[\] )*+
+            (?= [ \t\r\n,] | \*/ | $ )
+        )?
+        ~mx
+        REGEX;
+
+    /**
+     * A backslash or a possible relative name, excluding the keywords supplied
+     * through %s. Prose and literals can match; scanType() checks their context.
+     */
+    private const CANDIDATE_PATTERN_FORMAT = <<<'REGEX'
+        ~
+        \\
+        |
+        (?<! [A-Za-z0-9_\x80-\xff$.*=+-] )
+        (?! (?i: %s ) (?! [A-Za-z0-9_\x80-\xff] ) )
+        [A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+
+        (?! [A-Za-z0-9_\x80-\xff$.*=+-] )
+        ~x
+        REGEX;
 
     /** A fully qualified name at the scan position. */
-    private const NAME_PATTERN =
-        '~\G(?:\\\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+)++~';
+    private const NAME_PATTERN = <<<'REGEX'
+        ~\G(?:\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+)++~
+        REGEX;
 
     /**
      * Any other operand at the scan position: a keyword or relative name, a
      * number, a variable, `...`, `*`, or the `=` of an optional parameter.
      */
-    private const WORD_PATTERN = '~\G[A-Za-z0-9_\x80-\xff\\\\$.*=+-]++~';
+    private const WORD_PATTERN = <<<'REGEX'
+        ~\G[A-Za-z0-9_\x80-\xff\\$.*=+-]++~
+        REGEX;
 
     /** A relative name, as the whole of a word. */
-    private const RELATIVE_NAME_PATTERN =
-        '~^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+(?:\\\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+)*+$~';
+    private const RELATIVE_NAME_PATTERN = <<<'REGEX'
+        ~^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+(?:\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+)*+$~
+        REGEX;
 
-    /** The name a template or type alias annotation declares, and the alias it is imported as. */
-    private const LOCAL_TYPE_PATTERN =
-        '~\G[ \t]++([A-Za-z_][A-Za-z0-9_]*+)'
-        . '(?:[ \t]++from[ \t]++[^ \t\r\n]++[ \t]++as[ \t]++([A-Za-z_][A-Za-z0-9_]*+))?+~';
+    /** The name a template or type alias declares, and the alias it is imported as. */
+    private const LOCAL_TYPE_PATTERN = <<<'REGEX'
+        ~
+        \G [ \t]++ ([A-Za-z_][A-Za-z0-9_]*+)
+        (?:
+            [ \t]++ from [ \t]++ [^ \t\r\n]++
+            [ \t]++ as [ \t]++ ([A-Za-z_][A-Za-z0-9_]*+)
+        )?+
+        ~x
+        REGEX;
 
     private const CLOSERS = [
         '<' => '>',
@@ -168,16 +201,11 @@ final class SimplePhpDocParser
         '[' => ']',
     ];
 
-    private readonly string $candidatePattern;
+    private string $candidatePattern;
 
     public function __construct()
     {
-        // A conservative filter: a backslash or a word that could be a relative
-        // class name. Prose and quoted literals can match too; scanType() still
-        // decides which names are types. Build the pattern once per parser.
-        $this->candidatePattern = '~\\\\|(?<![A-Za-z0-9_\x80-\xff$.*=+-])'
-            . '(?!(?i:' . implode('|', array_keys(self::KEYWORDS)) . ')(?![A-Za-z0-9_\x80-\xff]))'
-            . '[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+(?![A-Za-z0-9_\x80-\xff$.*=+-])~';
+        $this->candidatePattern = sprintf(self::CANDIDATE_PATTERN_FORMAT, implode('|', array_keys(self::KEYWORDS)));
     }
 
     /**
@@ -192,67 +220,59 @@ final class SimplePhpDocParser
         array $aliases = [],
         array $localTypes = [],
     ): array {
+        if (preg_match(self::TAG_PATTERN, $docblock, $tag, PREG_OFFSET_CAPTURE) !== 1) {
+            return [];
+        }
+
         $candidate = 0;
         $end       = str_ends_with($docblock, '*/') ? strlen($docblock) - 2 : strlen($docblock);
         $names     = [];
         // Only the current tag and its successor are needed, even for a large
         // docblock. The successor delimits types that span multiple lines.
-        $hasTag = preg_match(self::TAG_PATTERN, $docblock, $tag, PREG_OFFSET_CAPTURE);
+        do {
+            $tagName    = $tag[1][0];
+            $typeStart  = $tag[1][1] + strlen($tagName);
+            $typeEnd    = $tag[0][1] + strlen($tag[0][0]);
+            $simpleName = $tag[2][0] ?? null;
 
-        while ($hasTag === 1) {
-            $tagName = $tag[1][0];
-            $start   = $tag[1][1] + strlen($tagName);
-            $next    = $tag[0][1] + strlen($tag[0][0]);
+            $hasTag = preg_match(self::TAG_PATTERN, $docblock, $tag, PREG_OFFSET_CAPTURE, $typeEnd);
 
-            if (isset(self::TYPE_TAGS[$tagName])) {
-                // `not` expects another operand. Whitespace can also lead to
-                // a union or intersection on the next docblock line.
-                if (isset($tag[2]) && $tag[2][0] !== 'not') {
-                    $after = $this->skipWhitespace($docblock, $next, $end);
-                    $char  = $docblock[$after] ?? '';
-
-                    if ($after >= $end || ($char !== '|' && $char !== '&')) {
-                        $name = $tag[2][0];
-
-                        if (! isset(self::KEYWORDS[strtolower($name)])) {
-                            $names[$name] = true;
-                        }
-
-                        $hasTag = preg_match(self::TAG_PATTERN, $docblock, $tag, PREG_OFFSET_CAPTURE, $next);
-
-                        continue;
-                    }
-                }
-
-                $hasTag = preg_match(self::TAG_PATTERN, $docblock, $tag, PREG_OFFSET_CAPTURE, $next);
-
-                $limit = $hasTag === 1 ? $tag[0][1] : $end;
-
-                // Reuse a later candidate's offset so scalar-only annotations
-                // do not repeatedly search the same suffix of the docblock.
-                if ($candidate < $start) {
-                    $candidate = preg_match(
-                        $this->candidatePattern,
-                        $docblock,
-                        $match,
-                        PREG_OFFSET_CAPTURE,
-                        $start
-                    ) === 1 ? $match[0][1] : $end;
-                }
-
-                if ($candidate < $limit && strspn($docblock, " \t\r\n", $start, 1) === 1) {
-                    $names += $this->scanType($docblock, $start, $limit);
+            if (! isset(self::TYPE_TAGS[$tagName])) {
+                if (isset(self::LOCAL_TYPE_TAGS[$tagName])) {
+                    $localTypes += $this->declaredLocalTypes($docblock, $typeStart);
                 }
 
                 continue;
             }
 
-            if (isset(self::LOCAL_TYPE_TAGS[$tagName])) {
-                $localTypes += $this->declaredLocalTypes($docblock, $start);
+            // `not` expects another operand. Whitespace can also lead to
+            // a union or intersection on the next docblock line.
+            if ($simpleName !== null && $simpleName !== 'not') {
+                $after = $this->skipWhitespace($docblock, $typeEnd, $end);
+                $char  = $docblock[$after] ?? '';
+
+                if ($char !== '|' && $char !== '&') {
+                    if (! isset(self::KEYWORDS[strtolower($simpleName)])) {
+                        $names[$simpleName] = true;
+                    }
+
+                    continue;
+                }
             }
 
-            $hasTag = preg_match(self::TAG_PATTERN, $docblock, $tag, PREG_OFFSET_CAPTURE, $next);
-        }
+            $limit = $hasTag === 1 ? $tag[0][1] : $end;
+
+            // Reuse a later candidate's offset so scalar-only annotations
+            // do not repeatedly search the same suffix of the docblock.
+            if ($candidate < $typeStart) {
+                preg_match($this->candidatePattern, $docblock, $match, PREG_OFFSET_CAPTURE, $typeStart);
+                $candidate = $match[0][1] ?? $end;
+            }
+
+            if ($candidate < $limit && strspn($docblock, " \t\r\n", $typeStart, 1) === 1) {
+                $names += $this->scanType($docblock, $typeStart, $limit);
+            }
+        } while ($hasTag === 1);
 
         $classNames = [];
 
