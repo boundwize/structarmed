@@ -126,9 +126,13 @@ final class SimplePhpDocParserTest extends TestCase
             'Map<contravariant Key, covariant Value>',
             ['Map', 'Key', 'Value'],
         ];
+        yield 'multiline generic variance' => [
+            "Collection<\n *     covariant\n *     User\n * >",
+            ['Collection', 'User'],
+        ];
         yield 'class-like named like a variance' => [
-            'Collection<covariant>|callable(contravariant $a): void',
-            ['Collection', 'covariant', 'contravariant'],
+            'Collection<covariant>|Map<covariant , contravariant >|callable(contravariant $a): void',
+            ['Collection', 'covariant', 'Map', 'contravariant'],
         ];
         yield 'unqualified conditional' => ['($user is User ? Admin : null)', ['User', 'Admin']];
         yield 'name starting with a keyword' => ['Stringable|int_|namespace', ['Stringable', 'int_', 'namespace']];

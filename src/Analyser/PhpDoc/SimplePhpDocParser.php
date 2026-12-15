@@ -568,12 +568,16 @@ final readonly class SimplePhpDocParser
 
             // `$flag is not \App\User`: the negated type still follows. So does
             // the argument after the variance of `Collection<covariant User>`.
-            if (
-                $word === 'not'
-                || (($word === 'covariant' || $word === 'contravariant')
-                    && str_ends_with($closers, '>')
-                    && strspn($docblock, " \t", $position + strlen($word), 1) === 1)
-            ) {
+            $isModifier = $word === 'not';
+
+            if (($word === 'covariant' || $word === 'contravariant') && str_ends_with($closers, '>')) {
+                $after   = $position + strlen($word);
+                $operand = $this->skipWhitespace($docblock, $after, $limit);
+                // `Collection<covariant >` names a class-like, like `Collection<covariant>`.
+                $isModifier = $operand !== $after && strcspn($docblock, '>,', $operand, 1) === 1;
+            }
+
+            if ($isModifier) {
                 $expectsOperand = true;
             } elseif (
                 ! isset($names[$name])
