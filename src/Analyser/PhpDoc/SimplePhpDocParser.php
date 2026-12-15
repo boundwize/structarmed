@@ -107,6 +107,9 @@ final class SimplePhpDocParser
 
         $end   = str_ends_with($docblock, '*/') ? strlen($docblock) - 2 : strlen($docblock);
         $names = [];
+        // The next `\` at or after the annotation read last: searched again
+        // only once an annotation starts past it, so the docblock is searched once.
+        $separator = 0;
 
         foreach ($tags as $index => $tag) {
             [$tagName, $tagNameOffset] = $tag[1];
@@ -115,11 +118,14 @@ final class SimplePhpDocParser
                 continue;
             }
 
-            $start     = $tagNameOffset + strlen($tagName);
-            $separator = strpos($docblock, '\\', $start);
+            $start = $tagNameOffset + strlen($tagName);
 
-            if ($separator === false) {
-                break;
+            if ($separator < $start) {
+                $separator = strpos($docblock, '\\', $start);
+
+                if ($separator === false) {
+                    break;
+                }
             }
 
             // The annotation ends where the next one starts.
@@ -138,7 +144,8 @@ final class SimplePhpDocParser
      * whether an operand is due. At the top level the type ends at the first
      * whitespace not followed by `|` or `&`: the rest is the variable name or
      * the description. Inside delimiters everything up to the closing one is
-     * type.
+     * type, and has to read as one: an operator left without its operand, or
+     * two types side by side, drops the annotation.
      *
      * @return array<string, true> Empty unless the type ends complete and balanced
      */
@@ -147,6 +154,9 @@ final class SimplePhpDocParser
         $names          = [];
         $closers        = '';
         $expectsOperand = true;
+        // An operator waits for its operand: unlike after an opening
+        // delimiter or a comma, a closing delimiter cannot come next.
+        $requiresOperand = false;
         // The name read last, while it can still turn out to be a shape key.
         $keyCandidate = null;
 
@@ -181,8 +191,9 @@ final class SimplePhpDocParser
                         break 2;
                     }
 
-                    $expectsOperand = true;
-                    $keyCandidate   = null;
+                    $expectsOperand  = true;
+                    $requiresOperand = $char !== ',';
+                    $keyCandidate    = null;
                     $position++;
 
                     continue 2;
@@ -191,9 +202,10 @@ final class SimplePhpDocParser
                 case '(':
                 case '{':
                 case '[':
-                    $closers       .= self::CLOSERS[$char];
-                    $expectsOperand = true;
-                    $keyCandidate   = null;
+                    $closers        .= self::CLOSERS[$char];
+                    $expectsOperand  = true;
+                    $requiresOperand = false;
+                    $keyCandidate    = null;
                     $position++;
 
                     continue 2;
@@ -202,7 +214,7 @@ final class SimplePhpDocParser
                 case ')':
                 case '}':
                 case ']':
-                    if (substr($closers, -1) !== $char) {
+                    if ($requiresOperand || substr($closers, -1) !== $char) {
                         return [];
                     }
 
@@ -220,7 +232,8 @@ final class SimplePhpDocParser
                         $keyCandidate = null;
                     }
 
-                    $expectsOperand = true;
+                    $expectsOperand  = true;
+                    $requiresOperand = true;
                     $position++;
 
                     continue 2;
@@ -228,9 +241,10 @@ final class SimplePhpDocParser
                 case ':':
                     // `\App\Status::ACTIVE`: the constant name follows as a word.
                     if (($docblock[$position + 1] ?? '') === ':') {
-                        $expectsOperand = true;
-                        $keyCandidate   = null;
-                        $position      += 2;
+                        $expectsOperand  = true;
+                        $requiresOperand = true;
+                        $keyCandidate    = null;
+                        $position       += 2;
 
                         continue 2;
                     }
@@ -244,20 +258,43 @@ final class SimplePhpDocParser
                         unset($names[$keyCandidate]);
                     }
 
-                    $expectsOperand = true;
-                    $keyCandidate   = null;
+                    $expectsOperand  = true;
+                    $requiresOperand = true;
+                    $keyCandidate    = null;
                     $position++;
 
                     continue 2;
             }
 
-            // An operand right after a complete top-level type is no part of it.
-            if ($closers === '' && ! $expectsOperand) {
-                break;
+            $keyCandidate = null;
+
+            if (! $expectsOperand) {
+                // An operand right after a complete top-level type is no part of it.
+                if ($closers === '') {
+                    break;
+                }
+
+                // Inside delimiters a type is only followed by a parameter
+                // name (`$user`, `...$users`) or the `is` of a conditional.
+                if (preg_match(self::WORD_PATTERN, $docblock, $match, 0, $position) !== 1) {
+                    return [];
+                }
+
+                if ($match[0] === 'is') {
+                    $expectsOperand  = true;
+                    $requiresOperand = true;
+                } elseif ($match[0][0] !== '$' && $match[0][0] !== '.') {
+                    return [];
+                }
+
+                $position += strlen($match[0]);
+
+                continue;
             }
 
+            $requiresOperand = false;
+
             $expectsOperand = false;
-            $keyCandidate   = null;
 
             if ($char === '\\') {
                 if (preg_match(self::NAME_PATTERN, $docblock, $match, 0, $position) !== 1) {
@@ -296,6 +333,11 @@ final class SimplePhpDocParser
             }
 
             $position = min($position + strlen($match[0]), $limit);
+
+            // `$flag is not \App\User`: the negated type still follows.
+            if ($match[0] === 'not') {
+                $expectsOperand = true;
+            }
         }
 
         return $closers === '' && ! $expectsOperand ? $names : [];

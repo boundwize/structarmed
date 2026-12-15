@@ -10,9 +10,13 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function hrtime;
+use function min;
 use function sprintf;
 use function str_repeat;
 use function str_replace;
+
+use const INF;
 
 #[CoversClass(SimplePhpDocParser::class)]
 final class SimplePhpDocParserTest extends TestCase
@@ -74,6 +78,14 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'class constant' => ['\Acme\Status::ACTIVE|\Acme\Status::IN_*', ['Acme\Status']];
         yield 'offset access' => ['\Acme\Map[\Acme\Key]', ['Acme\Map', 'Acme\Key']];
         yield 'star projection' => ['\Acme\Collection<*>', ['Acme\Collection']];
+        yield 'negated conditional' => ['($flag is not \Acme\A ? \Acme\B : \Acme\C)', ['Acme\A', 'Acme\B', 'Acme\C']];
+        yield 'callable without parameters' => ['callable(): \Acme\User', ['Acme\User']];
+        yield 'callable with by-reference and variadic parameters' => [
+            'callable(\Acme\A &$a, \Acme\B &...$b): void',
+            ['Acme\A', 'Acme\B'],
+        ];
+        yield 'empty shape' => ['array{}|\Acme\User', ['Acme\User']];
+        yield 'generic with a trailing comma' => ['array<int, \Acme\User,>', ['Acme\User']];
         yield 'spaces around operators' => [
             '\Acme\User | \Acme\Admin & \Acme\Owner',
             [
@@ -129,6 +141,16 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'hyphenated name' => ['\Acme\Foo-Bar', []];
         yield 'dangling union' => ['\Acme\User|', []];
         yield 'unsupported character' => ['array<\Acme\User, @foo>', []];
+        yield 'union left open in a generic' => ['list<\Acme\User|>', []];
+        yield 'intersection left open in parentheses' => ['(\Acme\User&)|\Acme\Admin', []];
+        yield 'nullable left open' => ['array<int, ?>|\Acme\User', []];
+        yield 'shape value missing' => ['array{user:}|\Acme\User', []];
+        yield 'class constant missing' => ['list<\Acme\Status::>', []];
+        yield 'conditional left open' => ['($flag is \Acme\A ? \Acme\B :)', []];
+        yield 'two types side by side in a generic' => ['list<\Acme\User \Acme\Admin>', []];
+        yield 'word after a type in a generic' => ['list<\Acme\User Admin>', []];
+        yield 'literal after a type in a shape' => ["array{user: \\Acme\\User 'admin'}", []];
+        yield 'unsupported character after a type' => ['list<\Acme\User @admin>', []];
         yield 'no type' => ['', []];
         yield 'comma first' => [', \Acme\User', []];
         yield 'colon first' => [': \Acme\User', []];
@@ -437,6 +459,35 @@ final class SimplePhpDocParserTest extends TestCase
                 . " * @return \\Acme\\Last\n */"
             )
         );
+    }
+
+    public function testSearchesADocblockOfManyAnnotationsOnce(): void
+    {
+        $simplePhpDocParser = new SimplePhpDocParser();
+        $docblock           = static fn (int $annotations): string => "/**\n"
+            . str_repeat(" * @param string \$name A description without a separator.\n", $annotations)
+            . " * @return \\Acme\\Last\n */";
+
+        $this->assertSame(['Acme\Last'], $simplePhpDocParser->extractClassNames($docblock(20_000)));
+
+        // Each annotation searching for the next `\` on its own would take
+        // 16 times as long for 4 times the annotations, not about 4 times.
+        $durations = [];
+
+        foreach ([20_000, 80_000] as $annotations) {
+            $text = $docblock($annotations);
+            $best = INF;
+
+            for ($run = 0; $run < 3; $run++) {
+                $start = hrtime(true);
+                $simplePhpDocParser->extractClassNames($text);
+                $best = min($best, hrtime(true) - $start);
+            }
+
+            $durations[] = $best;
+        }
+
+        $this->assertLessThan(10, $durations[1] / $durations[0]);
     }
 
     public function testKeepsNoStateBetweenDocblocks(): void
