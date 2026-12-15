@@ -57,10 +57,10 @@ use function gc_disable;
 use function gc_enable;
 use function gc_enabled;
 use function getcwd;
-use function implode;
 use function in_array;
 use function is_dir;
 use function is_file;
+use function serialize;
 use function sprintf;
 use function str_contains;
 use function str_starts_with;
@@ -1618,8 +1618,8 @@ final readonly class Analyser
                 }
 
                 // Nodes excluded from the same layers share one resolver.
-                $key           = implode("\0", $excludedPaths) . "\1" . implode("\0", $excludedPatterns);
-                $layerResolver = $layerResolvers[$key] ??= ChainLayerResolver::fromLayerConfig(
+                $resolverKey   = serialize([$excludedPaths, $excludedPatterns]);
+                $layerResolver = $layerResolvers[$resolverKey] ??= ChainLayerResolver::fromLayerConfig(
                     array_diff_key($layers, array_flip($excludedPaths)),
                     $this->basePath,
                     array_diff_key($layerPatterns, array_flip($excludedPatterns)),
@@ -1648,7 +1648,8 @@ final readonly class Analyser
     }
 
     /**
-     * The layers of the node whose matcher matches it.
+     * The layers of the node whose matcher matches it. A node is in far fewer
+     * layers than there are matchers, so the node's layers drive the lookup.
      *
      * @param array<string, LayerMatcher> $layerMatchers
      * @return list<string>
@@ -1659,12 +1660,9 @@ final readonly class Analyser
     ): array {
         $matchedLayers = [];
 
-        foreach ($layerMatchers as $layerName => $layerMatcher) {
-            // A numeric layer name is an int as an array key.
-            $layerName = (string) $layerName;
-
-            if (in_array($layerName, $node->layers, true) && $layerMatcher->matches($node)) {
-                $matchedLayers[] = $layerName;
+        foreach ($node->layers as $layer) {
+            if (isset($layerMatchers[$layer]) && $layerMatchers[$layer]->matches($node)) {
+                $matchedLayers[] = $layer;
             }
         }
 
