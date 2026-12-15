@@ -566,8 +566,14 @@ final readonly class SimplePhpDocParser
                 }
             }
 
-            // `$flag is not \App\User`: the negated type still follows.
-            if ($word === 'not') {
+            // `$flag is not \App\User`: the negated type still follows. So does
+            // the argument after the variance of `Collection<covariant User>`.
+            if (
+                $word === 'not'
+                || (($word === 'covariant' || $word === 'contravariant')
+                    && str_ends_with($closers, '>')
+                    && strspn($docblock, " \t", $position + strlen($word), 1) === 1)
+            ) {
                 $expectsOperand = true;
             } elseif (
                 ! isset($names[$name])
