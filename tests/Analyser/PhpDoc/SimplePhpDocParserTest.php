@@ -138,6 +138,26 @@ final class SimplePhpDocParserTest extends TestCase
             'Collection<covariant | User, contravariant & Admin, covariant []>',
             ['Collection', 'covariant', 'User', 'contravariant', 'Admin'],
         ];
+        yield 'space before callable signature' => ['callable (User): Result', ['User', 'Result']];
+        yield 'space before callable return separator' => ['callable(User) : Result', ['User', 'Result']];
+        yield 'callable return as the only dependency' => ['callable() : Result', ['Result']];
+        yield 'spaces around callable signature' => ['callable (User) : Result', ['User', 'Result']];
+        yield 'fully qualified spaced callable signature' => [
+            'callable (\Acme\User) : \Acme\Result',
+            ['Acme\User', 'Acme\Result'],
+        ];
+        yield 'spaced callable signature in a union' => [
+            'Admin|Callable (User) : Result|null The handler',
+            ['Admin', 'User', 'Result'],
+        ];
+        yield 'callable with a description in parentheses' => ['callable (handler)', []];
+        yield 'union before callable description' => ['User|callable (optional)', ['User']];
+        yield 'multiple dependencies before callable description' => [
+            'User|Admin|callable (see docs)',
+            ['User', 'Admin'],
+        ];
+        yield 'name with a description in parentheses' => ['User (formerly Admin)', ['User']];
+        yield 'parenthesized type before a spaced colon' => ['(User|Admin) : the owner', ['User', 'Admin']];
         yield 'unqualified conditional' => ['($user is User ? Admin : null)', ['User', 'Admin']];
         yield 'name starting with a keyword' => ['Stringable|int_|namespace', ['Stringable', 'int_', 'namespace']];
         yield 'description after an unqualified name' => ['User The Legacy user', ['User']];
