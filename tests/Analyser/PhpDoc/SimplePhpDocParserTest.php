@@ -114,6 +114,8 @@ final class SimplePhpDocParserTest extends TestCase
             'callable(User=, Admin...): Result',
             ['User', 'Admin', 'Result'],
         ];
+        yield 'named variadic without whitespace' => ['callable(User...$users): Result', ['User', 'Result']];
+        yield 'named variadic as the only class' => ['callable(User...$users): void', ['User']];
         yield 'optional generic callable parameter' => ['callable(array<User>=): void', ['User']];
         yield 'optional callable parameter as the only name' => ['callable(User=): void', ['User']];
         yield 'unqualified conditional' => ['($user is User ? Admin : null)', ['User', 'Admin']];

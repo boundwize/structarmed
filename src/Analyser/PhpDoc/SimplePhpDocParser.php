@@ -556,12 +556,13 @@ final readonly class SimplePhpDocParser
             $word = $match[0];
             $name = $word;
 
-            // `callable(User=, Admin...)`: an optional and a variadic parameter.
+            // `callable(User=, Admin...)`: an optional and a variadic parameter,
+            // the latter also with its name attached (`User...$users`).
             if ($closers !== '') {
                 if (str_ends_with($word, '=')) {
                     $name = substr($word, 0, -1);
-                } elseif (str_ends_with($word, '...')) {
-                    $name = substr($word, 0, -3);
+                } elseif (str_contains($word, '...')) {
+                    $name = substr($word, 0, (int) strpos($word, '...'));
                 }
             }
 
