@@ -366,6 +366,9 @@ final readonly class Analyser
             $this->addViolations($violations, $key, $isFixable, $ruleViolationCollection);
         }
 
+        // The collection holds its own clones, so the originals are released.
+        unset($projectRuleViolations, $violations);
+
         // Evaluate declarative ruleset alongside class rules, but buffer its
         // violations so report ordering remains class rules before ruleset.
         $rulesetAllowedLayerMaps = $this->rulesetAllowedLayerMaps($architecture->getRuleset());
@@ -435,6 +438,10 @@ final readonly class Analyser
                 $layerAwareRule->injectClassNodeMap([], []);
             }
         }
+
+        // Function-like and anonymous class nodes are referenced only from
+        // here; the ruleset checks below read class nodes alone.
+        unset($nodeRuleGroups);
 
         // Declarative ruleset dependency checks, per class node.
         foreach ($hasRuleset ? $classNodes : [] as $classNode) {
