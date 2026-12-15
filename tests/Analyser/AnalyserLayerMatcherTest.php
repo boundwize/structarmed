@@ -335,6 +335,92 @@ final class AnalyserLayerMatcherTest extends TestCase
         $this->assertSame('App\Models\User', $violations[0]->className);
     }
 
+    public function testRulesetEnforcesMatchedLayerRegardlessOfClassNameCase(): void
+    {
+        $basePath = $this->makeProject();
+        $this->writeFiles($basePath, [
+            'src/Billing/Plain.php' => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                final class Plain
+                {
+                    public function __construct(public \App\Models\USER $user)
+                    {
+                    }
+                }
+
+                PHP,
+            'src/Billing/Base.php'  => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                class Base
+                {
+                    public function admin(): \App\Models\ADMIN
+                    {
+                        return new \App\Models\ADMIN();
+                    }
+                }
+
+                PHP,
+            'src/Billing/Child.php' => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                final class Child extends Base
+                {
+                }
+
+                PHP,
+            // same layer, and a constant that is not the class of that name
+            'src/Billing/SameLayer.php' => <<<'PHP'
+                <?php
+
+                namespace App\Billing;
+
+                final class SameLayer
+                {
+                    public function plain(\App\Billing\PLAIN $plain): string
+                    {
+                        return \App\Models\USER . \App\Models\user();
+                    }
+                }
+
+                PHP,
+        ]);
+
+        $architecture        = $this->architecture(withLayersRule: false)->ruleset(['Billing' => []]);
+        $analysisResultCache = new AnalysisResultCache($basePath, new FileHashProvider(), 'cache');
+        $expected            = [
+            'Class [App\Billing\Base] in layer [Billing] must not depend on '
+            . '[App\Models\ADMIN] which belongs to layer [Model]',
+            'Class [App\Billing\Child] in layer [Billing] must not depend on '
+            . '[App\Models\ADMIN] which belongs to layer [Model]',
+            'Class [App\Billing\Plain] in layer [Billing] must not depend on '
+            . '[App\Models\USER] which belongs to layer [Model]',
+        ];
+
+        foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
+            // cold, then served from the node cache
+            foreach ([1, 2] as $run) {
+                $messages = [];
+                $analyser = new Analyser($basePath, $analysisResultCache, 'config');
+
+                foreach ($analyser->analyse($architecture, [], null, $analyserOptions) as $ruleViolation) {
+                    $messages[] = $ruleViolation->message;
+                }
+
+                $this->assertSame($expected, $messages, 'run ' . $run);
+            }
+
+            $analysisResultCache->clear();
+        }
+    }
+
     public function testMatcherLayerSharingItsNameWithAnEmptyPathLayerIsNotAScanScope(): void
     {
         $basePath = $this->makeProject();
