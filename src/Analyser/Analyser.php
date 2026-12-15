@@ -392,14 +392,16 @@ final readonly class Analyser
         $inheritanceDependencyMap   = $classDependencyMaps['inheritanceDependencies'];
         $classLayerMap              = $classDependencyMaps['classLayerMap'];
         $classPrimaryLayerMap       = $classDependencyMaps['classPrimaryLayerMap'];
+        $layeredClassNameMap        = $classDependencyMaps['layeredClassNameMap'];
 
         $resolvedInheritedDependencies = [];
 
-        // Only a name of a class excluded from a pattern layer is ever looked
-        // up here, to tell that class from a function or constant.
+        // Only a name of a class excluded from a pattern layer, or a name that
+        // differs from a scanned class by letter case alone, is ever looked up
+        // here, to tell that class from a function or constant.
         $nonClassDependencyMap = [];
 
-        foreach ($hasRuleset && $excludedPatternLayers !== [] ? $classNodes : [] as $classNode) {
+        foreach ($hasRuleset ? $classNodes : [] as $classNode) {
             if ($classNode->nonClassDependencies !== []) {
                 $nonClassDependencyMap[strtolower($classNode->className)] = $classNode->nonClassDependencies;
             }
@@ -481,22 +483,50 @@ final readonly class Analyser
                 }
 
                 $primaryLayer = $classPrimaryLayerMap[$dependency] ?? null;
+                $scannedName  = $dependency;
+                $isMemoised   = true;
+
+                // Class-like names are case-insensitive, so a name that misses
+                // by letter case alone is still that scanned class. A function
+                // or constant of that name is not, so the outcome depends on
+                // the class using it and is not memoised.
+                $declaredName = $primaryLayer === null
+                    ? $layeredClassNameMap[strtolower($dependency)] ?? null
+                    : null;
+
+                if ($declaredName !== null) {
+                    $isMemoised = false;
+
+                    if (
+                        ! $this->isNonClassDependency(
+                            $dependency,
+                            $classNode->className,
+                            $dependencyMap,
+                            $inheritanceDependencyMap,
+                            $nonClassDependencyMap
+                        )
+                    ) {
+                        $scannedName  = $declaredName;
+                        $primaryLayer = $classPrimaryLayerMap[$declaredName];
+                    }
+                }
 
                 // Same primary layer is always allowed. This check is not redundant
                 // with the loop below: for a dep whose primary layer is a PSR-4
                 // catch-all, $depLayers is re-resolved without its file path and
                 // therefore need not contain the primary layer.
                 if ($primaryLayer === $classNode->layer) {
-                    $allowedDependencies[$classNode->layer][$dependency] = true;
+                    if ($isMemoised) {
+                        $allowedDependencies[$classNode->layer][$dependency] = true;
+                    }
+
                     continue;
                 }
-
-                $isMemoised = true;
 
                 if ($primaryLayer !== null && ! array_key_exists($primaryLayer, $scanScopeLayerMap)) {
                     // Scanned dep in a specific layer (not a PSR4 catch-all): keep every
                     // layer collected at scan time, including path-based ones.
-                    $depLayers = $classLayerMap[$dependency] ?? [$primaryLayer];
+                    $depLayers = $classLayerMap[$scannedName] ?? [$primaryLayer];
                 } else {
                     // Unscanned or catch-all dep: resolve layers without a known file path.
                     $depLayers = $chainLayerResolver->resolveAll($dependency, '');
@@ -508,7 +538,7 @@ final readonly class Analyser
                     // name depends on the class using it and is not memoised.
                     if ($excludedPatternLayers !== []) {
                         $excludedLayers = $excludedPatternLayers[strtolower($dependency)] ?? [];
-                        $isMemoised     = $excludedLayers === [];
+                        $isMemoised     = $isMemoised && $excludedLayers === [];
 
                         if (
                             $excludedLayers !== []
@@ -798,6 +828,7 @@ final readonly class Analyser
      *     inheritanceDependencies: array<string, array<string, string>>,
      *     classLayerMap: array<string, list<string>>,
      *     classPrimaryLayerMap: array<string, string>,
+     *     layeredClassNameMap: array<string, string>,
      *     classNodeMap: array<string, ClassNode>
      * }
      */
@@ -812,6 +843,7 @@ final readonly class Analyser
                 'inheritanceDependencies' => [],
                 'classLayerMap'           => [],
                 'classPrimaryLayerMap'    => [],
+                'layeredClassNameMap'     => [],
                 'classNodeMap'            => [],
             ];
         }
@@ -820,6 +852,7 @@ final readonly class Analyser
         $inheritanceDependencyMap = [];
         $classLayerMap            = [];
         $classPrimaryLayerMap     = [];
+        $layeredClassNameMap      = [];
         $classNodeMap             = [];
 
         foreach ($classNodes as $classNode) {
@@ -864,6 +897,7 @@ final readonly class Analyser
 
             if ($classNode->layer !== null) {
                 $classPrimaryLayerMap[$classNode->className] = $classNode->layer;
+                $layeredClassNameMap[$classNameKey]          = $classNode->className;
             }
         }
 
@@ -872,6 +906,7 @@ final readonly class Analyser
             'inheritanceDependencies' => $inheritanceDependencyMap,
             'classLayerMap'           => $classLayerMap,
             'classPrimaryLayerMap'    => $classPrimaryLayerMap,
+            'layeredClassNameMap'     => $layeredClassNameMap,
             'classNodeMap'            => $classNodeMap,
         ];
     }
