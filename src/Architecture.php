@@ -64,6 +64,20 @@ final class Architecture
     private array $layerExcludePaths = [];
 
     /**
+     * Matchers that take matching nodes out of a path-based layer.
+     *
+     * @var array<string, LayerMatcher> name → matcher
+     */
+    private array $layerExcludeMatchers = [];
+
+    /**
+     * Matchers that take matching nodes out of a pattern-based layer.
+     *
+     * @var array<string, LayerMatcher> name → matcher
+     */
+    private array $layerPatternExcludeMatchers = [];
+
+    /**
      * @var array<string, RuleInterface|ProjectRuleInterface|FileAnalysisRuleInterface|FunctionRuleInterface
      *      |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface> key → rule
      */
@@ -209,9 +223,18 @@ final class Architecture
      *                                              from the layer even when $path matches, e.g. a nested
      *                                              directory registered as its own layer. Not supported
      *                                              for the Source layer; use skip() there instead.
+     * @param LayerMatcher|null        $excludeMatcher Optional matcher; nodes it matches are excluded from
+     *                                                 the layer even when $path matches, e.g. classes
+     *                                                 marked with an attribute. Not supported for the
+     *                                                 Source layer.
      */
-    public function layer(string $name, string|array $path, string|array|null $excludePath = null): self
-    {
+    public function layer(
+        string $name,
+        string|array $path,
+        string|array|null $excludePath = null,
+        LayerMatcherInterface|FunctionLayerMatcherInterface|AnonymousClassLayerMatcherInterface|
+        AnonymousFunctionLayerMatcherInterface|null $excludeMatcher = null,
+    ): self {
         $excludePath = (array) $excludePath;
         if ($excludePath !== [] && SourceLayerName::matches($name)) {
             throw new InvalidArgumentException(
@@ -222,8 +245,18 @@ final class Architecture
             );
         }
 
+        if ($excludeMatcher !== null && SourceLayerName::matches($name)) {
+            throw new InvalidArgumentException(sprintf('Layer "%s" does not support excludeMatcher.', $name));
+        }
+
         $this->layers[$name]            = $path;
         $this->layerExcludePaths[$name] = $excludePath;
+
+        unset($this->layerExcludeMatchers[$name]);
+
+        if ($excludeMatcher !== null) {
+            $this->layerExcludeMatchers[$name] = $excludeMatcher;
+        }
 
         return $this;
     }
@@ -239,15 +272,28 @@ final class Architecture
      * @param string|array|null $excludePattern Optional regex; classes matching this are excluded
      *                                          from the layer even when $pattern matches.
      * @phpstan-param string|list<string|null>|null $excludePattern
+     * @param LayerMatcher|null $excludeMatcher Optional matcher; nodes it matches are excluded from
+     *                                          the layer even when $pattern matches.
      */
-    public function layerPattern(string $name, string|array $pattern, string|array|null $excludePattern = null): self
-    {
+    public function layerPattern(
+        string $name,
+        string|array $pattern,
+        string|array|null $excludePattern = null,
+        LayerMatcherInterface|FunctionLayerMatcherInterface|AnonymousClassLayerMatcherInterface|
+        AnonymousFunctionLayerMatcherInterface|null $excludeMatcher = null,
+    ): self {
         $this->assertNotSourceLayerName($name, 'layerPattern()');
 
         $this->layerPatterns[$name] = [
             'pattern'        => $pattern,
             'excludePattern' => $excludePattern,
         ];
+
+        unset($this->layerPatternExcludeMatchers[$name]);
+
+        if ($excludeMatcher !== null) {
+            $this->layerPatternExcludeMatchers[$name] = $excludeMatcher;
+        }
 
         return $this;
     }
@@ -531,6 +577,18 @@ final class Architecture
     public function getLayerExcludePaths(): array
     {
         return $this->layerExcludePaths;
+    }
+
+    /** @return array<string, LayerMatcher> */
+    public function getLayerExcludeMatchers(): array
+    {
+        return $this->layerExcludeMatchers;
+    }
+
+    /** @return array<string, LayerMatcher> */
+    public function getLayerPatternExcludeMatchers(): array
+    {
+        return $this->layerPatternExcludeMatchers;
     }
 
     /**

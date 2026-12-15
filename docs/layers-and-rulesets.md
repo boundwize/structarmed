@@ -75,6 +75,43 @@ With the configuration above, files such as `src/Logger/FileLogger.php` still re
 
 Excluding only removes the files from that one layer: they still resolve to any other `layer()` whose path covers them (including `Source`) and to any matching `layerPattern()` or `layerMatcher()`. When nothing else matches, they resolve to no layer.
 
+### Excluding Matched Classes From A Layer
+
+A path layer can also leave out code by what it is. The `excludeMatcher` argument takes the same matchers as [`layerMatcher()`](#class-based-layers), and removes every class or function it matches from that path layer:
+
+```php
+<?php
+
+use App\Support\Modules\Exported;
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\LayerMatcher\Matchers\AttributeMatcher;
+
+return Architecture::define()
+    ->layerMatcher('Exports', new AttributeMatcher(Exported::class))
+    ->layer('Course', 'app/Modules/Course/', excludeMatcher: new AttributeMatcher(Exported::class));
+```
+
+With the configuration above:
+
+- `#[Exported] class CourseApi` under `app/Modules/Course/` is in `Exports` only, no longer in `Course`.
+- `final class CourseService` under the same directory stays in `Course`.
+- `class InternalCourseApi extends CourseApi` stays in `Course` too: PHP does not inherit attributes.
+
+Only the membership of that one `layer()` is removed. The class or function keeps every other layer, including a `layerPattern()` or `layerMatcher()` registered under the same name, and its primary layer is worked out again among the layers that remain. When none remains, it resolves to no layer. The matcher is only asked about code that is in a layer of that name, and only about the node kinds it supports.
+
+`excludeMatcher` combines with the exclude paths, and like them it is not supported for the `Source` layer.:
+
+```php
+->layer(
+    'Course',
+    'app/Modules/Course/',
+    excludePath: 'app/Modules/Course/Legacy/',
+    excludeMatcher: new AttributeMatcher(Exported::class),
+)
+```
+
+[`layerPattern()`](#excluding-from-layer-patterns) accepts `excludeMatcher` the same way, and removes the pattern-based membership.
+
 ## Namespace-Based Layers
 
 When your architecture is expressed through namespace conventions rather than directory structure, use `layerPattern()` to resolve layers by matching the fully-qualified name of a class or function against a regex.
@@ -159,6 +196,12 @@ Use an array of exclude regexes when several class-name patterns should be omitt
 ```
 
 With the configuration above, classes such as `App\HTTP\Request` still resolve to `HTTP`, while `App\HTTP\RequestException` and `App\HTTP\URI` do not.
+
+`layerPattern()` also takes `excludeMatcher`, which works as it does for a path layer: see [Excluding Matched Classes From A Layer](#excluding-matched-classes-from-a-layer).
+
+```php
+->layerPattern('HTTP', '/^App\\\\HTTP\\\\.*$/', excludeMatcher: new AttributeMatcher(Exported::class))
+```
 
 ## Class-Based Layers
 

@@ -8,7 +8,7 @@ namespace Boundwize\StructArmed\Analyser\NodeConcern;
 trait LayerAssignmentTrait
 {
     /** @param list<string> $allLayers */
-    public function setLayers(string $primaryLayer, array $allLayers): void
+    public function setLayers(?string $primaryLayer, array $allLayers): void
     {
         $this->layer  = $primaryLayer;
         $this->layers = $allLayers;
