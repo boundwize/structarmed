@@ -66,8 +66,9 @@ final readonly class FileAnalysis
      */
     public function __unserialize(array $data): void
     {
-        // without a callback, array_map() builds one tuple from the values at each position
-        $data['numericLiterals'] = array_map(null, ...$data['numericLiterals']);
+        // without a callback, array_map() builds one tuple from the values at each position;
+        // for a file without numeric literals it allocates an empty array, swapped for the shared one
+        $data['numericLiterals'] = array_map(null, ...$data['numericLiterals']) ?: [];
 
         foreach ($data as $property => $value) {
             $this->{$property} = $value;
