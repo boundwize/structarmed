@@ -7295,6 +7295,86 @@ PHP;
         return $dependenciesByClass;
     }
 
+    public function testAnalyserResolvesSharedCyclicParentsAcrossSiblingBranches(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/Child.php'  => <<<'PHP'
+                <?php
+                namespace App;
+                class Child implements Left, Right {}
+                $child = new class implements Left, Right {};
+                PHP,
+            'src/Left.php'   => <<<'PHP'
+                <?php
+                namespace App;
+                interface Left extends Shared
+                {
+                    public function left(\Database\FromLeft $value): void;
+                }
+                PHP,
+            'src/Right.php'  => <<<'PHP'
+                <?php
+                namespace App;
+                interface Right extends Shared
+                {
+                    public function right(\Database\FromRight $value): void;
+                }
+                PHP,
+            'src/Shared.php' => <<<'PHP'
+                <?php
+                namespace App;
+                interface Shared extends Left
+                {
+                    public function shared(\Database\FromShared $value): void;
+                }
+                PHP,
+        ]);
+
+        foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
+            $rule = new class implements RuleInterface, AnonymousClassRuleInterface {
+                /** @var array<string, list<string>> */
+                public array $parents = [];
+
+                public function appliesTo(ClassNode|AnonymousClassNode $node): bool
+                {
+                    return true;
+                }
+
+                public function evaluate(ClassNode|AnonymousClassNode $node): ?RuleViolation
+                {
+                    $name = $node instanceof ClassNode ? $node->className : 'anonymous';
+
+                    $this->parents[$name] = $node->parentInterfaces;
+
+                    return null;
+                }
+            };
+
+            $architecture = Architecture::define()
+                ->layer('Source', 'src/')
+                ->layerPattern('Database', '/^Database\\\\/')
+                ->rule('source.parents', $rule)
+                ->ruleset(['Source' => []]);
+
+            $violations = (new Analyser($basePath))->analyse($architecture, [], null, $analyserOptions);
+
+            ksort($rule->parents);
+            $this->assertSame([
+                'App\\Child'  => ['App\\Left', 'App\\Shared', 'App\\Right'],
+                'App\\Left'   => ['App\\Shared'],
+                'App\\Right'  => ['App\\Shared', 'App\\Left'],
+                'App\\Shared' => ['App\\Left'],
+                'anonymous'   => ['App\\Left', 'App\\Shared', 'App\\Right'],
+            ], $rule->parents);
+            $this->assertSame([
+                'App\\Child'  => ['Database\\FromLeft', 'Database\\FromRight', 'Database\\FromShared'],
+                'App\\Left'   => ['Database\\FromLeft', 'Database\\FromShared'],
+                'App\\Right'  => ['Database\\FromLeft', 'Database\\FromRight', 'Database\\FromShared'],
+                'App\\Shared' => ['Database\\FromLeft', 'Database\\FromShared'],
+            ], $this->rulesetDependenciesByClass($violations, 'ruleset.Source'));
+        }
+    }
+
     public function testAnalyserRulesetStopsResolvingCyclicInheritanceDependencies(): void
     {
         $basePath = $this->makeTempProject([

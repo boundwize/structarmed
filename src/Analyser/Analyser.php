@@ -42,6 +42,7 @@ use Boundwize\StructArmed\Rule\UsedTraitAwareRuleInterface;
 use Boundwize\StructArmed\Util\Path;
 
 use function array_change_key_case;
+use function array_combine;
 use function array_diff;
 use function array_diff_key;
 use function array_fill_keys;
@@ -981,26 +982,36 @@ final readonly class Analyser
     ): array {
         $classNameKey = strtolower($className);
         $dependencies = $dependencyMap[$classNameKey] ?? [];
+        $inherited    = $inheritanceDependencyMap[$classNameKey] ?? [];
 
-        foreach ($inheritanceDependencyMap[$classNameKey] ?? [] as $dependencyKey => $dependency) {
+        if ($inherited === []) {
+            return array_values(array_unique($dependencies));
+        }
+
+        // Deduplicate while merging shared ancestors, retaining first-seen
+        // order and the original spelling of function and constant names.
+        $dependencies = array_combine($dependencies, $dependencies);
+        $seen         = [$classNameKey => true];
+
+        foreach ($inherited as $dependencyKey => $dependency) {
             $cycleDetected = false;
             $resolved      = $this->dependenciesForInheritanceDependency(
                 $dependencyKey,
                 $dependencyMap,
                 $inheritanceDependencyMap,
                 $resolvedInheritedDependencies,
-                [$classNameKey => true],
+                $seen,
                 $cycleDetected
             );
 
-            $dependencies[] = $dependency;
+            $dependencies[$dependency] = $dependency;
 
             foreach ($resolved as $resolvedDependency) {
-                $dependencies[] = $resolvedDependency;
+                $dependencies[$resolvedDependency] = $resolvedDependency;
             }
         }
 
-        return array_values(array_unique($dependencies));
+        return array_values($dependencies);
     }
 
     /**
@@ -1021,7 +1032,7 @@ final readonly class Analyser
         array $dependencyMap,
         array $inheritanceDependencyMap,
         array &$resolvedInheritedDependencies,
-        array $seen,
+        array &$seen,
         bool &$cycleDetected
     ): array {
         if (isset($seen[$dependencyKey])) {
@@ -1036,6 +1047,9 @@ final readonly class Analyser
 
         $hasCycle             = false;
         $resolvedDependencies = $dependencyMap[$dependencyKey] ?? [];
+        $resolvedDependencies = array_combine($resolvedDependencies, $resolvedDependencies);
+        // Share the active path across recursion instead of copying it at
+        // each depth. Remove this entry before returning to a sibling branch.
         $seen[$dependencyKey] = true;
 
         foreach ($inheritanceDependencyMap[$dependencyKey] ?? [] as $inheritedDependencyKey => $inheritedDependency) {
@@ -1049,16 +1063,18 @@ final readonly class Analyser
                 $childHasCycle
             );
 
-            $resolvedDependencies[] = $inheritedDependency;
+            $resolvedDependencies[$inheritedDependency] = $inheritedDependency;
 
             foreach ($resolved as $resolvedDependency) {
-                $resolvedDependencies[] = $resolvedDependency;
+                $resolvedDependencies[$resolvedDependency] = $resolvedDependency;
             }
 
             $hasCycle = $hasCycle || $childHasCycle;
         }
 
-        $resolvedDependencies = array_values(array_unique($resolvedDependencies));
+        unset($seen[$dependencyKey]);
+
+        $resolvedDependencies = array_values($resolvedDependencies);
 
         if (! $hasCycle) {
             $resolvedInheritedDependencies[$dependencyKey] = $resolvedDependencies;
@@ -1782,13 +1798,14 @@ final readonly class Analyser
             // Only recursive lookups need memoizing: retaining a cache entry
             // for every leaf duplicates results that no descendant will read.
             $cycleDetected = false;
+            $seen          = [$classNameKey => true];
             $result        = $parentsCache[$classNameKey] ?? $this->collectRecursiveParents(
                 $parentClassMap[$classNameKey],
                 $parentInterfaceMap[$classNameKey],
                 $parentClassMap,
                 $parentInterfaceMap,
                 $parentsCache,
-                [$classNameKey => true],
+                $seen,
                 $cycleDetected
             );
 
@@ -1803,13 +1820,14 @@ final readonly class Analyser
             }
 
             $cycleDetected = false;
+            $seen          = [];
             $result        = $this->collectRecursiveParents(
                 $anonymousClassNode->extends !== null ? [$anonymousClassNode->extends] : [],
                 $anonymousClassNode->implements,
                 $parentClassMap,
                 $parentInterfaceMap,
                 $parentsCache,
-                [],
+                $seen,
                 $cycleDetected
             );
 
@@ -1831,7 +1849,7 @@ final readonly class Analyser
         array $parentClassMap,
         array $parentInterfaceMap,
         array &$cache,
-        array $seen,
+        array &$seen,
         bool &$cycleDetected
     ): array {
         if (isset($cache[$classNameKey])) {
@@ -1879,7 +1897,7 @@ final readonly class Analyser
         array $parentClassMap,
         array $parentInterfaceMap,
         array &$cache,
-        array $seen,
+        array &$seen,
         bool &$hasCycle
     ): array {
         $classesSet    = [];
@@ -1895,14 +1913,16 @@ final readonly class Analyser
 
             $childHasCycle            = false;
             $classesSet[$parentClass] = true;
+            $seen[$parentClassKey]    = true;
             $result                   = $this->recursiveParents(
                 $parentClassKey,
                 $parentClassMap,
                 $parentInterfaceMap,
                 $cache,
-                $seen + [$parentClassKey => true],
+                $seen,
                 $childHasCycle
             );
+            unset($seen[$parentClassKey]);
 
             foreach ($result['classes'] as $ancestor) {
                 $classesSet[$ancestor] = true;
@@ -1925,14 +1945,16 @@ final readonly class Analyser
 
             $childHasCycle                   = false;
             $interfacesSet[$parentInterface] = true;
+            $seen[$parentInterfaceKey]       = true;
             $result                          = $this->recursiveParents(
                 $parentInterfaceKey,
                 $parentClassMap,
                 $parentInterfaceMap,
                 $cache,
-                $seen + [$parentInterfaceKey => true],
+                $seen,
                 $childHasCycle
             );
+            unset($seen[$parentInterfaceKey]);
 
             foreach ($result['interfaces'] as $ancestor) {
                 $interfacesSet[$ancestor] = true;
