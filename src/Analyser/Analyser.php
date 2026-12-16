@@ -397,13 +397,24 @@ final readonly class Analyser
         $resolvedInheritedDependencies = [];
 
         // Only a name of a class excluded from a pattern layer, or a name that
-        // differs from a scanned class by letter case alone, is ever looked up
-        // here, to tell that class from a function or constant.
+        // matches a scanned class, by letter case alone or exactly, is ever
+        // looked up here, to tell that class from a function or constant.
         $nonClassDependencyMap = [];
 
+        // Scanned class names that some class uses as a function or constant.
+        $nonClassLayeredClassNames = [];
+
         foreach ($hasRuleset ? $classNodes : [] as $classNode) {
-            if ($classNode->nonClassDependencies !== []) {
-                $nonClassDependencyMap[strtolower($classNode->className)] = $classNode->nonClassDependencies;
+            if ($classNode->nonClassDependencies === []) {
+                continue;
+            }
+
+            $nonClassDependencyMap[strtolower($classNode->className)] = $classNode->nonClassDependencies;
+
+            foreach ($classNode->nonClassDependencies as $nonClassDependency) {
+                if (isset($classPrimaryLayerMap[$nonClassDependency])) {
+                    $nonClassLayeredClassNames[$nonClassDependency] = $nonClassDependency;
+                }
             }
         }
 
@@ -488,14 +499,15 @@ final readonly class Analyser
 
                 // Class-like names are case-insensitive, so a name that misses
                 // by letter case alone is still that scanned class. A function
-                // or constant of that name is not, so the outcome depends on
-                // the class using it and is not memoised.
+                // or constant of that name, in any letter case, is not, so the
+                // outcome depends on the class using it and is not memoised.
                 $declaredName = $primaryLayer === null
                     ? $layeredClassNameMap[strtolower($dependency)] ?? null
-                    : null;
+                    : $nonClassLayeredClassNames[$dependency] ?? null;
 
                 if ($declaredName !== null) {
-                    $isMemoised = false;
+                    $isMemoised   = false;
+                    $primaryLayer = null;
 
                     if (
                         ! $this->isNonClassDependency(
