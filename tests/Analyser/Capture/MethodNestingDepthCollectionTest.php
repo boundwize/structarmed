@@ -263,6 +263,67 @@ final class MethodNestingDepthCollectionTest extends TestCase
             4,
         ];
 
+        yield 'an else if restores its chain after deeper structures close' => [
+            <<<'PHP'
+                if ($a === 1) {
+                    foreach ($rows as $row) {
+                        while ($row > 0) {
+                            $row--;
+                        }
+                    }
+                } else /* continue the outer chain */ if ($a === 2) {
+                    if ($b)
+                        while ($b > 0)
+                            if ($rows)
+                                $b--;
+                } else if ($a === 3) {
+                    foreach ($rows as $row) {
+                        $b += $row;
+                    }
+                }
+
+                if ($b) {
+                    while ($b > 0) {
+                        $b--;
+                    }
+                }
+                PHP,
+            4,
+        ];
+
+        yield 'enclosing structures resume after a nested class method and function' => [
+            <<<'PHP'
+                foreach ($rows as $row) {
+                    $object = new class {
+                        public function inner(int $value): void
+                        {
+                            if ($value) {
+                                while ($value > 0) {
+                                    $value--;
+                                }
+                            }
+                        }
+                    };
+                    $callback = static function (int $value): void {
+                        if ($value) {
+                            while ($value > 0) {
+                                $value--;
+                            }
+                        }
+                    };
+
+                    if ($row) {
+                        $callback($row);
+                    }
+                }
+
+                while ($b > 0) {
+                    $b--;
+                }
+                PHP,
+            2,
+        ];
+
         yield 'the body of an anonymous function is not part of the method' => [
             <<<'PHP'
                 if ($a) {
