@@ -11,6 +11,7 @@ use function implode;
 use function in_array;
 use function min;
 use function preg_match;
+use function preg_match_all;
 use function sprintf;
 use function str_contains;
 use function str_ends_with;
@@ -23,6 +24,7 @@ use function strtolower;
 use function substr;
 
 use const PREG_OFFSET_CAPTURE;
+use const PREG_SET_ORDER;
 
 /**
  * Finds the class-like names in the type declarations of a docblock: the
@@ -209,6 +211,17 @@ final readonly class SimplePhpDocParser
         'pure-closure'  => true,
     ];
 
+    /**
+     * The words that lead to the bound or the default of a callable's
+     * template: `callable<T of User = Admin>(T): T`.
+     */
+    private const TEMPLATE_OPERATORS = [
+        'of'    => true,
+        'as'    => true,
+        'super' => true,
+        '='     => true,
+    ];
+
     private const CLOSERS = [
         '<' => '>',
         '(' => ')',
@@ -235,22 +248,17 @@ final readonly class SimplePhpDocParser
         array $aliases = [],
         array $localTypes = [],
     ): array {
-        if (preg_match(self::TAG_PATTERN, $docblock, $tag, PREG_OFFSET_CAPTURE) !== 1) {
+        if (preg_match_all(self::TAG_PATTERN, $docblock, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE) === 0) {
             return [];
         }
 
         $candidate = 0;
         $end       = str_ends_with($docblock, '*/') ? strlen($docblock) - 2 : strlen($docblock);
         $names     = [];
-        // Only the current tag and its successor are needed, even for a large
-        // docblock. The successor delimits types that span multiple lines.
-        do {
-            $tagName    = $tag[1][0];
-            $typeStart  = $tag[1][1] + strlen($tagName);
-            $typeEnd    = $tag[0][1] + strlen($tag[0][0]);
-            $simpleName = $tag[2][0] ?? null;
 
-            $hasTag = preg_match(self::TAG_PATTERN, $docblock, $tag, PREG_OFFSET_CAPTURE, $typeEnd);
+        foreach ($tags as $index => $tag) {
+            $tagName   = $tag[1][0];
+            $typeStart = $tag[1][1] + strlen($tagName);
 
             if (! isset(self::TYPE_TAGS[$tagName])) {
                 if (isset(self::LOCAL_TYPE_TAGS[$tagName])) {
@@ -260,10 +268,12 @@ final readonly class SimplePhpDocParser
                 continue;
             }
 
+            $simpleName = $tag[2][0] ?? null;
+
             // `not` expects another operand. Whitespace can also lead to
             // a union or intersection on the next docblock line.
             if ($simpleName !== null && $simpleName !== 'not') {
-                $after = $this->skipWhitespace($docblock, $typeEnd, $end);
+                $after = $this->skipWhitespace($docblock, $tag[0][1] + strlen($tag[0][0]), $end);
                 $char  = $docblock[$after] ?? '';
 
                 // `callable (User): void`: the signature may still follow.
@@ -276,7 +286,8 @@ final readonly class SimplePhpDocParser
                 }
             }
 
-            $limit = $hasTag === 1 ? $tag[0][1] : $end;
+            // The next annotation delimits a type that spans multiple lines.
+            $limit = $tags[$index + 1][0][1] ?? $end;
 
             // Reuse a later candidate's offset so scalar-only annotations
             // do not repeatedly search the same suffix of the docblock.
@@ -288,7 +299,7 @@ final readonly class SimplePhpDocParser
             if ($candidate < $limit && strspn($docblock, " \t\r\n", $typeStart, 1) === 1) {
                 $names += $this->scanType($docblock, $typeStart, $limit);
             }
-        } while ($hasTag === 1);
+        }
 
         $classNames = [];
 
@@ -323,15 +334,14 @@ final readonly class SimplePhpDocParser
             return [];
         }
 
-        $localTypes = [];
-        $position   = 0;
+        preg_match_all(self::TAG_PATTERN, $docblock, $tags, PREG_SET_ORDER | PREG_OFFSET_CAPTURE);
 
-        while (preg_match(self::TAG_PATTERN, $docblock, $tag, PREG_OFFSET_CAPTURE, $position) === 1) {
+        $localTypes = [];
+
+        foreach ($tags as $tag) {
             if (isset(self::LOCAL_TYPE_TAGS[$tag[1][0]])) {
                 $localTypes += $this->declaredLocalTypes($docblock, $tag[1][1] + strlen($tag[1][0]));
             }
-
-            $position = $tag[0][1] + strlen($tag[0][0]);
         }
 
         return $localTypes;
@@ -393,8 +403,14 @@ final readonly class SimplePhpDocParser
         $requiresOperand = false;
         // The name read last, while it can still turn out to be a shape key.
         $keyCandidate = null;
-        // Where the callable type read last ends: its signature may follow whitespace.
+        // Where the callable type read last ends, its templates included: its
+        // signature may follow whitespace.
         $callableEnd = -1;
+        // The nesting depth of the templates of a callable while they are read
+        // (`callable<T of User>(T): T`), and the names they declare: those are
+        // local to the annotation.
+        $templateDepth = -1;
+        $templates     = [];
         // The top-level parentheses read last are the signature of a callable.
         $signature = false;
         // A signature after whitespace is one only with its return type:
@@ -461,7 +477,12 @@ final readonly class SimplePhpDocParser
                         $signature = ! $expectsOperand;
                     }
 
-                    $closers        .= self::CLOSERS[$char];
+                    $closers .= self::CLOSERS[$char];
+
+                    if ($char === '<' && $position === $callableEnd) {
+                        $templateDepth = strlen($closers);
+                    }
+
                     $expectsOperand  = true;
                     $requiresOperand = false;
                     $keyCandidate    = null;
@@ -481,6 +502,12 @@ final readonly class SimplePhpDocParser
                     $expectsOperand = false;
                     $keyCandidate   = null;
                     $position++;
+
+                    // The templates of a callable end: its signature follows.
+                    if (strlen($closers) < $templateDepth) {
+                        $templateDepth = -1;
+                        $callableEnd   = $position;
+                    }
 
                     continue 2;
 
@@ -541,19 +568,25 @@ final readonly class SimplePhpDocParser
 
                 // Inside delimiters a type is only followed by a parameter
                 // name (`$user`, `...$users`), the `=` of an optional
-                // parameter or the `is` of a conditional.
+                // parameter, the `is` of a conditional, or the bound or
+                // default of a template (`T of User`).
                 if (preg_match(self::WORD_PATTERN, $docblock, $match, 0, $position) !== 1) {
                     return $complete;
                 }
 
-                if ($match[0] === 'is') {
+                $word = $match[0];
+
+                if (
+                    $word === 'is'
+                    || ($templateDepth === strlen($closers) && isset(self::TEMPLATE_OPERATORS[$word]))
+                ) {
                     $expectsOperand  = true;
                     $requiresOperand = true;
-                } elseif ($match[0][0] !== '$' && $match[0][0] !== '.' && $match[0] !== '=') {
+                } elseif ($word[0] !== '$' && $word[0] !== '.' && $word !== '=') {
                     return $complete;
                 }
 
-                $position += strlen($match[0]);
+                $position += strlen($word);
 
                 continue;
             }
@@ -615,6 +648,12 @@ final readonly class SimplePhpDocParser
                 }
             }
 
+            // `callable<T of User, U>(T): U`: the first name of each template
+            // declares it.
+            if ($templateDepth === strlen($closers) && strspn($docblock, '<,', $operandEnd - 1, 1) === 1) {
+                $templates[$name] = true;
+            }
+
             // `$flag is not \App\User`: the negated type still follows. So does
             // the argument after the variance of `Collection<covariant User>`.
             $isModifier = $word === 'not';
@@ -631,6 +670,7 @@ final readonly class SimplePhpDocParser
                 $expectsOperand = true;
             } elseif (
                 ! isset($names[$name])
+                && ! isset($templates[$name])
                 && ! isset(self::KEYWORDS[strtolower($name)])
                 // `\App\Status::ACTIVE`: the word is the constant name.
                 && substr($docblock, $position - 2, 2) !== '::'
