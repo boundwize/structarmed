@@ -82,7 +82,7 @@ final readonly class FileAnalysis
         }
 
         foreach ($data as $property => $value) {
-            // the other lists are repacked as PropertyUnserializeTrait does; the joined tuples are packed already
+            // the other lists are repacked; the joined tuples are packed already
             if ($property !== 'numericLiterals' && is_array($value) && $value !== []) {
                 $value = [...$value];
             }
