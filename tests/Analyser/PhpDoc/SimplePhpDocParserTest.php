@@ -206,6 +206,29 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'callable template as a shape key and value' => ['callable<T>(array{T: T, user: User}): T', ['User']];
         yield 'template bound outside a callable' => ['Collection<T of User>', []];
         yield 'callable template bound missing' => ['callable<T of>(T): User', []];
+        yield 'callable template named like a later sibling' => [
+            'array{cb: callable<User>(User): void, item: User}',
+            ['User'],
+        ];
+        yield 'callable template named like an earlier sibling' => [
+            'array{item: User, cb: callable<User>(User): void}',
+            ['User'],
+        ];
+        yield 'callable template ends with its callable in a union' => ['callable<T>(T): T|T', ['T']];
+        yield 'callable template ends with the enclosing generic' => ['list<callable<T>(T): T>|T', ['T']];
+        yield 'callable templates of sibling callables' => ['callable<T>(T): T|callable<U>(U): U|User', ['User']];
+        yield 'callable template default without whitespace' => ['callable<T=User>(T): Result', ['User', 'Result']];
+        yield 'callable template bound and default without whitespace' => [
+            'callable<T of User=Admin, U =Owner>(T): Result',
+            ['User', 'Admin', 'Owner', 'Result'],
+        ];
+        yield 'optional parameter in a callable template bound' => [
+            'callable<T of callable(User=): Admin>(T): T',
+            ['User', 'Admin'],
+        ];
+        yield 'callable template default missing' => ['callable<T=>(T): User', []];
+        yield 'nested callable templates' => ['callable<T of callable<U>(U): U, V>(T): V', []];
+        yield 'templated callable as a parameter of one' => ['callable<T>(callable<U>(U): T): User', []];
         yield 'parenthesized type before a spaced colon' => ['(User|Admin) : the owner', ['User', 'Admin']];
         yield 'unqualified conditional' => ['($user is User ? Admin : null)', ['User', 'Admin']];
         yield 'name starting with a keyword' => ['Stringable|int_|namespace', ['Stringable', 'int_', 'namespace']];
