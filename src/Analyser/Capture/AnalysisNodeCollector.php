@@ -1083,8 +1083,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     {
         $methodStaticFlags = [];
 
-        foreach ($classLike->getMethods() as $method) {
-            $methodStaticFlags[$method->name->toLowerString()] = $method->isStatic();
+        foreach ($classLike->stmts as $stmt) {
+            if ($stmt instanceof ClassMethod) {
+                $methodStaticFlags[$stmt->name->toLowerString()] = $stmt->isStatic();
+            }
         }
 
         $classLikeName = $classLike->name instanceof Identifier
@@ -2289,18 +2291,20 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
     private function addDependency(string $dependency, bool $isClassName): void
     {
+        // Existing entries need no write: this keeps shared dependency sets
+        // (including namespace imports) from being copied just to store true again.
         foreach ($this->activeClassLikeAnalyses as $activeClassLikeAnalysis) {
-            $activeClassLikeAnalysis->dependencies[$dependency] = true;
+            $activeClassLikeAnalysis->dependencies[$dependency] ??= true;
 
             if ($isClassName) {
-                $activeClassLikeAnalysis->classDependencies[$dependency] = true;
+                $activeClassLikeAnalysis->classDependencies[$dependency] ??= true;
             }
         }
 
         $activeFunctionLikeCount = count($this->activeFunctionLikeAnalyses);
 
         if ($activeFunctionLikeCount > 0) {
-            $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1]->dependencies[$dependency] = true;
+            $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1]->dependencies[$dependency] ??= true;
         }
     }
 
