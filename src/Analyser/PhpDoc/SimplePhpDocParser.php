@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser\PhpDoc;
 
+use Closure;
+
 use function array_keys;
 use function implode;
+use function in_array;
 use function min;
 use function preg_match;
 use function sprintf;
@@ -195,6 +198,17 @@ final readonly class SimplePhpDocParser
         ~x
         REGEX;
 
+    /**
+     * The types a signature can follow after whitespace, in lowercase:
+     * `Closure (User): Result`. `\Closure` is one too.
+     */
+    private const CALLABLE_TYPES = [
+        'callable'      => true,
+        'pure-callable' => true,
+        'closure'       => true,
+        'pure-closure'  => true,
+    ];
+
     private const CLOSERS = [
         '<' => '>',
         '(' => ')',
@@ -252,8 +266,8 @@ final readonly class SimplePhpDocParser
                 $after = $this->skipWhitespace($docblock, $typeEnd, $end);
                 $char  = $docblock[$after] ?? '';
 
-                // `callable (User): void`: the signature still follows.
-                if ($char !== '|' && $char !== '&' && ($char !== '(' || strcasecmp($simpleName, 'callable') !== 0)) {
+                // `callable (User): void`: the signature may still follow.
+                if (! in_array($char, ['|', '&', '('], true)) {
                     if (! isset(self::KEYWORDS[strtolower($simpleName)])) {
                         $names[$simpleName] = true;
                     }
@@ -379,7 +393,7 @@ final readonly class SimplePhpDocParser
         $requiresOperand = false;
         // The name read last, while it can still turn out to be a shape key.
         $keyCandidate = null;
-        // Where the `callable` read last ends: its signature may follow whitespace.
+        // Where the callable type read last ends: its signature may follow whitespace.
         $callableEnd = -1;
         // The top-level parentheses read last are the signature of a callable.
         $signature = false;
@@ -471,9 +485,12 @@ final readonly class SimplePhpDocParser
                     continue 2;
 
                 case '?':
-                    // `key?:` keeps the key candidate for the colon; a nullable
-                    // or conditional type does not.
-                    if (($docblock[$position + 1] ?? '') !== ':') {
+                    // `key?:` and `key? :` keep the key candidate for the colon;
+                    // a nullable or conditional type does not.
+                    if (
+                        $keyCandidate !== null
+                        && ($docblock[$this->skipWhitespace($docblock, $position + 1, $limit)] ?? '') !== ':'
+                    ) {
                         $keyCandidate = null;
                     }
 
@@ -564,6 +581,10 @@ final readonly class SimplePhpDocParser
                     $names[$name] = true;
                 }
 
+                if (strcasecmp($name, '\\' . Closure::class) === 0) {
+                    $callableEnd = $position;
+                }
+
                 continue;
             }
 
@@ -621,7 +642,7 @@ final readonly class SimplePhpDocParser
 
             $position = min($position + strlen($word), $limit);
 
-            if (strcasecmp($word, 'callable') === 0) {
+            if (isset(self::CALLABLE_TYPES[strtolower($word)])) {
                 $callableEnd = $position;
             }
         }
