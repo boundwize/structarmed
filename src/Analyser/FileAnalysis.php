@@ -41,12 +41,19 @@ final readonly class FileAnalysis
      * Worker results reach the coordinator through serialize(), and unserialize()
      * builds every array as a hash table. With one tuple per numeric literal that
      * is a table per literal, so they travel as one list per tuple position
-     * instead, which {@see __unserialize()} joins again.
+     * instead, which {@see __unserialize()} joins again. A file without numeric
+     * literals keeps its empty list.
      *
      * @return array<mixed>
      */
     public function __serialize(): array
     {
+        $data = get_object_vars($this);
+
+        if ($this->numericLiterals === []) {
+            return $data;
+        }
+
         $lines     = [];
         $spellings = [];
         $values    = [];
@@ -57,18 +64,21 @@ final readonly class FileAnalysis
             $values[]    = $value;
         }
 
-        return [...get_object_vars($this), 'numericLiterals' => [$lines, $spellings, $values]];
+        $data['numericLiterals'] = [$lines, $spellings, $values];
+
+        return $data;
     }
 
     /**
      * @param array<string, mixed> $data
-     * @phpstan-param array{numericLiterals: array{list<int>, list<string>, list<int|float>}, ...} $data
+     * @phpstan-param array{numericLiterals: array{list<int>, list<string>, list<int|float>}|array{}, ...} $data
      */
     public function __unserialize(array $data): void
     {
-        // without a callback, array_map() builds one tuple from the values at each position;
-        // for a file without numeric literals it allocates an empty array, swapped for the shared one
-        $data['numericLiterals'] = array_map(null, ...$data['numericLiterals']) ?: [];
+        // without a callback, array_map() builds one tuple from the values at each position
+        if ($data['numericLiterals'] !== []) {
+            $data['numericLiterals'] = array_map(null, ...$data['numericLiterals']);
+        }
 
         foreach ($data as $property => $value) {
             $this->{$property} = $value;

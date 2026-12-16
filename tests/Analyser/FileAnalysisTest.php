@@ -72,4 +72,20 @@ final class FileAnalysisTest extends TestCase
             $fileAnalysis->__serialize()['numericLiterals'],
         );
     }
+
+    public function testSerializesNoNumericLiteralsAsAnEmptyList(): void
+    {
+        $fileAnalysis = new FileAnalysis(
+            file: '/src/Foo.php',
+            hasUtf8Bom: false,
+            hasValidUtf8: true,
+            invalidPhpTagLine: null,
+            hasValidAst: true,
+            declaresSymbols: true,
+            hasSideEffects: false,
+            sideEffectLine: 1,
+        );
+
+        $this->assertSame([], $fileAnalysis->__serialize()['numericLiterals']);
+    }
 }
