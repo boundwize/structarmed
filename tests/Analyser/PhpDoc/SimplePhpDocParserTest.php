@@ -103,6 +103,13 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'unqualified class constant' => ['Status::ACTIVE|self::DEFAULT', ['Status']];
         yield 'unqualified shape' => ['array{user: User, admin?: Admin, int: int}', ['User', 'Admin']];
         yield 'unqualified shape key and value' => ['array{User: User}', ['User']];
+        yield 'space before optional shape key colon' => ['array{owner? : int}', []];
+        yield 'spaces around optional shape key marker' => [
+            'object{owner ? : User, \Acme\Key? : Admin}',
+            ['User', 'Admin'],
+        ];
+        yield 'multiline optional shape key colon' => ["array{\n *     owner?\n *         : User\n * }", ['User']];
+        yield 'optional shape key named like its value' => ['array{User? : User}', ['User']];
         yield 'unqualified callable' => ['callable(User $user, Admin ...$admins): Result', ['User', 'Admin', 'Result']];
         yield 'optional relative callable parameter' => ['callable(User=): Result', ['User', 'Result']];
         yield 'variadic relative callable parameter' => ['callable(User...): Result', ['User', 'Result']];
@@ -157,6 +164,24 @@ final class SimplePhpDocParserTest extends TestCase
             ['User', 'Admin'],
         ];
         yield 'name with a description in parentheses' => ['User (formerly Admin)', ['User']];
+        yield 'space before fully qualified Closure signature' => [
+            '\Closure (\Acme\User): \Acme\Result',
+            ['Closure', 'Acme\User', 'Acme\Result'],
+        ];
+        yield 'space before relative Closure signature' => ['closure (User) : Result', ['closure', 'User', 'Result']];
+        yield 'space before pure-callable signature' => ['pure-callable (User): Result', ['User', 'Result']];
+        yield 'space before pure-Closure signature' => ['pure-Closure (User): Result|null', ['User', 'Result']];
+        yield 'spaced Closure signature in a union' => [
+            'Admin|\Closure (User): Result|null The handler',
+            ['Admin', 'Closure', 'User', 'Result'],
+        ];
+        yield 'spaced Closure signature in a generic' => [
+            'list<\Closure (User): Result>',
+            ['Closure', 'User', 'Result'],
+        ];
+        yield 'Closure with a description in parentheses' => ['\Closure (the handler)', ['Closure']];
+        yield 'relative Closure with a description in parentheses' => ['Closure (optional)', ['Closure']];
+        yield 'pure-callable with a description in parentheses' => ['User|pure-callable (see docs)', ['User']];
         yield 'parenthesized type before a spaced colon' => ['(User|Admin) : the owner', ['User', 'Admin']];
         yield 'unqualified conditional' => ['($user is User ? Admin : null)', ['User', 'Admin']];
         yield 'name starting with a keyword' => ['Stringable|int_|namespace', ['Stringable', 'int_', 'namespace']];
