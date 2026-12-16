@@ -274,45 +274,35 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     ];
 
     /**
-     * Node classes counted as cyclomatic-complexity branches. The parser only
-     * ever instantiates these exact classes, so a single ::class hash lookup
-     * replaces an instanceof chain on the per-node hot path.
+     * Nodes that only contribute metrics on enter: bit 1 counts a complexity
+     * branch, bit 2 opens a nesting level. Dispatch reads these flags straight
+     * from ENTER_NODES, before the scope and dependency handlers.
+     *
+     * `elseif`, `else`, `case`, `catch` and `finally` belong to their enclosing
+     * structure, so they open no nesting level of their own. `switch` and
+     * `try` open a level but their branches supply the complexity increments.
      */
-    private const COMPLEXITY_BRANCH_NODES = [
-        If_::class                   => true,
-        ElseIf_::class               => true,
-        For_::class                  => true,
-        Foreach_::class              => true,
-        While_::class                => true,
-        Do_::class                   => true,
-        Case_::class                 => true,
-        Catch_::class                => true,
-        Ternary::class               => true,
-        BooleanAnd::class            => true,
-        BooleanOr::class             => true,
-        LogicalAnd::class            => true,
-        LogicalOr::class             => true,
-        Coalesce::class              => true,
-        AssignCoalesce::class        => true,
-        NullsafeMethodCall::class    => true,
-        NullsafePropertyFetch::class => true,
-        MatchArm::class              => true,
-    ];
-
-    /**
-     * Control structures that open a nesting level in a method: the
-     * statements written in one are a level deeper. `elseif`, `else`, `case`,
-     * `catch` and `finally` are branches of the structure they belong to, so
-     * they open no level of their own.
-     */
-    private const NESTING_NODES = [
-        If_::class      => true,
-        For_::class     => true,
-        Foreach_::class => true,
-        While_::class   => true,
-        Do_::class      => true,
-        Switch_::class  => true,
-        TryCatch::class => true,
+    private const CONTROL_FLOW_NODES = [
+        If_::class                   => 3,
+        ElseIf_::class               => 1,
+        For_::class                  => 3,
+        Foreach_::class              => 3,
+        While_::class                => 3,
+        Do_::class                   => 3,
+        Switch_::class               => 2,
+        TryCatch::class              => 2,
+        Case_::class                 => 1,
+        Catch_::class                => 1,
+        Ternary::class               => 1,
+        BooleanAnd::class            => 1,
+        BooleanOr::class             => 1,
+        LogicalAnd::class            => 1,
+        LogicalOr::class             => 1,
+        Coalesce::class              => 1,
+        AssignCoalesce::class        => 1,
+        NullsafeMethodCall::class    => 1,
+        NullsafePropertyFetch::class => 1,
+        MatchArm::class              => 1,
     ];
 
     /**
@@ -347,8 +337,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      * hash lookup lets the large majority of nodes (identifiers, arguments,
      * most scalars, assignments, ...) return before any instanceof check.
      */
-    private const ENTER_NODES = self::COMPLEXITY_BRANCH_NODES
-        + self::NESTING_NODES
+    private const ENTER_NODES = self::CONTROL_FLOW_NODES
         + self::LANGUAGE_CONSTRUCT_NODES
         + self::MEMBER_NODES
         + [
@@ -410,7 +399,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         New_::class    => true,
     ];
 
-    /** @var array<class-string<Node>, true|string> The node classes enterNode() acts on in this run */
+    /** @var array<class-string<Node>, true|int|string> The node classes enterNode() acts on in this run */
     private readonly array $enterNodes;
 
     /** @var array<class-string<Node>, true> The node classes leaveNode() acts on in this run */
@@ -738,7 +727,31 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
     public function enterNode(Node $node): ?int
     {
-        if (! isset($this->enterNodes[$node::class])) {
+        $nodeAnalysis = $this->enterNodes[$node::class] ?? null;
+
+        if ($nodeAnalysis === null) {
+            return null;
+        }
+
+        // Control flow records only metrics: skip the scope/dependency dispatch
+        // below, including the statement checks for each loop and condition.
+        if (is_int($nodeAnalysis)) {
+            if (($nodeAnalysis & 2) !== 0) {
+                $this->collectNestingDepth($node);
+            }
+
+            if (($nodeAnalysis & 1) !== 0) {
+                foreach ($this->activeMethodAnalyses as $activeMethodAnalysis) {
+                    $activeMethodAnalysis->cyclomaticComplexity++;
+                }
+
+                $activeFunctionLikeCount = count($this->activeFunctionLikeAnalyses);
+
+                if ($activeFunctionLikeCount > 0) {
+                    $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1]->cyclomaticComplexity++;
+                }
+            }
+
             return null;
         }
 
@@ -1760,31 +1773,6 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             return;
         }
 
-        // Branch nodes (conditions, loops, boolean operators) are among the
-        // most frequent remaining node types, so they dispatch on one hash
-        // lookup before the rarer per-type checks below.
-        $nodeClass = $node::class;
-
-        // Most nesting structures are branches too; `switch` and `try` are
-        // not, and record nothing else below.
-        if (isset(self::NESTING_NODES[$nodeClass])) {
-            $this->collectNestingDepth($node);
-        }
-
-        if (isset(self::COMPLEXITY_BRANCH_NODES[$nodeClass])) {
-            foreach ($this->activeMethodAnalyses as $activeMethodAnalysis) {
-                $activeMethodAnalysis->cyclomaticComplexity++;
-            }
-
-            $activeFunctionLikeCount = count($this->activeFunctionLikeAnalyses);
-
-            if ($activeFunctionLikeCount > 0) {
-                $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1]->cyclomaticComplexity++;
-            }
-
-            return;
-        }
-
         // The backtick operator is identical to shell_exec(), so a ban on that
         // function covers it too.
         if ($node instanceof ShellExec) {
@@ -1838,7 +1826,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             return;
         }
 
-        $languageConstruct = self::LANGUAGE_CONSTRUCT_NODES[$nodeClass] ?? null;
+        $languageConstruct = self::LANGUAGE_CONSTRUCT_NODES[$node::class] ?? null;
 
         if ($languageConstruct !== null) {
             $this->addLanguageConstruct($languageConstruct);
@@ -1853,11 +1841,11 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      */
     private function collectNestingDepth(Node $node): void
     {
-        $methodAnalysis = end($this->activeMethodAnalyses);
+        $methodAnalysis = $this->activeMethodAnalyses[count($this->activeMethodAnalyses) - 1] ?? null;
 
         // An anonymous function or class written in the method has its own body.
         if (
-            $methodAnalysis === false
+            $methodAnalysis === null
             || $methodAnalysis->scopeCount
                 !== count($this->activeClassLikeAnalyses) + count($this->activeFunctionLikeAnalyses)
         ) {
@@ -1867,10 +1855,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $start = $node->getStartFilePos();
 
         while (
-            $methodAnalysis->openStructureEnds !== []
-            && end($methodAnalysis->openStructureEnds) < $start
+            $methodAnalysis->openStructureEnd !== null
+            && $methodAnalysis->openStructureEnd < $start
         ) {
-            array_pop($methodAnalysis->openStructureEnds);
+            $methodAnalysis->openStructureEnd = array_pop($methodAnalysis->openStructureEnds);
         }
 
         $end = $node->getEndFilePos();
@@ -1879,15 +1867,19 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         // where that `if` ends, which spares every other `if` the token check.
         if (
             $node instanceof If_
-            && end($methodAnalysis->openStructureEnds) === $end
+            && $methodAnalysis->openStructureEnd === $end
             && $this->followsElse($node)
         ) {
             return;
         }
 
-        $methodAnalysis->openStructureEnds[] = $end;
+        if ($methodAnalysis->openStructureEnd !== null) {
+            $methodAnalysis->openStructureEnds[] = $methodAnalysis->openStructureEnd;
+        }
 
-        $depth = count($methodAnalysis->openStructureEnds);
+        $methodAnalysis->openStructureEnd = $end;
+
+        $depth = count($methodAnalysis->openStructureEnds) + 1;
 
         if ($depth > $methodAnalysis->nestingDepth) {
             $methodAnalysis->nestingDepth = $depth;
