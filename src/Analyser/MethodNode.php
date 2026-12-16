@@ -20,6 +20,9 @@ final readonly class MethodNode
      *                                                []. A variadic parameter is left out, since it
      *                                                collects named arguments instead of being
      *                                                addressed by one.
+     * @param int $nestingDepth Deepest level of control structures (`if`, loops, `switch`,
+     *                          `try`) nested in the method body; 0 without any. An anonymous
+     *                          function or class written in the method is not counted.
      */
     public function __construct(
         public string $name,
@@ -33,6 +36,7 @@ final readonly class MethodNode
         public int $line = 0,
         public bool $isMagic = false,
         public array $overridableParameterNames = [],
+        public int $nestingDepth = 0,
     ) {
     }
 

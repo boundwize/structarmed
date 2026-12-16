@@ -177,6 +177,8 @@ Namespace: `Boundwize\StructArmed\Rule\Rules\Method`.
 |---|---|---|
 | <a id="MaxCyclomaticComplexityRule"></a>`MaxCyclomaticComplexityRule` | `new MaxCyclomaticComplexityRule(layer: 'Controller', maxComplexity: 5)` | Method cyclomatic complexity is at most `maxComplexity`. |
 | <a id="MaxMethodLengthRule"></a>`MaxMethodLengthRule` | `new MaxMethodLengthRule(layer: 'Controller', maxLines: 30)` | Method line count is at most `maxLines`. |
+| <a id="MaxMethodNestingDepthRule"></a>`MaxMethodNestingDepthRule` | `new MaxMethodNestingDepthRule(layer: 'Source', maxDepth: 3)` | Control structures in a method body nest at most `maxDepth` levels deep. `if`, `for`, `foreach`, `while`, `do`, `switch`, and `try` each open a level; `elseif`, `else`, `else if`, `case`, `catch`, and `finally` are branches at the level of their structure. The body of an anonymous function or anonymous class written in the method is not counted. See [how nesting depth is counted](../presets/#how-nesting-depth-is-counted). |
+| <a id="MaxMethodParameterCountRule"></a>`MaxMethodParameterCountRule` | `new MaxMethodParameterCountRule(layer: 'Source', maxCount: 5)` | A method declares at most `maxCount` parameters. Promoted, optional, and variadic parameters each count once; constructors and interface methods are checked too. |
 | <a id="MethodNameMustBeCamelCaseRule"></a>`MethodNameMustBeCamelCaseRule` | `new MethodNameMustBeCamelCaseRule(layer: 'Source')` | Method names use camelCase. Magic methods are ignored. |
 | <a id="MustHaveReturnTypeRule"></a>`MustHaveReturnTypeRule` | `new MustHaveReturnTypeRule(layer: 'Domain', classNamePattern: '/Service$/')` | Public methods declare a return type, except constructors and destructors. |
 {: .rule-table }
@@ -439,3 +441,14 @@ Registered by `Preset::SOLID()`, one rule per principle, in principle order.
 | <a id="solid.method.must_preserve_parameter_names"></a>`solid.method.must_preserve_parameter_names` | `SolidPreset::OVERRIDDEN_METHOD_MUST_PRESERVE_PARAMETER_NAMES` | [`OverriddenMethodMustPreserveParameterNamesRule`](#OverriddenMethodMustPreserveParameterNamesRule) |
 | <a id="solid.interface.max_method_count"></a>`solid.interface.max_method_count` | `SolidPreset::INTERFACE_MAX_METHOD_COUNT` | [`MaxInterfaceMethodCountRule`](#MaxInterfaceMethodCountRule) |
 | <a id="solid.class.max_dependency_count"></a>`solid.class.max_dependency_count` | `SolidPreset::CLASS_MAX_DEPENDENCY_COUNT` | [`MaxDependencyCountRule`](#MaxDependencyCountRule) |
+
+### KISS Preset Keys
+
+Registered by `Preset::KISS()`. See [KISS Preset](../presets/#kiss-preset) for how each limit is counted.
+
+| Key | Constant | Rule |
+|---|---|---|
+| <a id="kiss.method.max_cyclomatic_complexity"></a>`kiss.method.max_cyclomatic_complexity` | `KissPreset::METHOD_MAX_CYCLOMATIC_COMPLEXITY` | [`MaxCyclomaticComplexityRule`](#MaxCyclomaticComplexityRule) |
+| <a id="kiss.method.max_length"></a>`kiss.method.max_length` | `KissPreset::METHOD_MAX_LENGTH` | [`MaxMethodLengthRule`](#MaxMethodLengthRule) |
+| <a id="kiss.method.max_parameter_count"></a>`kiss.method.max_parameter_count` | `KissPreset::METHOD_MAX_PARAMETER_COUNT` | [`MaxMethodParameterCountRule`](#MaxMethodParameterCountRule) |
+| <a id="kiss.method.max_nesting_depth"></a>`kiss.method.max_nesting_depth` | `KissPreset::METHOD_MAX_NESTING_DEPTH` | [`MaxMethodNestingDepthRule`](#MaxMethodNestingDepthRule) |

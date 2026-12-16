@@ -100,6 +100,11 @@ final class InitCommandTest extends TestCase
             '    ->withPreset(Preset::SOLID());',
         ];
 
+        yield 'kiss' => [
+            ['--preset=kiss'],
+            '    ->withPreset(Preset::KISS());',
+        ];
+
         yield 'all' => [
             ['--preset=all'],
             "    ->withPresets(\n"
@@ -114,7 +119,8 @@ final class InitCommandTest extends TestCase
             . "        Preset::CODEQUALITY(),\n"
             . "        Preset::STABILITY(),\n"
             . "        Preset::ENUM(),\n"
-            . "        Preset::SOLID()\n"
+            . "        Preset::SOLID(),\n"
+            . "        Preset::KISS()\n"
             . "    );",
         ];
     }

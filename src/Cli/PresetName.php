@@ -23,5 +23,6 @@ final class PresetName
         'stability',
         'enum',
         'solid',
+        'kiss',
     ];
 }

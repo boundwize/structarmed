@@ -31,6 +31,7 @@ vendor/bin/structarmed init --preset=codequality
 vendor/bin/structarmed init --preset=stability
 vendor/bin/structarmed init --preset=enum
 vendor/bin/structarmed init --preset=solid
+vendor/bin/structarmed init --preset=kiss
 vendor/bin/structarmed init --preset=all
 ```
 
@@ -43,6 +44,7 @@ Add a preset to the existing config file:
 ```bash
 vendor/bin/structarmed append --preset=codequality
 vendor/bin/structarmed append --preset=solid
+vendor/bin/structarmed append --preset=kiss
 vendor/bin/structarmed append --preset=all
 ```
 
