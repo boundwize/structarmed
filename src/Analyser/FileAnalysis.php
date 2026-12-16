@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser;
 
-use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
+use function array_map;
+use function get_object_vars;
 
 final readonly class FileAnalysis
 {
-    use PropertyUnserializeTrait;
-
     /**
      * @param list<array{int, string}> $nonCanonicalKeywordConstants `true`, `false`, and `null`
      *                                                               fetches not spelled in lowercase,
@@ -36,5 +35,42 @@ final readonly class FileAnalysis
         public array $numericLiterals = [],
         public array $attributesWithEmptyParentheses = [],
     ) {
+    }
+
+    /**
+     * Worker results reach the coordinator through serialize(), and unserialize()
+     * builds every array as a hash table. With one tuple per numeric literal that
+     * is a table per literal, so they travel as one list per tuple position
+     * instead, which {@see __unserialize()} joins again.
+     *
+     * @return array<mixed>
+     */
+    public function __serialize(): array
+    {
+        $lines     = [];
+        $spellings = [];
+        $values    = [];
+
+        foreach ($this->numericLiterals as [$line, $spelling, $value]) {
+            $lines[]     = $line;
+            $spellings[] = $spelling;
+            $values[]    = $value;
+        }
+
+        return [...get_object_vars($this), 'numericLiterals' => [$lines, $spellings, $values]];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @phpstan-param array{numericLiterals: array{list<int>, list<string>, list<int|float>}, ...} $data
+     */
+    public function __unserialize(array $data): void
+    {
+        // without a callback, array_map() builds one tuple from the values at each position
+        $data['numericLiterals'] = array_map(null, ...$data['numericLiterals']);
+
+        foreach ($data as $property => $value) {
+            $this->{$property} = $value;
+        }
     }
 }
