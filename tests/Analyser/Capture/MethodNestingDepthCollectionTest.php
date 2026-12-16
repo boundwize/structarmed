@@ -274,7 +274,8 @@ final class MethodNestingDepthCollectionTest extends TestCase
                 } else /* continue the outer chain */ if ($a === 2) {
                     if ($b)
                         while ($b > 0)
-                            $b--;
+                            if ($rows)
+                                $b--;
                 } else if ($a === 3) {
                     foreach ($rows as $row) {
                         $b += $row;
@@ -287,7 +288,7 @@ final class MethodNestingDepthCollectionTest extends TestCase
                     }
                 }
                 PHP,
-            3,
+            4,
         ];
 
         yield 'enclosing structures resume after a nested class method and function' => [
