@@ -24,6 +24,7 @@ use function array_pop;
 use function array_push;
 use function array_search;
 use function array_sum;
+use function array_values;
 use function arsort;
 use function count;
 use function dirname;
@@ -360,9 +361,12 @@ final readonly class ParallelAnalysisNodeExtractor
                     array_push($anonymousClassNodes, ...$workerAnonymousClassNodes);
                     array_push($functionNodes, ...$workerFunctionNodes);
                     array_push($anonymousFunctionNodes, ...$workerAnonymousFunctionNodes);
-                    $fileAnalyses       += $workerFileAnalyses;
-                    $fileReferences     += $workerFileReferences;
-                    $fileInstantiations += $workerFileInstantiations;
+                    $fileAnalyses += $workerFileAnalyses;
+
+                    // unserialize() builds every list as a hash table about twice the size
+                    // of a packed one: array_values() repacks each before it is merged.
+                    $fileReferences     += array_map(array_values(...), $workerFileReferences);
+                    $fileInstantiations += array_map(array_values(...), $workerFileInstantiations);
                 } catch (RuntimeException $runtimeException) {
                     $failures[] = sprintf('[worker #%d] %s', $key + 1, $runtimeException->getMessage());
                 } finally {
