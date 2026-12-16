@@ -421,6 +421,151 @@ final class AnalyserLayerMatcherTest extends TestCase
         }
     }
 
+    public function testRulesetTellsAMatchedClassFromAFunctionOrConstantOfTheSameName(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-layer-matcher');
+        $this->writeFiles($basePath, [
+            'src/Lib/Base.php' => <<<'PHP'
+                <?php
+
+                namespace Lib;
+
+                class Base
+                {
+                }
+
+                PHP,
+            'src/Lib/Run.php'  => <<<'PHP'
+                <?php
+
+                namespace Lib;
+
+                class Run extends Base
+                {
+                }
+
+                function Run(): void
+                {
+                }
+
+                const Run = 1;
+
+                PHP,
+            // the class itself, checked before and after the same-name symbols
+            'src/App/Argument.php'      => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                final class Argument
+                {
+                    public function __construct(public \Lib\Run $run)
+                    {
+                    }
+                }
+
+                PHP,
+            'src/App/ConstantFetch.php' => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                final class ConstantFetch
+                {
+                    public int $run = \Lib\Run;
+                }
+
+                PHP,
+            'src/App/FunctionCall.php'  => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                class FunctionCall
+                {
+                    public function run(): void
+                    {
+                        \Lib\Run();
+                    }
+                }
+
+                PHP,
+            'src/App/InheritedCall.php' => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                final class InheritedCall extends FunctionCall
+                {
+                }
+
+                PHP,
+            'src/App/Instantiation.php' => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                final class Instantiation
+                {
+                    public function run(): object
+                    {
+                        return new \Lib\Run();
+                    }
+                }
+
+                PHP,
+        ]);
+
+        $restricted = Architecture::define()
+            ->layerPattern('Consumer', '/^App/')
+            ->layerMatcher('Restricted', new AncestorMatcher('Lib\Base'))
+            ->ruleset(['Consumer' => []]);
+
+        // The class is in a permitted layer; the name alone is in a forbidden one.
+        $permitted = Architecture::define()
+            ->layerPattern('Consumer', '/^App/')
+            ->layerMatcher('Permitted', new AncestorMatcher('Lib\Base'))
+            ->layerPattern('Forbidden', '/^Lib\\\\Run$/')
+            ->ruleset(['Consumer' => ['Permitted']]);
+
+        $expectations = [
+            [
+                $restricted,
+                [
+                    'Class [App\Argument] in layer [Consumer] must not depend on '
+                    . '[Lib\Run] which belongs to layer [Restricted]',
+                    'Class [App\Instantiation] in layer [Consumer] must not depend on '
+                    . '[Lib\Run] which belongs to layer [Restricted]',
+                ],
+            ],
+            [
+                $permitted,
+                [
+                    'Class [App\ConstantFetch] in layer [Consumer] must not depend on '
+                    . '[Lib\Run] which belongs to layer [Forbidden]',
+                    'Class [App\FunctionCall] in layer [Consumer] must not depend on '
+                    . '[Lib\Run] which belongs to layer [Forbidden]',
+                    'Class [App\InheritedCall] in layer [Consumer] must not depend on '
+                    . '[Lib\Run] which belongs to layer [Forbidden]',
+                ],
+            ],
+        ];
+
+        foreach ($expectations as [$architecture, $expected]) {
+            foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
+                $messages   = [];
+                $violations = (new Analyser($basePath))
+                    ->analyse($architecture, [$basePath . '/src'], null, $analyserOptions);
+
+                foreach ($violations as $violation) {
+                    $messages[] = $violation->message;
+                }
+
+                $this->assertSame($expected, $messages);
+            }
+        }
+    }
+
     public function testMatcherLayerSharingItsNameWithAnEmptyPathLayerIsNotAScanScope(): void
     {
         $basePath = $this->makeProject();
