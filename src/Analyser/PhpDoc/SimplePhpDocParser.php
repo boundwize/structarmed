@@ -182,6 +182,14 @@ final readonly class SimplePhpDocParser
         ~\G[A-Za-z0-9_\x80-\xff\\$.*=+-]++~
         REGEX;
 
+    /**
+     * The same within the templates of a callable, where `=` is a word of
+     * its own: the default of `T=User` is a type.
+     */
+    private const TEMPLATE_WORD_PATTERN = <<<'REGEX'
+        ~\G(?:=|[A-Za-z0-9_\x80-\xff\\$.*+-]++)~
+        REGEX;
+
     /** A relative name, as the whole of a word. */
     private const RELATIVE_NAME_PATTERN = <<<'REGEX'
         ~^[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+(?:\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+)*+$~
@@ -207,6 +215,17 @@ final readonly class SimplePhpDocParser
         'pure-callable' => true,
         'closure'       => true,
         'pure-closure'  => true,
+    ];
+
+    /**
+     * The words that lead to the bound or the default of a callable's
+     * template: `callable<T of User = Admin>(T): T`.
+     */
+    private const TEMPLATE_OPERATORS = [
+        'of'    => true,
+        'as'    => true,
+        'super' => true,
+        '='     => true,
     ];
 
     private const CLOSERS = [
@@ -393,8 +412,15 @@ final readonly class SimplePhpDocParser
         $requiresOperand = false;
         // The name read last, while it can still turn out to be a shape key.
         $keyCandidate = null;
-        // Where the callable type read last ends: its signature may follow whitespace.
+        // Where the callable type read last ends, its templates included: its
+        // signature may follow whitespace.
         $callableEnd = -1;
+        // The nesting depth of the templates of a callable while they are read
+        // (`callable<T of User>(T): T`), the names they declare, and the depth
+        // of that callable until it ends: the names are local to it.
+        $templateDepth = -1;
+        $templates     = [];
+        $templateScope = -1;
         // The top-level parentheses read last are the signature of a callable.
         $signature = false;
         // A signature after whitespace is one only with its return type:
@@ -446,6 +472,12 @@ final readonly class SimplePhpDocParser
                         break 2;
                     }
 
+                    // The callable ends, and the scope of its templates with it.
+                    if (strlen($closers) === $templateScope) {
+                        $templates     = [];
+                        $templateScope = -1;
+                    }
+
                     $expectsOperand  = true;
                     $requiresOperand = $char !== ',';
                     $keyCandidate    = null;
@@ -461,7 +493,19 @@ final readonly class SimplePhpDocParser
                         $signature = ! $expectsOperand;
                     }
 
-                    $closers        .= self::CLOSERS[$char];
+                    $closers .= self::CLOSERS[$char];
+
+                    if ($char === '<' && $position === $callableEnd) {
+                        // A callable within a templated one is not followed:
+                        // the scopes of their templates would nest.
+                        if ($templateScope !== -1) {
+                            return $complete;
+                        }
+
+                        $templateDepth = strlen($closers);
+                        $templateScope = $templateDepth - 1;
+                    }
+
                     $expectsOperand  = true;
                     $requiresOperand = false;
                     $keyCandidate    = null;
@@ -481,6 +525,16 @@ final readonly class SimplePhpDocParser
                     $expectsOperand = false;
                     $keyCandidate   = null;
                     $position++;
+
+                    if (strlen($closers) < $templateDepth) {
+                        // The templates of a callable end: its signature follows.
+                        $templateDepth = -1;
+                        $callableEnd   = $position;
+                    } elseif (strlen($closers) < $templateScope) {
+                        // The callable ends, and the scope of its templates with it.
+                        $templates     = [];
+                        $templateScope = -1;
+                    }
 
                     continue 2;
 
@@ -541,19 +595,27 @@ final readonly class SimplePhpDocParser
 
                 // Inside delimiters a type is only followed by a parameter
                 // name (`$user`, `...$users`), the `=` of an optional
-                // parameter or the `is` of a conditional.
-                if (preg_match(self::WORD_PATTERN, $docblock, $match, 0, $position) !== 1) {
+                // parameter, the `is` of a conditional, or the bound or
+                // default of a template (`T of User`).
+                $pattern = $templateDepth === strlen($closers) ? self::TEMPLATE_WORD_PATTERN : self::WORD_PATTERN;
+
+                if (preg_match($pattern, $docblock, $match, 0, $position) !== 1) {
                     return $complete;
                 }
 
-                if ($match[0] === 'is') {
+                $word = $match[0];
+
+                if (
+                    $word === 'is'
+                    || ($templateDepth === strlen($closers) && isset(self::TEMPLATE_OPERATORS[$word]))
+                ) {
                     $expectsOperand  = true;
                     $requiresOperand = true;
-                } elseif ($match[0][0] !== '$' && $match[0][0] !== '.' && $match[0] !== '=') {
+                } elseif ($word[0] !== '$' && $word[0] !== '.' && $word !== '=') {
                     return $complete;
                 }
 
-                $position += strlen($match[0]);
+                $position += strlen($word);
 
                 continue;
             }
@@ -598,7 +660,9 @@ final readonly class SimplePhpDocParser
                 continue;
             }
 
-            if (preg_match(self::WORD_PATTERN, $docblock, $match, 0, $position) !== 1) {
+            $pattern = $templateDepth === strlen($closers) ? self::TEMPLATE_WORD_PATTERN : self::WORD_PATTERN;
+
+            if (preg_match($pattern, $docblock, $match, 0, $position) !== 1) {
                 return $complete;
             }
 
@@ -613,6 +677,12 @@ final readonly class SimplePhpDocParser
                 } elseif (str_contains($word, '...')) {
                     $name = substr($word, 0, (int) strpos($word, '...'));
                 }
+            }
+
+            // `callable<T of User, U>(T): U`: the first name of each template
+            // declares it.
+            if ($templateDepth === strlen($closers) && strspn($docblock, '<,', $operandEnd - 1, 1) === 1) {
+                $templates[$name] = true;
             }
 
             // `$flag is not \App\User`: the negated type still follows. So does
@@ -631,6 +701,7 @@ final readonly class SimplePhpDocParser
                 $expectsOperand = true;
             } elseif (
                 ! isset($names[$name])
+                && ! isset($templates[$name])
                 && ! isset(self::KEYWORDS[strtolower($name)])
                 // `\App\Status::ACTIVE`: the word is the constant name.
                 && substr($docblock, $position - 2, 2) !== '::'

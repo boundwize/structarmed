@@ -182,6 +182,53 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'Closure with a description in parentheses' => ['\Closure (the handler)', ['Closure']];
         yield 'relative Closure with a description in parentheses' => ['Closure (optional)', ['Closure']];
         yield 'pure-callable with a description in parentheses' => ['User|pure-callable (see docs)', ['User']];
+        yield 'callable template' => ['callable<T>(T): T', []];
+        yield 'bound callable template' => ['callable<T of object>(T): \Acme\Result', ['Acme\Result']];
+        yield 'callable template bounds and default' => [
+            'callable<T of User = Admin, U as Owner, V super Guest>(T, U): Result<V>',
+            ['User', 'Admin', 'Owner', 'Guest', 'Result'],
+        ];
+        yield 'Closure templates' => [
+            '\Closure<TKey, TValue>(TKey): TValue|Closure<T>(T): T|pure-callable<T>(T): T',
+            ['Closure'],
+        ];
+        yield 'space before templated callable signature' => [
+            'Closure<T of \Acme\Model> (T): list<T> The mapper',
+            ['Closure', 'Acme\Model'],
+        ];
+        yield 'templated callable with a description in parentheses' => ['User|callable<T> (see docs)', ['User']];
+        yield 'multiline callable templates' => [
+            "callable<\n *     T of User,\n *     U\n * >(T): U",
+            ['User'],
+        ];
+        yield 'nested templated callable' => ['list<callable<T of User>(T): T>|Admin', ['User', 'Admin']];
+        yield 'callable template with a generic bound' => ['callable<T of array<int, User>, U>(U): T', ['User']];
+        yield 'callable template as a shape key and value' => ['callable<T>(array{T: T, user: User}): T', ['User']];
+        yield 'template bound outside a callable' => ['Collection<T of User>', []];
+        yield 'callable template bound missing' => ['callable<T of>(T): User', []];
+        yield 'callable template named like a later sibling' => [
+            'array{cb: callable<User>(User): void, item: User}',
+            ['User'],
+        ];
+        yield 'callable template named like an earlier sibling' => [
+            'array{item: User, cb: callable<User>(User): void}',
+            ['User'],
+        ];
+        yield 'callable template ends with its callable in a union' => ['callable<T>(T): T|T', ['T']];
+        yield 'callable template ends with the enclosing generic' => ['list<callable<T>(T): T>|T', ['T']];
+        yield 'callable templates of sibling callables' => ['callable<T>(T): T|callable<U>(U): U|User', ['User']];
+        yield 'callable template default without whitespace' => ['callable<T=User>(T): Result', ['User', 'Result']];
+        yield 'callable template bound and default without whitespace' => [
+            'callable<T of User=Admin, U =Owner>(T): Result',
+            ['User', 'Admin', 'Owner', 'Result'],
+        ];
+        yield 'optional parameter in a callable template bound' => [
+            'callable<T of callable(User=): Admin>(T): T',
+            ['User', 'Admin'],
+        ];
+        yield 'callable template default missing' => ['callable<T=>(T): User', []];
+        yield 'nested callable templates' => ['callable<T of callable<U>(U): U, V>(T): V', []];
+        yield 'templated callable as a parameter of one' => ['callable<T>(callable<U>(U): T): User', []];
         yield 'parenthesized type before a spaced colon' => ['(User|Admin) : the owner', ['User', 'Admin']];
         yield 'unqualified conditional' => ['($user is User ? Admin : null)', ['User', 'Admin']];
         yield 'name starting with a keyword' => ['Stringable|int_|namespace', ['Stringable', 'int_', 'namespace']];
@@ -367,6 +414,16 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'no annotation at all' => ['/** Returns the User. */', []];
 
         yield 'no annotation' => ['/** This class references \Acme\User. */', []];
+
+        yield 'callable template is local to its annotation' => [
+            <<<'DOC'
+            /**
+             * @param callable<T>(T): Result $mapper
+             * @return T
+             */
+            DOC,
+            ['Result', 'T'],
+        ];
 
         yield 'no supported annotation' => [
             <<<'DOC'
