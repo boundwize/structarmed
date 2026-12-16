@@ -6,6 +6,7 @@ namespace Boundwize\StructArmed\Analyser;
 
 use function array_map;
 use function get_object_vars;
+use function is_array;
 
 final readonly class FileAnalysis
 {
@@ -81,6 +82,11 @@ final readonly class FileAnalysis
         }
 
         foreach ($data as $property => $value) {
+            // the other lists are repacked as PropertyUnserializeTrait does; the joined tuples are packed already
+            if ($property !== 'numericLiterals' && is_array($value) && $value !== []) {
+                $value = [...$value];
+            }
+
             $this->{$property} = $value;
         }
     }
