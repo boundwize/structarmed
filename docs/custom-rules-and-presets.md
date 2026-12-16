@@ -148,6 +148,25 @@ foreach ($classNode->methods as $method) {
 
 The built-in [`OverriddenMethodMustPreserveParameterNamesRule`](../available-rules/#OverriddenMethodMustPreserveParameterNamesRule) compares these names with the ones of the parent method.
 
+## Reading Method Metrics In A Custom Rule
+
+Every `MethodNode` also carries the metrics the [KISS preset](../presets/#kiss-preset) limits, so a custom rule can combine them or apply them to selected methods only:
+
+| Property | Value |
+| --- | --- |
+| `$paramCount` | Declared parameters; promoted, optional, and variadic ones each count once |
+| `$cyclomaticComplexity` | 1 plus the branches of the method body |
+| `$lineCount` | Lines from the first statement of the body to the last one; 0 for an empty or abstract method |
+| `$nestingDepth` | Deepest level of `if`, loops, `switch`, and `try` nested in the body; 0 without any. See [how nesting depth is counted](../presets/#how-nesting-depth-is-counted) |
+
+```php
+foreach ($classNode->methods as $method) {
+    if ($method->isPublic() && $method->nestingDepth > 2) {
+        // report the public method
+    }
+}
+```
+
 ## Reading @api And @internal Tags In A Custom Rule
 
 Each `ClassNode` records whether the docblock of its class, interface, trait, or enum declaration carries an `@api` or `@internal` tag:

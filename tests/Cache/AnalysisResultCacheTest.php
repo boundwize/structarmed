@@ -1581,6 +1581,7 @@ final class AnalysisResultCacheTest extends TestCase
                         hasExplicitVisibility: true,
                         line:                 10,
                         isMagic:              true,
+                        nestingDepth:         2,
                     ),
                 ],
             ),
@@ -1594,6 +1595,7 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertEquals($classNodes, $loaded);
             $this->assertTrue($loaded[0]->methods[0]->hasExplicitVisibility);
             $this->assertTrue($loaded[0]->methods[0]->isMagic);
+            $this->assertSame(2, $loaded[0]->methods[0]->nestingDepth);
         } finally {
             if (file_exists($sourceFile)) {
                 unlink($sourceFile);
@@ -2653,7 +2655,7 @@ final class AnalysisResultCacheTest extends TestCase
                         'dependencies'  => [],
                         'implements'    => [],
                         'traits'        => [],
-                        'methods'       => [['run', 'public', true, false, 0, 1, 1, true, 'bad', false, []]],
+                        'methods'       => [['run', 'public', true, false, 0, 1, 1, true, 'bad', false, [], 0]],
                         'constants'     => [],
                         'properties'    => [],
                         'functionCalls' => [],
@@ -2681,7 +2683,35 @@ final class AnalysisResultCacheTest extends TestCase
                         'dependencies'  => [],
                         'implements'    => [],
                         'traits'        => [],
-                        'methods'       => [['run', 'public', true, false, 0, 1, 1, true, 1, false, ['id', 1]]],
+                        'methods'       => [['run', 'public', true, false, 0, 1, 1, true, 1, false, ['id', 1], 0]],
+                        'constants'     => [],
+                        'properties'    => [],
+                        'functionCalls' => [],
+                        'superglobals'  => [],
+                        'layers'        => [],
+                    ],
+                ],
+            ],
+        ];
+        yield 'method has invalid nesting depth' => [
+            [
+                'nodes' => [
+                    [
+                        'className'     => Foo::class,
+                        'file'          => __FILE__,
+                        'line'          => 1,
+                        'layer'         => null,
+                        'extends'       => null,
+                        'isAbstract'    => false,
+                        'isFinal'       => true,
+                        'isInterface'   => false,
+                        'isTrait'       => false,
+                        'isEnum'        => false,
+                        'isReadonly'    => false,
+                        'dependencies'  => [],
+                        'implements'    => [],
+                        'traits'        => [],
+                        'methods'       => [['run', 'public', true, false, 0, 1, 1, true, 1, false, ['id'], '2']],
                         'constants'     => [],
                         'properties'    => [],
                         'functionCalls' => [],

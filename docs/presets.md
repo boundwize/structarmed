@@ -31,6 +31,7 @@ StructArmed ships with presets for common PHP standards and architecture styles.
 | `Preset::STABILITY()` | Keeps the stable `@api` surface apart from `@internal` code: a class-like must not be tagged both `@api` and `@internal`, an `@api` class or interface must not extend a scanned `@internal` one, directly or through any parent, and an `@api` class-like must not name a scanned `@internal` type in a public or protected signature. Class-likes without either tag are not checked |
 | `Preset::ENUM()` | Enum declaration conventions for string-backed enums: a case must not be backed by an empty string (`case Pending = '';`), nor by a value with leading or trailing whitespace (`case Pending = ' pending';`, `"active\t"`, `' '`). Whitespace is what PHP's native `trim()` strips; whitespace inside a value (`'in progress'`) stays valid, and an empty string is reported only by the empty-value rule. `'0'`, int-backed and pure enums are accepted, and cases whose backing value the analyser cannot resolve statically are skipped. No `--fix`: changing a backing value may break APIs or persisted data |
 | `Preset::SOLID()` | Encourages focused classes, controlled extensibility, substitutable method contracts, smaller interfaces, and manageable constructor dependencies, with one structural check per principle. See [SOLID Preset](#solid-preset) |
+| `Preset::KISS()` | Encourages simple, readable methods with four measurable limits: cyclomatic complexity (10), method length (50 lines), parameter count (5), and nesting depth of control structures (3). See [KISS Preset](#kiss-preset) |
 
 ## Initialize Presets
 
@@ -47,6 +48,7 @@ vendor/bin/structarmed init --preset=codequality
 vendor/bin/structarmed init --preset=stability
 vendor/bin/structarmed init --preset=enum
 vendor/bin/structarmed init --preset=solid
+vendor/bin/structarmed init --preset=kiss
 vendor/bin/structarmed init --preset=all
 ```
 
@@ -67,6 +69,7 @@ return Architecture::define()
         Preset::STABILITY(),
         Preset::ENUM(),
         Preset::SOLID(),
+        Preset::KISS(),
     );
 ```
 
@@ -112,6 +115,136 @@ return Architecture::define()
     )
     ->skipRule(SolidPreset::CLASS_MUST_BE_FINAL);
 ```
+
+## KISS Preset
+
+`Preset::KISS()` ("Keep It Simple, Stupid") puts four measurable limits on every method. The limits are heuristics: they flag the methods that are most likely hard to read, and encourage simpler ones. They do not prove that a method within all four is simple, and a method above one is not always wrong.
+
+| Limit | Key constant | Rule | Default | Check |
+|---|---|---|---:|---|
+| Cyclomatic complexity | `KissPreset::METHOD_MAX_CYCLOMATIC_COMPLEXITY` | [`MaxCyclomaticComplexityRule`](../available-rules/#MaxCyclomaticComplexityRule) | 10 | 1, plus 1 for each `if`, `elseif`, loop, `case` (including `default`), `catch`, `match` arm, ternary, `&&`, <code>&#124;&#124;</code>, `and`, `or`, `??`, `??=` and `?->`. Branches of an anonymous function written in the method count for the method too. |
+| Length | `KissPreset::METHOD_MAX_LENGTH` | [`MaxMethodLengthRule`](../available-rules/#MaxMethodLengthRule) | 50 | Lines from the first statement of the body to the last one, blank and comment lines between them included. The signature and the braces are not counted. |
+| Parameter count | `KissPreset::METHOD_MAX_PARAMETER_COUNT` | [`MaxMethodParameterCountRule`](../available-rules/#MaxMethodParameterCountRule) | 5 | Declared parameters, each counted once: promoted, optional, and variadic ones included. Constructors and interface methods are checked too. |
+| Nesting depth | `KissPreset::METHOD_MAX_NESTING_DEPTH` | [`MaxMethodNestingDepthRule`](../available-rules/#MaxMethodNestingDepthRule) | 3 | Levels of `if`, `for`, `foreach`, `while`, `do`, `switch`, and `try` written inside each other. See [how nesting depth is counted](#how-nesting-depth-is-counted). |
+
+All arguments are optional:
+
+```php
+return Architecture::define()
+    ->withPreset(
+        Preset::KISS(
+            maxCyclomaticComplexity: 10,
+            maxMethodLength: 50,
+            maxParameterCount: 5,
+            maxNestingDepth: 3,
+            sourcePaths: ['src/'],
+        )
+    );
+```
+
+Without `sourcePaths`, the rules apply to the PSR-4 paths of `composer.json`. A value equal to its limit is accepted. Each violation is reported at the line of the method declaration:
+
+```text
+kiss.method.max_cyclomatic_complexity  Method [App\Checkout::total()] has cyclomatic complexity of 12, maximum allowed is 10
+kiss.method.max_length                 Method [App\Checkout::total()] is 64 lines long, maximum allowed is 50
+kiss.method.max_parameter_count        Method [App\Checkout::__construct()] has 6 parameters, maximum allowed is 5
+kiss.method.max_nesting_depth          Method [App\Importer::import()] has nesting depth of 4, maximum allowed is 3
+```
+
+The rules check the methods of classes, interfaces, traits, and enums. Methods of anonymous classes are not checked.
+
+### How Nesting Depth Is Counted
+
+The method body itself is level 0. Each `if`, loop, `switch`, and `try` opens one level for the statements inside it:
+
+- `elseif`, `else`, `case`, `catch`, and `finally` are branches of the structure they belong to, at its level. `else if` counts like `elseif`.
+- An `if` written inside the braces of an `else` (`else { if (...) { ... } }`) is one level deeper.
+- The body of an anonymous function, arrow function, or anonymous class written in the method is not part of the method's depth.
+- `match`, the ternary operator, and boolean operators are expressions and open no level.
+
+```php
+public function import(array $rows): int
+{
+    $imported = 0;
+
+    foreach ($rows as $row) {                        // level 1
+        if ($row['active']) {                        // level 2
+            try {                                    // level 3
+                if ($this->store($row)) {            // level 4: reported
+                    $imported++;
+                }
+            } catch (StorageException $exception) {  // a branch of the try, still level 3
+                $this->logger->warning($exception->getMessage());
+            }
+        }
+    }
+
+    return $imported;
+}
+```
+
+Guard clauses and one extracted method bring it down to two levels:
+
+```php
+public function import(array $rows): int
+{
+    $imported = 0;
+
+    foreach ($rows as $row) {                        // level 1
+        if (! $row['active']) {                      // level 2
+            continue;
+        }
+
+        $imported += $this->importRow($row) ? 1 : 0;
+    }
+
+    return $imported;
+}
+
+private function importRow(array $row): bool
+{
+    try {                                            // level 1
+        return $this->store($row);
+    } catch (StorageException $exception) {
+        $this->logger->warning($exception->getMessage());
+
+        return false;
+    }
+}
+```
+
+### Refactoring A Reported Method
+
+| Reported | What usually helps |
+|---|---|
+| Cyclomatic complexity | Move a branch that has a name of its own into a private method. Return early instead of carrying a flag through the method. Replace a chain of conditions on one value with a lookup array or with one class per case. |
+| Length | Extract the steps the method goes through (validate, load, compute, store) into methods named after them. Code that only prepares data for another object often belongs to that object. |
+| Parameter count | Pass parameters that always travel together as one value object. Split a method that a boolean parameter switches between two behaviours. For a constructor, ask whether the class has more than one job. |
+| Nesting depth | Use guard clauses: `continue` or `return` on the uninteresting case first, so the main path is not indented. Extract the body of a loop or of a `try` into a method. |
+
+When a method is long or branchy for a good reason, such as a parser's dispatch table, raise the limit for the project, [skip the path](../configuration/) for that rule, or record the method in a [baseline](../baselines/) instead of reshaping the code to fit a number.
+
+### Tuning And Overlap With Other Presets
+
+Tune or drop a single rule with its key constant:
+
+```php
+use Boundwize\StructArmed\Preset\Presets\KissPreset;
+use Boundwize\StructArmed\Rule\Rules\Method\MaxMethodNestingDepthRule;
+
+return Architecture::define()
+    ->withPreset(Preset::KISS())
+    ->replaceRule(
+        KissPreset::METHOD_MAX_NESTING_DEPTH,
+        new MaxMethodNestingDepthRule(layer: 'Source', maxDepth: 4),
+    )
+    ->skipRule(KissPreset::METHOD_MAX_LENGTH);
+```
+
+The KISS rules have keys of their own, so they never replace a rule of another preset. Two overlaps are worth knowing:
+
+- `Preset::SOLID()` limits constructor parameters with `SolidPreset::CLASS_MAX_DEPENDENCY_COUNT` (5 by default), and the KISS parameter count checks constructors as well. With both presets enabled, a constructor over both limits is reported under both keys; skip one of the two if that is noise for you.
+- `Preset::DDD()` and `Preset::MVC()` set tighter complexity and length limits for their own layers. A method in those layers is checked against both limits.
 
 ## Rule Key Constants
 

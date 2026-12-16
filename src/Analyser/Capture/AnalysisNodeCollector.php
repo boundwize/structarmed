@@ -105,8 +105,10 @@ use PhpParser\Node\Stmt\Interface_;
 use PhpParser\Node\Stmt\Namespace_;
 use PhpParser\Node\Stmt\Property;
 use PhpParser\Node\Stmt\Return_;
+use PhpParser\Node\Stmt\Switch_;
 use PhpParser\Node\Stmt\Trait_;
 use PhpParser\Node\Stmt\TraitUse;
+use PhpParser\Node\Stmt\TryCatch;
 use PhpParser\Node\Stmt\Unset_;
 use PhpParser\Node\Stmt\Use_;
 use PhpParser\Node\Stmt\While_;
@@ -139,6 +141,8 @@ use function strlen;
 use function strpos;
 use function strtolower;
 use function substr;
+
+use const T_ELSE;
 
 /**
  * Collects every analysis node from a file's AST: ClassNodes (with their
@@ -296,6 +300,22 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     ];
 
     /**
+     * Control structures that open a nesting level in a method: the
+     * statements written in one are a level deeper. `elseif`, `else`, `case`,
+     * `catch` and `finally` are branches of the structure they belong to, so
+     * they open no level of their own.
+     */
+    private const NESTING_NODES = [
+        If_::class      => true,
+        For_::class     => true,
+        Foreach_::class => true,
+        While_::class   => true,
+        Do_::class      => true,
+        Switch_::class  => true,
+        TryCatch::class => true,
+    ];
+
+    /**
      * Node classes that map to a fixed language-construct name. Exit_ and
      * Include_ are handled separately: their names depend on node data.
      */
@@ -328,6 +348,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      * most scalars, assignments, ...) return before any instanceof check.
      */
     private const ENTER_NODES = self::COMPLEXITY_BRANCH_NODES
+        + self::NESTING_NODES
         + self::LANGUAGE_CONSTRUCT_NODES
         + self::MEMBER_NODES
         + [
@@ -807,7 +828,11 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             }
 
             if ($node instanceof ClassMethod) {
-                $this->activeMethodAnalyses[] = new MethodAnalysis($node->name->toLowerString(), $node->isStatic());
+                $this->activeMethodAnalyses[] = new MethodAnalysis(
+                    $node->name->toLowerString(),
+                    $node->isStatic(),
+                    count($this->activeClassLikeAnalyses) + count($this->activeFunctionLikeAnalyses),
+                );
 
                 if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
                     $this->collectDocblockDependencies($this->simplePhpDocParser, $node);
@@ -1381,6 +1406,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             line:                 $classMethod->getStartLine(),
             isMagic:              $classMethod->isMagic(),
             overridableParameterNames: $this->resolveOverridableParameterNames($classMethod),
+            nestingDepth:         $methodAnalysis->nestingDepth ?? 0,
         );
 
         if ($this->withSignatures) {
@@ -1739,6 +1765,12 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         // lookup before the rarer per-type checks below.
         $nodeClass = $node::class;
 
+        // Most nesting structures are branches too; `switch` and `try` are
+        // not, and record nothing else below.
+        if (isset(self::NESTING_NODES[$nodeClass])) {
+            $this->collectNestingDepth($node);
+        }
+
         if (isset(self::COMPLEXITY_BRANCH_NODES[$nodeClass])) {
             foreach ($this->activeMethodAnalyses as $activeMethodAnalysis) {
                 $activeMethodAnalysis->cyclomaticComplexity++;
@@ -1811,6 +1843,71 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         if ($languageConstruct !== null) {
             $this->addLanguageConstruct($languageConstruct);
         }
+    }
+
+    /**
+     * Records the nesting level a control structure opens in the method it
+     * is written in. Nodes are entered in source order, so the structures
+     * that ended before this one starts are closed here instead of on leave,
+     * and the ones still open are the structures it is nested in.
+     */
+    private function collectNestingDepth(Node $node): void
+    {
+        $methodAnalysis = end($this->activeMethodAnalyses);
+
+        // An anonymous function or class written in the method has its own body.
+        if (
+            $methodAnalysis === false
+            || $methodAnalysis->scopeCount
+                !== count($this->activeClassLikeAnalyses) + count($this->activeFunctionLikeAnalyses)
+        ) {
+            return;
+        }
+
+        $start = $node->getStartFilePos();
+
+        while (
+            $methodAnalysis->openStructureEnds !== []
+            && end($methodAnalysis->openStructureEnds) < $start
+        ) {
+            array_pop($methodAnalysis->openStructureEnds);
+        }
+
+        $end = $node->getEndFilePos();
+
+        // `else if` continues the `if` it follows, as `elseif` does. It ends
+        // where that `if` ends, which spares every other `if` the token check.
+        if (
+            $node instanceof If_
+            && end($methodAnalysis->openStructureEnds) === $end
+            && $this->followsElse($node)
+        ) {
+            return;
+        }
+
+        $methodAnalysis->openStructureEnds[] = $end;
+
+        $depth = count($methodAnalysis->openStructureEnds);
+
+        if ($depth > $methodAnalysis->nestingDepth) {
+            $methodAnalysis->nestingDepth = $depth;
+        }
+    }
+
+    /**
+     * Whether the `if` is written as `else if`: nothing but whitespace and
+     * comments separates the two keywords. `else { if` and `else: if` nest.
+     */
+    private function followsElse(If_ $if): bool
+    {
+        $tokens   = $this->fileSyntaxAnalysis->tokens;
+        $position = $if->getStartTokenPos() - 1;
+
+        while (isset($tokens[$position]) && $tokens[$position]->isIgnorable()) {
+            $position--;
+        }
+
+        return isset($tokens[$position]) && $tokens[$position]->id === T_ELSE;
     }
 
     /**

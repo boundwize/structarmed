@@ -65,6 +65,10 @@ vendor/bin/structarmed init --preset=enum
 # parameter names kept by overriding methods, constructor dependency count
 vendor/bin/structarmed init --preset=solid
 
+# Measurable limits that keep methods simple: cyclomatic complexity, length,
+# parameter count, nesting depth
+vendor/bin/structarmed init --preset=kiss
+
 # Enable every preset at once
 vendor/bin/structarmed init --preset=all
 ```
@@ -136,5 +140,6 @@ return Architecture::define()
     Preset::STABILITY(),
     Preset::ENUM(),
     Preset::SOLID(),
+    Preset::KISS(),
 )
 ```

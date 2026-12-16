@@ -7,6 +7,7 @@ namespace Boundwize\StructArmed\Preset;
 use Boundwize\StructArmed\Preset\Presets\CodeQualityPreset;
 use Boundwize\StructArmed\Preset\Presets\DddPreset;
 use Boundwize\StructArmed\Preset\Presets\EnumPreset;
+use Boundwize\StructArmed\Preset\Presets\KissPreset;
 use Boundwize\StructArmed\Preset\Presets\MvcPreset;
 use Boundwize\StructArmed\Preset\Presets\PerPreset;
 use Boundwize\StructArmed\Preset\Presets\Psr12Preset;
@@ -34,6 +35,8 @@ use Boundwize\StructArmed\Preset\Presets\YagniPreset;
  *   ->withPreset(Preset::ENUM())
  *   ->withPreset(Preset::SOLID())
  *   ->withPreset(Preset::SOLID(maxExposedMethodCount: 30))
+ *   ->withPreset(Preset::KISS())
+ *   ->withPreset(Preset::KISS(maxNestingDepth: 4))
  *   ->withPresets(Preset::DDD(), Preset::MVC())
  */
 final class Preset
@@ -166,6 +169,25 @@ final class Preset
             maxExposedMethodCount:   $maxExposedMethodCount,
             maxInterfaceMethodCount: $maxInterfaceMethodCount,
             maxDependencyCount:      $maxDependencyCount,
+            sourcePaths:             $sourcePaths,
+        );
+    }
+
+    /**
+     * @param list<string>|null $sourcePaths
+     */
+    public static function KISS(
+        int $maxCyclomaticComplexity = 10,
+        int $maxMethodLength = 50,
+        int $maxParameterCount = 5,
+        int $maxNestingDepth = 3,
+        ?array $sourcePaths = null,
+    ): KissPreset {
+        return new KissPreset(
+            maxCyclomaticComplexity: $maxCyclomaticComplexity,
+            maxMethodLength:         $maxMethodLength,
+            maxParameterCount:       $maxParameterCount,
+            maxNestingDepth:         $maxNestingDepth,
             sourcePaths:             $sourcePaths,
         );
     }

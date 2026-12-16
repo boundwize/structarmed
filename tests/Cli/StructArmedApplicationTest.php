@@ -393,6 +393,11 @@ PHP);
             '    ->withPreset(Preset::SOLID());',
         ];
 
+        yield 'kiss' => [
+            ['--preset=kiss'],
+            '    ->withPreset(Preset::KISS());',
+        ];
+
         yield 'all' => [
             ['--preset=all'],
             "    ->withPresets(\n"
@@ -407,7 +412,8 @@ PHP);
             . "        Preset::CODEQUALITY(),\n"
             . "        Preset::STABILITY(),\n"
             . "        Preset::ENUM(),\n"
-            . "        Preset::SOLID()\n"
+            . "        Preset::SOLID(),\n"
+            . "        Preset::KISS()\n"
             . "    );",
         ];
     }

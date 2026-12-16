@@ -67,7 +67,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 31;
+    public const FORMAT_VERSION = 32;
 
     private readonly string $cacheDirectory;
 
@@ -1247,7 +1247,7 @@ final class AnalysisResultCache
      * FORMAT_VERSION, or a same-length reorder would load silently with
      * the wrong values.
      *
-     * @return array{string, string, bool, bool, int, int, int, bool, int, bool, list<string>}
+     * @return array{string, string, bool, bool, int, int, int, bool, int, bool, list<string>, int}
      */
     private function methodNodeToArray(MethodNode $methodNode): array
     {
@@ -1263,6 +1263,7 @@ final class AnalysisResultCache
             $methodNode->line,
             $methodNode->isMagic,
             $methodNode->overridableParameterNames,
+            $methodNode->nestingDepth,
         ];
     }
 
@@ -1350,7 +1351,7 @@ final class AnalysisResultCache
      */
     private function methodNodeFromArray(array $method): ?MethodNode
     {
-        if (count($method) !== 11 || ! array_is_list($method)) {
+        if (count($method) !== 12 || ! array_is_list($method)) {
             return null;
         }
 
@@ -1366,6 +1367,7 @@ final class AnalysisResultCache
             $line,
             $isMagic,
             $overridableParameterNames,
+            $nestingDepth,
         ] = $method;
 
         if (
@@ -1380,6 +1382,7 @@ final class AnalysisResultCache
             || ! is_int($line)
             || ! is_bool($isMagic)
             || ! $this->isStringArray($overridableParameterNames)
+            || ! is_int($nestingDepth)
         ) {
             return null;
         }
@@ -1396,6 +1399,7 @@ final class AnalysisResultCache
             line:                  $line,
             isMagic:               $isMagic,
             overridableParameterNames: array_values($overridableParameterNames),
+            nestingDepth:          $nestingDepth,
         );
     }
 
