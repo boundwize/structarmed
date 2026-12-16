@@ -76,6 +76,15 @@ use function substr;
  *     list<ClassNode|FunctionNode|AnonymousClassNode|AnonymousFunctionNode>,
  *     class-string<LayerMatcher>
  * }>
+ * @phpstan-type ClassDependencyMaps array{
+ *     dependencies: array<string, list<string>>,
+ *     inheritanceDependencies: array<string, array<string, string>>,
+ *     nonClassDependencies: array<string, list<string>>,
+ *     classLayerMap: array<string, list<string>>,
+ *     classPrimaryLayerMap: array<string, string>,
+ *     layeredClassNameMap: array<string, string>,
+ *     classNodeMap: array<string, ClassNode>
+ * }
  */
 final readonly class Analyser
 {
@@ -397,21 +406,10 @@ final readonly class Analyser
 
         $resolvedInheritedDependencies = [];
 
-        // Only a name of a class excluded from a pattern layer, or a name that
-        // matches a scanned class, by letter case alone or exactly, is ever
-        // looked up here, to tell that class from a function or constant.
-        $nonClassDependencyMap = [];
-
         // Scanned class names that some class uses as a function or constant.
         $nonClassLayeredClassNames = [];
 
         foreach ($hasRuleset ? $classNodes : [] as $classNode) {
-            if ($classNode->nonClassDependencies === []) {
-                continue;
-            }
-
-            $nonClassDependencyMap[strtolower($classNode->className)] = $classNode->nonClassDependencies;
-
             foreach ($classNode->nonClassDependencies as $nonClassDependency) {
                 if (isset($classPrimaryLayerMap[$nonClassDependency])) {
                     $nonClassLayeredClassNames[$nonClassDependency] = $nonClassDependency;
@@ -510,15 +508,7 @@ final readonly class Analyser
                     $isMemoised   = false;
                     $primaryLayer = null;
 
-                    if (
-                        ! $this->isNonClassDependency(
-                            $dependency,
-                            $classNode->className,
-                            $dependencyMap,
-                            $inheritanceDependencyMap,
-                            $nonClassDependencyMap
-                        )
-                    ) {
+                    if (! $this->isNonClassDependency($dependency, $classNode->className, $classDependencyMaps)) {
                         $scannedName  = $declaredName;
                         $primaryLayer = $classPrimaryLayerMap[$declaredName];
                     }
@@ -549,45 +539,38 @@ final readonly class Analyser
                     // are case-insensitive; a function or constant of the
                     // same name is not that class, so the outcome for such a
                     // name depends on the class using it and is not memoised.
-                    if ($excludedPatternLayers !== []) {
-                        $excludedLayers = $excludedPatternLayers[strtolower($dependency)] ?? [];
-                        $isMemoised     = $isMemoised && $excludedLayers === [];
+                    $excludedLayers = $excludedPatternLayers === []
+                        ? []
+                        : $excludedPatternLayers[strtolower($dependency)] ?? [];
+                    $isMemoised     = $isMemoised && $excludedLayers === [];
 
-                        if (
-                            $excludedLayers !== []
-                            && ! $this->isNonClassDependency(
-                                $dependency,
-                                $classNode->className,
-                                $dependencyMap,
-                                $inheritanceDependencyMap,
-                                $nonClassDependencyMap
-                            )
-                        ) {
-                            $depLayers = array_values(array_diff($depLayers, $excludedLayers));
-                        }
+                    if (
+                        $excludedLayers !== []
+                        && ! $this->isNonClassDependency($dependency, $classNode->className, $classDependencyMaps)
+                    ) {
+                        $depLayers = array_values(array_diff($depLayers, $excludedLayers));
                     }
                 }
 
-                if ($depLayers === []) {
-                    // External / unregistered dependency — not restricted.
-                    if ($isMemoised) {
-                        $allowedDependencies[$classNode->layer][$dependency] = true;
-                    }
-
-                    continue;
-                }
+                // External / unregistered dependency — not restricted.
+                $isAllowed = $depLayers === [];
 
                 // A dependency is permitted when any of its layers is the class's own
                 // layer (shared secondary layer) or is explicitly allowed, regardless
                 // of whether the dependency was scanned or resolved without a file path.
                 foreach ($depLayers as $depLayer) {
                     if ($classNode->layer === $depLayer || isset($allowedLayerMap[$depLayer])) {
-                        if ($isMemoised) {
-                            $allowedDependencies[$classNode->layer][$dependency] = true;
-                        }
-
-                        continue 2;
+                        $isAllowed = true;
+                        break;
                     }
+                }
+
+                if ($isAllowed) {
+                    if ($isMemoised) {
+                        $allowedDependencies[$classNode->layer][$dependency] = true;
+                    }
+
+                    continue;
                 }
 
                 $violatingLayer = $primaryLayer ?? $depLayers[0];
@@ -651,31 +634,53 @@ final readonly class Analyser
                 continue;
             }
 
-            foreach ($nodes as $node) {
-                if ($globalSkipPathMatcher->isSkipped($node->file)) {
+            $this->evaluateNodeKindRules(
+                $nodes,
+                $rules,
+                $globalSkipPathMatcher,
+                $ruleSkipMatchers,
+                $ruleViolationCollection
+            );
+        }
+    }
+
+    /**
+     * @param list<object> $nodes Nodes of one kind
+     * @param array<string, object> $rules Rules grouped for that node kind, by key
+     * @param array<string, SkipPathMatcher> $ruleSkipMatchers
+     * @phpstan-param list<ClassNode>|list<FunctionNode>|list<AnonymousFunctionNode>|list<AnonymousClassNode> $nodes
+     * @phpstan-param array<string, RuleInterface|FunctionRuleInterface|AnonymousFunctionRuleInterface
+     *     |AnonymousClassRuleInterface> $rules
+     */
+    private function evaluateNodeKindRules(
+        array $nodes,
+        array $rules,
+        SkipPathMatcher $globalSkipPathMatcher,
+        array $ruleSkipMatchers,
+        RuleViolationCollection $ruleViolationCollection
+    ): void {
+        foreach ($nodes as $node) {
+            if ($globalSkipPathMatcher->isSkipped($node->file)) {
+                continue;
+            }
+
+            foreach ($rules as $key => $rule) {
+                if (isset($ruleSkipMatchers[$key]) && $ruleSkipMatchers[$key]->isSkipped($node->file)) {
                     continue;
                 }
 
-                foreach ($rules as $key => $rule) {
-                    if (isset($ruleSkipMatchers[$key]) && $ruleSkipMatchers[$key]->isSkipped($node->file)) {
-                        continue;
-                    }
+                if (! $rule->appliesTo($node)) {
+                    continue;
+                }
 
-                    if (! $rule->appliesTo($node)) {
-                        continue;
-                    }
+                if ($rule instanceof MultipleRuleViolationInterface && $node instanceof ClassNode) {
+                    $violations = $rule->evaluateAll($node);
+                } else {
+                    $violation  = $rule->evaluate($node);
+                    $violations = $violation instanceof RuleViolation ? [$violation] : [];
+                }
 
-                    if ($rule instanceof MultipleRuleViolationInterface && $node instanceof ClassNode) {
-                        $violations = $rule->evaluateAll($node);
-                    } else {
-                        $violation = $rule->evaluate($node);
-                        if (! $violation instanceof RuleViolation) {
-                            continue;
-                        }
-
-                        $violations = [$violation];
-                    }
-
+                if ($violations !== []) {
                     $isFixable = $rule instanceof FixableInterface;
                     $this->addViolations($violations, $key, $isFixable, $ruleViolationCollection);
                 }
@@ -836,14 +841,7 @@ final readonly class Analyser
 
     /**
      * @param list<ClassNode> $classNodes
-     * @return array{
-     *     dependencies: array<string, list<string>>,
-     *     inheritanceDependencies: array<string, array<string, string>>,
-     *     classLayerMap: array<string, list<string>>,
-     *     classPrimaryLayerMap: array<string, string>,
-     *     layeredClassNameMap: array<string, string>,
-     *     classNodeMap: array<string, ClassNode>
-     * }
+     * @return ClassDependencyMaps
      */
     private function classDependencyMaps(
         array $classNodes,
@@ -854,6 +852,7 @@ final readonly class Analyser
             return [
                 'dependencies'            => [],
                 'inheritanceDependencies' => [],
+                'nonClassDependencies'    => [],
                 'classLayerMap'           => [],
                 'classPrimaryLayerMap'    => [],
                 'layeredClassNameMap'     => [],
@@ -863,6 +862,7 @@ final readonly class Analyser
 
         $dependencyMap            = [];
         $inheritanceDependencyMap = [];
+        $nonClassDependencyMap    = [];
         $classLayerMap            = [];
         $classPrimaryLayerMap     = [];
         $layeredClassNameMap      = [];
@@ -904,6 +904,13 @@ final readonly class Analyser
 
             $inheritanceDependencyMap[$classNameKey] = $inheritanceDependencies;
 
+            // Only a name of a class excluded from a pattern layer, or a name that
+            // matches a scanned class, by letter case alone or exactly, is ever
+            // looked up here, to tell that class from a function or constant.
+            if ($classNode->nonClassDependencies !== []) {
+                $nonClassDependencyMap[$classNameKey] = $classNode->nonClassDependencies;
+            }
+
             if ($classNode->layers !== []) {
                 $classLayerMap[$classNode->className] = $classNode->layers;
             }
@@ -917,6 +924,7 @@ final readonly class Analyser
         return [
             'dependencies'            => $dependencyMap,
             'inheritanceDependencies' => $inheritanceDependencyMap,
+            'nonClassDependencies'    => $nonClassDependencyMap,
             'classLayerMap'           => $classLayerMap,
             'classPrimaryLayerMap'    => $classPrimaryLayerMap,
             'layeredClassNameMap'     => $layeredClassNameMap,
@@ -928,20 +936,17 @@ final readonly class Analyser
      * Whether the class and the class-likes it inherits from only ever use
      * $dependency as a function or constant name.
      *
-     * @param array<string, list<string>>          $dependencyMap            Keyed by lowercase class-like name
-     * @param array<string, array<string, string>> $inheritanceDependencyMap Keyed by lowercase class-like name
-     * @param array<string, list<string>>          $nonClassDependencyMap    Keyed by lowercase class-like name
+     * @param ClassDependencyMaps $classDependencyMaps
      */
-    private function isNonClassDependency(
-        string $dependency,
-        string $className,
-        array $dependencyMap,
-        array $inheritanceDependencyMap,
-        array $nonClassDependencyMap,
-    ): bool {
-        $isNonClassDependency = false;
-        $classNameKeys        = [strtolower($className)];
-        $seen                 = [];
+    private function isNonClassDependency(string $dependency, string $className, array $classDependencyMaps): bool
+    {
+        // All three are keyed by lowercase class-like name.
+        $dependencyMap            = $classDependencyMaps['dependencies'];
+        $inheritanceDependencyMap = $classDependencyMaps['inheritanceDependencies'];
+        $nonClassDependencyMap    = $classDependencyMaps['nonClassDependencies'];
+        $isNonClassDependency     = false;
+        $classNameKeys            = [strtolower($className)];
+        $seen                     = [];
 
         while ($classNameKeys !== []) {
             $classNameKey = array_pop($classNameKeys);
@@ -1543,25 +1548,22 @@ final readonly class Analyser
             $this->collectTraitUsers($classLikeName, $usersByTrait, $visitedTraits, $composingClasses);
 
             foreach ($composingClasses as $composingClass) {
+                // The class the keyword binds to in this composing class.
                 if ($keyword === 'parent') {
-                    if ($composingClass->extends !== null) {
-                        $instantiated[strtolower($composingClass->extends)] = true;
-                    }
-
-                    continue;
+                    $boundClassName = $composingClass->extends;
+                } else {
+                    // An anonymous class has no name that could be instantiated.
+                    $boundClassName = $composingClass instanceof ClassNode ? $composingClass->className : null;
                 }
 
-                // An anonymous class has no name that could be instantiated.
-                if (! $composingClass instanceof ClassNode) {
+                if ($boundClassName === null) {
                     continue;
                 }
-
-                $composingClassKey = strtolower($composingClass->className);
 
                 if ($keyword === 'static') {
-                    $instantiatedWithDescendants[$composingClassKey] = true;
+                    $instantiatedWithDescendants[strtolower($boundClassName)] = true;
                 } else {
-                    $instantiated[$composingClassKey] = true;
+                    $instantiated[strtolower($boundClassName)] = true;
                 }
             }
         }
@@ -1617,28 +1619,37 @@ final readonly class Analyser
                 continue;
             }
 
-            foreach ($nodes as $node) {
-                $layers = [];
+            $this->applyNodeKindLayerMatchers($nodes, $supportedMatchers);
+        }
+    }
 
-                foreach ($supportedMatchers as $layerName => $layerMatcher) {
-                    if ($layerMatcher->matches($node)) {
-                        // A numeric layer name is an int as an array key.
-                        $layers[] = (string) $layerName;
-                    }
+    /**
+     * @param list<ClassNode|FunctionNode|AnonymousClassNode|AnonymousFunctionNode> $nodes Nodes of one kind
+     * @param array<string, LayerMatcher> $layerMatchers Matchers supporting that node kind
+     */
+    private function applyNodeKindLayerMatchers(array $nodes, array $layerMatchers): void
+    {
+        foreach ($nodes as $node) {
+            $layers = [];
+
+            foreach ($layerMatchers as $layerName => $layerMatcher) {
+                if ($layerMatcher->matches($node)) {
+                    // A numeric layer name is an int as an array key.
+                    $layers[] = (string) $layerName;
                 }
-
-                if ($layers === []) {
-                    continue;
-                }
-
-                foreach ($node->layers as $layer) {
-                    if (! in_array($layer, $layers, true)) {
-                        $layers[] = $layer;
-                    }
-                }
-
-                $node->setLayers($layers[0], $layers);
             }
+
+            if ($layers === []) {
+                continue;
+            }
+
+            foreach ($node->layers as $layer) {
+                if (! in_array($layer, $layers, true)) {
+                    $layers[] = $layer;
+                }
+            }
+
+            $node->setLayers($layers[0], $layers);
         }
     }
 
