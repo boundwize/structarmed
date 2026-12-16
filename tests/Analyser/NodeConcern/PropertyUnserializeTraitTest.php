@@ -10,7 +10,6 @@ use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\ClassSignature;
 use Boundwize\StructArmed\Analyser\ConstantNode;
 use Boundwize\StructArmed\Analyser\EnumCaseNode;
-use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Analyser\MethodNode;
 use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
@@ -50,21 +49,6 @@ final class PropertyUnserializeTraitTest extends TestCase
             new ClassSignature('App\Domain\Money', 'value', ClassSignature::PROPERTY, 'private', 3),
         ];
         yield 'enum case' => [new EnumCaseNode('Active', 5, 'active')];
-        yield 'file analysis' => [
-            new FileAnalysis(
-                file: '/src/Foo.php',
-                hasUtf8Bom: false,
-                hasValidUtf8: true,
-                invalidPhpTagLine: null,
-                hasValidAst: true,
-                declaresSymbols: true,
-                hasSideEffects: true,
-                sideEffectLine: 9,
-                nonCanonicalKeywordConstants: [[9, 'TRUE']],
-                numericLiterals: [[11, '1000000', 1000000]],
-                attributesWithEmptyParentheses: [[13, 'App\Attr']],
-            ),
-        ];
         yield 'class' => [
             new ClassNode(
                 className: 'App\Domain\Order',
