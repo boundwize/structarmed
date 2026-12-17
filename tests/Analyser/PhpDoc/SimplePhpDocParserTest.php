@@ -253,6 +253,12 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'class named like a range bound after a range' => ['array<int<0, max>, Max>', ['Max']];
         yield 'class named like a range bound beside a range' => ['int<min, max>|Min|list<max>', ['Min', 'max']];
         yield 'class constant as a range bound' => ['int<Limit::LOW, max>', ['Limit']];
+        yield 'constant of a class named like a range bound as the upper bound' => ['int<min, Max::LIMIT>', ['Max']];
+        yield 'constant of a class named like a range bound as the lower bound' => ['int<Min::LIMIT, max>', ['Min']];
+        yield 'constants of classes named like range bounds as both bounds' => [
+            'int<min::LOW, max::HIGH>|int<min, max>',
+            ['min', 'max'],
+        ];
         yield 'class named like a keyword' => ['Resource', ['Resource']];
         yield 'uppercase class named like a keyword' => ['NUMBER', ['NUMBER']];
         yield 'classes named like keywords in a union' => [

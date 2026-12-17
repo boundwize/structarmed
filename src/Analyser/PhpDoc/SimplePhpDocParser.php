@@ -735,7 +735,12 @@ final readonly class SimplePhpDocParser
                 ! isset($names[$name])
                 && ! isset($templates[$name])
                 && ! isset(self::KEYWORDS[strtolower($name)])
-                && ($rangeDepth !== strlen($closers) || ! isset(self::RANGE_BOUNDS[strtolower($name)]))
+                && (
+                    $rangeDepth !== strlen($closers)
+                    || ! isset(self::RANGE_BOUNDS[strtolower($name)])
+                    // `int<min, Max::LIMIT>`: the class-like of a constant is no bound.
+                    || substr($docblock, $position + strlen($word), 2) === '::'
+                )
                 // `\App\Status::ACTIVE`: the word is the constant name.
                 && substr($docblock, $position - 2, 2) !== '::'
                 && preg_match(self::RELATIVE_NAME_PATTERN, $name) === 1
