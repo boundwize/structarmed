@@ -246,6 +246,24 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'simple name before multiline intersection' => ["User\n * & Owner", ['User', 'Owner']];
         yield 'scalar before multiline union' => ["string\n * | User", ['User']];
         yield 'array before multiline union' => ["User[]\n * | Admin", ['User', 'Admin']];
+        yield 'class named like a range bound' => ['Max', ['Max']];
+        yield 'lowercase class named like a range bound' => ['min', ['min']];
+        yield 'classes named like range bounds in a union' => ['Min|Max', ['Min', 'Max']];
+        yield 'class named like a range bound in a generic' => ['list<Max>', ['Max']];
+        yield 'class named like a range bound after a range' => ['array<int<0, max>, Max>', ['Max']];
+        yield 'class named like a range bound beside a range' => ['int<min, max>|Min|list<max>', ['Min', 'max']];
+        yield 'class constant as a range bound' => ['int<Limit::LOW, max>', ['Limit']];
+        yield 'class named like a keyword' => ['Resource', ['Resource']];
+        yield 'uppercase class named like a keyword' => ['NUMBER', ['NUMBER']];
+        yield 'classes named like keywords in a union' => [
+            'Integer|Boolean|Double|Number|Numeric|Scalar|Resource|Noreturn|Not',
+            ['Integer', 'Boolean', 'Double', 'Number', 'Numeric', 'Scalar', 'Resource', 'Noreturn', 'Not'],
+        ];
+        yield 'class named like a keyword in a generic' => [
+            'list<Resource>|array<integer, Number>',
+            ['Resource', 'Number'],
+        ];
+        yield 'class named like a keyword after the negation' => ['not Not', ['Not']];
 
         // nothing to find
         yield 'keywords' => [
@@ -254,8 +272,16 @@ final class SimplePhpDocParserTest extends TestCase
             [],
         ];
         yield 'keywords in any case' => ['INT|String|NULL|Static', []];
+        yield 'lowercase keywords a class-like can be named like' => [
+            'array<integer, boolean>|list<resource>|callable(number...): scalar',
+            [],
+        ];
         yield 'hyphenated keywords' => ['class-string|non-empty-list<positive-int>|array-key', []];
         yield 'integer range bounds' => ['int<min, max>', []];
+        yield 'integer range bounds in any case' => ['INT<Min, MAX>', []];
+        yield 'integer range with one bound' => ['int<0, max>|int<min, 0>', []];
+        yield 'integer range after a space in a generic' => ['list<int <min, max>>', []];
+        yield 'nested integer ranges' => ['array<int<min, max>, list<int<0, max>>>', []];
         yield 'variable in a conditional' => ['($flag is not null ? int : string)', []];
         yield 'doubled separator in a relative name' => ['Acme\\\\User', []];
         yield 'separator after a relative name' => ['Acme\\', []];
@@ -691,6 +717,19 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'fully qualified ignores the imports' => ['\User|\ORM\Entity', 'App', $aliases, ['User', 'ORM\Entity']];
         yield 'same class by two spellings' => ['User|\Acme\Entity\User', 'App', $aliases, ['Acme\Entity\User']];
         yield 'keyword in a namespace' => ['string|self|list<int>', 'App', $aliases, []];
+
+        $resource = ['resource' => 'Acme\Http\Resource'];
+
+        yield 'class named like a keyword' => ['Resource', 'App', [], ['App\Resource']];
+        yield 'imported class named like a keyword' => ['Resource', 'App', $resource, ['Acme\Http\Resource']];
+        yield 'lowercase keyword of an imported class' => ['resource', 'App', $resource, ['Acme\Http\Resource']];
+        yield 'lowercase keyword of an imported class in a generic' => [
+            'list<resource>|number',
+            'App',
+            $resource,
+            ['Acme\Http\Resource'],
+        ];
+        yield 'lowercase keyword beside other imports' => ['resource|list<number>', 'App', $aliases, []];
         yield 'mixed' => [
             'array<string, Bar|ORM\Entity|\Acme\Baz>',
             'App',
