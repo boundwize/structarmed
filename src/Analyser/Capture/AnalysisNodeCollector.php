@@ -1340,6 +1340,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $functionLike instanceof Function_
                 ? $this->resolveFunctionDeclarationName($functionLike)
                 : $this->innermostActiveFunctionName(),
+            count($this->activeClassLikeAnalyses) + count($this->activeFunctionLikeAnalyses) + 1,
         );
 
         $this->activeFunctionLikeAnalyses[] = $functionLikeAnalysis;
@@ -1836,31 +1837,36 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * Records the nesting level a control structure opens in the method it
-     * is written in. Nodes are entered in source order, so the structures
-     * that ended before this one starts are closed here instead of on leave,
-     * and the ones still open are the structures it is nested in.
+     * Records the nesting level a control structure opens in the body it is
+     * written in: a method, a named function, or an anonymous function. Nodes
+     * are entered in source order, so the structures that ended before this
+     * one starts are closed here instead of on leave, and the ones still open
+     * are the structures it is nested in.
      */
     private function collectNestingDepth(Node $node): void
     {
-        $methodAnalysis = $this->activeMethodAnalyses[count($this->activeMethodAnalyses) - 1] ?? null;
+        $functionLikeCount = count($this->activeFunctionLikeAnalyses);
+        $scopeCount        = count($this->activeClassLikeAnalyses) + $functionLikeCount;
+        $bodyAnalysis      = $this->activeMethodAnalyses[count($this->activeMethodAnalyses) - 1] ?? null;
 
-        // An anonymous function or class written in the method has its own body.
-        if (
-            $methodAnalysis === null
-            || $methodAnalysis->scopeCount
-                !== count($this->activeClassLikeAnalyses) + count($this->activeFunctionLikeAnalyses)
-        ) {
-            return;
+        // An anonymous function or class written in the method has its own
+        // body, and so has a function-like outside any method.
+        if ($bodyAnalysis?->scopeCount !== $scopeCount) {
+            $bodyAnalysis = $this->activeFunctionLikeAnalyses[$functionLikeCount - 1] ?? null;
+
+            // Top-level code, or a property hook of a class declared in a function.
+            if ($bodyAnalysis?->scopeCount !== $scopeCount) {
+                return;
+            }
         }
 
         $start = $node->getStartFilePos();
 
         while (
-            $methodAnalysis->openStructureEnd !== null
-            && $methodAnalysis->openStructureEnd < $start
+            $bodyAnalysis->openStructureEnd !== null
+            && $bodyAnalysis->openStructureEnd < $start
         ) {
-            $methodAnalysis->openStructureEnd = array_pop($methodAnalysis->openStructureEnds);
+            $bodyAnalysis->openStructureEnd = array_pop($bodyAnalysis->openStructureEnds);
         }
 
         $end = $node->getEndFilePos();
@@ -1869,22 +1875,22 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         // where that `if` ends, which spares every other `if` the token check.
         if (
             $node instanceof If_
-            && $methodAnalysis->openStructureEnd === $end
+            && $bodyAnalysis->openStructureEnd === $end
             && $this->followsElse($node)
         ) {
             return;
         }
 
-        if ($methodAnalysis->openStructureEnd !== null) {
-            $methodAnalysis->openStructureEnds[] = $methodAnalysis->openStructureEnd;
+        if ($bodyAnalysis->openStructureEnd !== null) {
+            $bodyAnalysis->openStructureEnds[] = $bodyAnalysis->openStructureEnd;
         }
 
-        $methodAnalysis->openStructureEnd = $end;
+        $bodyAnalysis->openStructureEnd = $end;
 
-        $depth = count($methodAnalysis->openStructureEnds) + 1;
+        $depth = count($bodyAnalysis->openStructureEnds) + 1;
 
-        if ($depth > $methodAnalysis->nestingDepth) {
-            $methodAnalysis->nestingDepth = $depth;
+        if ($depth > $bodyAnalysis->nestingDepth) {
+            $bodyAnalysis->nestingDepth = $depth;
         }
     }
 
@@ -2534,6 +2540,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 layers:               $layers,
                 isConditional: ! isset($this->fileReferenceAnalysis->declaredFunctions[strtolower($functionName)]),
                 attributes: $this->collectAttributes($functionLike),
+                nestingDepth:         $functionLikeAnalysis->nestingDepth,
             );
 
             return;
@@ -2566,6 +2573,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             layers:                $layers,
             requiresObjectBinding: $functionLikeAnalysis->requiresObjectBinding,
             attributes: $this->collectAttributes($functionLike),
+            nestingDepth:          $functionLikeAnalysis->nestingDepth,
         );
     }
 

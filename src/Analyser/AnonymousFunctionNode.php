@@ -46,6 +46,10 @@ final class AnonymousFunctionNode
      * @param bool         $requiresObjectBinding Whether this anonymous function is directly bound to an object;
      *                                            such an anonymous function cannot be declared static
      * @param list<string> $attributes Fully-qualified attribute names on this declaration
+     * @param int          $nestingDepth          Deepest level of control structures (`if`, loops, `switch`,
+     *                                            `try`) nested in the body; 0 without any, as for every
+     *                                            arrow function. An anonymous function or class written
+     *                                            in the body is not counted.
      */
     public function __construct(
         public readonly string $file,
@@ -67,6 +71,7 @@ final class AnonymousFunctionNode
         array $layers = [],
         public readonly bool $requiresObjectBinding = false,
         public readonly array $attributes = [],
+        public readonly int $nestingDepth = 0,
     ) {
         $this->layers = $layers ?: array_filter([$this->layer]);
     }

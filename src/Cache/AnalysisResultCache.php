@@ -67,7 +67,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 32;
+    public const FORMAT_VERSION = 33;
 
     private readonly string $cacheDirectory;
 
@@ -758,14 +758,16 @@ final class AnalysisResultCache
             $functionNode->superglobals,
             $functionNode->languageConstructs,
             $functionNode->layers,
+            $functionNode->nestingDepth,
         );
     }
 
     /**
      * The fields FunctionNode and AnonymousFunctionNode share. The file is
      * not stored: the payload belongs to one file, known when loading. Empty
-     * lists — the common case for a closure — are left out and default on
-     * load, which keeps the many small function-like entries small.
+     * lists and a nesting depth of 0 — the common case for a closure — are
+     * left out and default on load, which keeps the many small function-like
+     * entries small.
      *
      * @param list<string> $dependencies
      * @param string[]     $functionCalls
@@ -786,6 +788,7 @@ final class AnalysisResultCache
         array $superglobals,
         array $languageConstructs,
         array $layers,
+        int $nestingDepth,
     ): array {
         $body = [
             'line'                 => $line,
@@ -808,6 +811,10 @@ final class AnalysisResultCache
             if ($list !== []) {
                 $body[$key] = array_values($list);
             }
+        }
+
+        if ($nestingDepth !== 0) {
+            $body['nestingDepth'] = $nestingDepth;
         }
 
         return $body;
@@ -861,6 +868,7 @@ final class AnalysisResultCache
                 layers:               $body['layers'],
                 isConditional:        $isConditional,
                 attributes: array_values($attributes),
+                nestingDepth:         $body['nestingDepth'],
             );
         }
 
@@ -892,6 +900,7 @@ final class AnalysisResultCache
             $anonymousFunctionNode->superglobals,
             $anonymousFunctionNode->languageConstructs,
             $anonymousFunctionNode->layers,
+            $anonymousFunctionNode->nestingDepth,
         );
     }
 
@@ -959,6 +968,7 @@ final class AnalysisResultCache
                 layers:                $body['layers'],
                 requiresObjectBinding: $requiresObjectBinding,
                 attributes: array_values($attributes),
+                nestingDepth:          $body['nestingDepth'],
             );
         }
 
@@ -981,7 +991,8 @@ final class AnalysisResultCache
      *     functionCalls: list<string>,
      *     superglobals: list<string>,
      *     languageConstructs: list<string>,
-     *     layers: list<string>
+     *     layers: list<string>,
+     *     nestingDepth: int
      * }|null
      */
     private function functionLikeBodyFromArray(array $node, string $file): ?array
@@ -997,6 +1008,7 @@ final class AnalysisResultCache
         $superglobals         = $node['superglobals'] ?? [];
         $languageConstructs   = $node['languageConstructs'] ?? [];
         $layers               = $node['layers'] ?? [];
+        $nestingDepth         = $node['nestingDepth'] ?? 0;
 
         if (
             ! is_int($line)
@@ -1010,6 +1022,7 @@ final class AnalysisResultCache
             || ! $this->isStringArray($superglobals)
             || ! $this->isStringArray($languageConstructs)
             || ! $this->isStringArray($layers)
+            || ! is_int($nestingDepth)
         ) {
             return null;
         }
@@ -1027,6 +1040,7 @@ final class AnalysisResultCache
             'superglobals'         => array_values($superglobals),
             'languageConstructs'   => array_values($languageConstructs),
             'layers'               => array_values($layers),
+            'nestingDepth'         => $nestingDepth,
         ];
     }
 
