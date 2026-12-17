@@ -32,6 +32,8 @@ use Boundwize\StructArmed\Rule\AnonymousClassRuleInterface;
 use Boundwize\StructArmed\Rule\AnonymousFunctionRuleInterface;
 use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
 use Boundwize\StructArmed\Rule\FunctionRuleInterface;
+use Boundwize\StructArmed\Rule\MultipleProjectRuleViolationInterface;
+use Boundwize\StructArmed\Rule\MultipleRuleViolationInterface;
 use Boundwize\StructArmed\Rule\RuleInterface;
 use Boundwize\StructArmed\Rule\Rules\Class_\AnonymousClassMayNotHaveEmptyParenthesesRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\ApiMayNotExposeInternalRule;
@@ -8754,6 +8756,178 @@ PHP,
         $classNames = array_map(static fn(RuleViolation $violation): string => $violation->className, $violations);
         sort($classNames);
         $this->assertSame(['Forbidden\\FullCall', 'Forbidden\\ShortCall'], $classNames);
+    }
+
+    public function testEvaluatesClassRuleImplementingOnlyMultipleRuleViolationInterface(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/Order.php' => <<<'PHP'
+                <?php
+                namespace App;
+                final class Order
+                {
+                    public function place(): void
+                    {
+                    }
+
+                    public function cancel(): void
+                    {
+                    }
+                }
+
+                PHP,
+        ]);
+
+        $rule = new class implements MultipleRuleViolationInterface {
+            public function appliesTo(ClassNode $classNode): bool
+            {
+                return true;
+            }
+
+            /** @return list<RuleViolation> */
+            public function evaluateAll(ClassNode $classNode): array
+            {
+                $violations = [];
+
+                foreach ($classNode->methods as $method) {
+                    $violations[] = new RuleViolation(
+                        message:    'Method [' . $method->name . ']',
+                        file:       $classNode->file,
+                        line:       $method->line,
+                        className:  $classNode->className,
+                        layer:      $classNode->layer,
+                        methodName: $method->name,
+                    );
+                }
+
+                return $violations;
+            }
+        };
+
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->rule('source.methods', $rule);
+
+        $violations = (new Analyser($basePath))->analyse($architecture, [], null, AnalyserOptions::sequential());
+
+        $this->assertSame(
+            ['Method [place]', 'Method [cancel]'],
+            array_map(
+                static fn (RuleViolation $ruleViolation): string => $ruleViolation->message,
+                $violations->forRule('source.methods')
+            )
+        );
+    }
+
+    public function testEvaluatesMultipleRuleViolationInterfaceTogetherWithAnotherNodeKindInterface(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/Order.php'   => <<<'PHP'
+                <?php
+                namespace App;
+                final class Order
+                {
+                    public function place(): void
+                    {
+                    }
+                }
+
+                PHP,
+            'src/helpers.php' => <<<'PHP'
+                <?php
+                namespace App;
+                function helper(): void
+                {
+                }
+
+                PHP,
+        ]);
+
+        $rule = new class implements MultipleRuleViolationInterface, FunctionRuleInterface {
+            public function appliesTo(ClassNode|FunctionNode $node): bool
+            {
+                return true;
+            }
+
+            /** @return list<RuleViolation> */
+            public function evaluateAll(ClassNode $classNode): array
+            {
+                return [
+                    new RuleViolation(
+                        'Class [' . $classNode->className . ']',
+                        $classNode->file,
+                        1,
+                        $classNode->className
+                    ),
+                ];
+            }
+
+            public function evaluate(FunctionNode $functionNode): RuleViolation
+            {
+                return new RuleViolation(
+                    'Function [' . $functionNode->functionName . ']',
+                    $functionNode->file,
+                    1,
+                    $functionNode->functionName
+                );
+            }
+        };
+
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->rule('source.nodes', $rule);
+
+        $violations = (new Analyser($basePath))->analyse($architecture, [], null, AnalyserOptions::sequential());
+
+        $this->assertSame(
+            ['Class [App\Order]', 'Function [App\helper]'],
+            array_map(
+                static fn (RuleViolation $ruleViolation): string => $ruleViolation->message,
+                $violations->forRule('source.nodes')
+            )
+        );
+    }
+
+    public function testEvaluatesProjectRuleImplementingOnlyMultipleProjectRuleViolationInterface(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/Order.php' => <<<'PHP'
+                <?php
+                namespace App;
+                final class Order
+                {
+                }
+
+                PHP,
+        ]);
+
+        $rule = new class implements MultipleProjectRuleViolationInterface {
+            /** @return list<RuleViolation> */
+            public function evaluateProjectAll(
+                string $basePath,
+                Architecture $architecture,
+                array $skipPaths = []
+            ): array {
+                return [
+                    new RuleViolation('First project violation', $basePath . '/composer.json', 1, ''),
+                    new RuleViolation('Second project violation', $basePath . '/composer.json', 2, ''),
+                ];
+            }
+        };
+
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->rule('project.multiple', $rule);
+
+        $violations = (new Analyser($basePath))->analyse($architecture, [], null, AnalyserOptions::sequential());
+
+        $this->assertSame(
+            ['First project violation', 'Second project violation'],
+            array_map(
+                static fn (RuleViolation $ruleViolation): string => $ruleViolation->message,
+                $violations->forRule('project.multiple')
+            )
+        );
     }
 
     /** @param array<string, string> $files */

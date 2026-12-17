@@ -54,15 +54,15 @@ final class MustDeclarePropertyVisibilityRuleTest extends TestCase
         $this->assertSame('status', $violations[0]->propertyName);
     }
 
-    public function testEvaluateReturnsFirstViolation(): void
+    public function testEvaluateAllReturnsEveryViolation(): void
     {
         $mustDeclarePropertyVisibilityRule = new MustDeclarePropertyVisibilityRule('Source');
 
-        $violation = $mustDeclarePropertyVisibilityRule->evaluate($this->makeNode([
+        $violations = $mustDeclarePropertyVisibilityRule->evaluateAll($this->makeNode([
             new PropertyNode(name: 'status', visibility: 'public', hasExplicitVisibility: false),
         ]));
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
+        $this->assertCount(1, $violations);
     }
 
     public function testIsFixable(): void

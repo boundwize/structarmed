@@ -165,7 +165,7 @@ final readonly class Analyser
 
             // Grouped per node kind here so the evaluation loop below matches
             // rules to nodes without re-checking interfaces per node × rule.
-            if ($rule instanceof RuleInterface) {
+            if ($rule instanceof RuleInterface || $rule instanceof MultipleRuleViolationInterface) {
                 $nodeRules[$key]      = $rule;
                 $classNodeRules[$key] = $rule;
             }
@@ -215,7 +215,7 @@ final readonly class Analyser
                 continue;
             }
 
-            if (! $rule instanceof ProjectRuleInterface) {
+            if (! $rule instanceof ProjectRuleInterface && ! $rule instanceof MultipleProjectRuleViolationInterface) {
                 continue;
             }
 
@@ -361,7 +361,6 @@ final readonly class Analyser
         }
 
         $nodeRuleGroups = [
-            [$classNodes, $classNodeRules],
             [$extractionResult->functionNodes, $functionNodeRules],
             [$extractionResult->anonymousFunctionNodes, $anonymousFunctionNodeRules],
             [$extractionResult->anonymousClassNodes, $anonymousClassNodeRules],
@@ -437,6 +436,13 @@ final readonly class Analyser
         // rule only sees the node kind whose interface it implements, so each
         // node collection is paired with the rules grouped for its kind above.
         try {
+            $this->evaluateClassNodeRules(
+                $classNodes,
+                $classNodeRules,
+                $globalSkipPathMatcher,
+                $ruleSkipMatchers,
+                $ruleViolationCollection
+            );
             $this->evaluateNodeRules(
                 $nodeRuleGroups,
                 $globalSkipPathMatcher,
@@ -610,17 +616,62 @@ final readonly class Analyser
     }
 
     /**
-     * Evaluates each node collection against the rules grouped for its node
-     * kind, in a single evaluation implementation: all four rule interfaces
-     * share the appliesTo()/evaluate() method names, and a rule only receives
-     * the node kind whose interface it implements.
+     * Evaluates the class nodes against the class rules. A rule implementing
+     * MultipleRuleViolationInterface reports through evaluateAll(), every
+     * other one through evaluate().
+     *
+     * @param list<ClassNode> $classNodes
+     * @param array<string, RuleInterface|MultipleRuleViolationInterface> $rules Class rules, by key
+     * @param array<string, SkipPathMatcher> $ruleSkipMatchers
+     */
+    private function evaluateClassNodeRules(
+        array $classNodes,
+        array $rules,
+        SkipPathMatcher $globalSkipPathMatcher,
+        array $ruleSkipMatchers,
+        RuleViolationCollection $ruleViolationCollection
+    ): void {
+        foreach ($classNodes as $classNode) {
+            if ($globalSkipPathMatcher->isSkipped($classNode->file)) {
+                continue;
+            }
+
+            foreach ($rules as $key => $rule) {
+                if (isset($ruleSkipMatchers[$key]) && $ruleSkipMatchers[$key]->isSkipped($classNode->file)) {
+                    continue;
+                }
+
+                if (! $rule->appliesTo($classNode)) {
+                    continue;
+                }
+
+                if ($rule instanceof MultipleRuleViolationInterface) {
+                    $violations = $rule->evaluateAll($classNode);
+                } else {
+                    $violation  = $rule->evaluate($classNode);
+                    $violations = $violation instanceof RuleViolation ? [$violation] : [];
+                }
+
+                if ($violations !== []) {
+                    $isFixable = $rule instanceof FixableInterface;
+                    $this->addViolations($violations, $key, $isFixable, $ruleViolationCollection);
+                }
+            }
+        }
+    }
+
+    /**
+     * Evaluates each function-like and anonymous class node collection
+     * against the rules grouped for its node kind, in a single evaluation
+     * implementation: their rule interfaces share the appliesTo()/evaluate()
+     * method names, and a rule only receives the node kind whose interface it
+     * implements.
      *
      * @param list<array{0: list<object>, 1: array<string, object>}> $nodeGroups
      * @param array<string, SkipPathMatcher> $ruleSkipMatchers
      * @phpstan-param list<array{
-     *     0: list<ClassNode>|list<FunctionNode>|list<AnonymousFunctionNode>|list<AnonymousClassNode>,
-     *     1: array<string, RuleInterface|FunctionRuleInterface|AnonymousFunctionRuleInterface
-     *         |AnonymousClassRuleInterface>
+     *     0: list<FunctionNode>|list<AnonymousFunctionNode>|list<AnonymousClassNode>,
+     *     1: array<string, FunctionRuleInterface|AnonymousFunctionRuleInterface|AnonymousClassRuleInterface>
      * }> $nodeGroups
      */
     private function evaluateNodeRules(
@@ -648,8 +699,8 @@ final readonly class Analyser
      * @param list<object> $nodes Nodes of one kind
      * @param array<string, object> $rules Rules grouped for that node kind, by key
      * @param array<string, SkipPathMatcher> $ruleSkipMatchers
-     * @phpstan-param list<ClassNode>|list<FunctionNode>|list<AnonymousFunctionNode>|list<AnonymousClassNode> $nodes
-     * @phpstan-param array<string, RuleInterface|FunctionRuleInterface|AnonymousFunctionRuleInterface
+     * @phpstan-param list<FunctionNode>|list<AnonymousFunctionNode>|list<AnonymousClassNode> $nodes
+     * @phpstan-param array<string, FunctionRuleInterface|AnonymousFunctionRuleInterface
      *     |AnonymousClassRuleInterface> $rules
      */
     private function evaluateNodeKindRules(
@@ -673,16 +724,11 @@ final readonly class Analyser
                     continue;
                 }
 
-                if ($rule instanceof MultipleRuleViolationInterface && $node instanceof ClassNode) {
-                    $violations = $rule->evaluateAll($node);
-                } else {
-                    $violation  = $rule->evaluate($node);
-                    $violations = $violation instanceof RuleViolation ? [$violation] : [];
-                }
+                $violation = $rule->evaluate($node);
 
-                if ($violations !== []) {
+                if ($violation instanceof RuleViolation) {
                     $isFixable = $rule instanceof FixableInterface;
-                    $this->addViolations($violations, $key, $isFixable, $ruleViolationCollection);
+                    $this->addViolations([$violation], $key, $isFixable, $ruleViolationCollection);
                 }
             }
         }

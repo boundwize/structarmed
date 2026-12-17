@@ -7,7 +7,6 @@ namespace Boundwize\StructArmed\Tests\Rule\Method;
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\MethodNode;
 use Boundwize\StructArmed\Rule\Rules\Method\MustHaveReturnTypeRule;
-use Boundwize\StructArmed\Rule\RuleViolation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -55,7 +54,7 @@ final class MustHaveReturnTypeRuleTest extends TestCase
             $this->method('getName', hasReturnType: true),
         ]);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $mustHaveReturnTypeRule->evaluate($classNode));
+        $this->assertSame([], $mustHaveReturnTypeRule->evaluateAll($classNode));
     }
 
     public function testViolatesWhenPublicMethodMissingReturnType(): void
@@ -65,10 +64,10 @@ final class MustHaveReturnTypeRuleTest extends TestCase
             $this->method('handle', hasReturnType: false),
         ]);
 
-        $violation = $mustHaveReturnTypeRule->evaluate($classNode);
+        $violations = $mustHaveReturnTypeRule->evaluateAll($classNode);
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertStringContainsString('handle', $violation->message);
+        $this->assertCount(1, $violations);
+        $this->assertStringContainsString('handle', $violations[0]->message);
     }
 
     public function testIgnoresConstructor(): void
@@ -79,7 +78,7 @@ final class MustHaveReturnTypeRuleTest extends TestCase
         ]);
 
         // Constructor missing return type should NOT trigger violation
-        $this->assertNotInstanceOf(RuleViolation::class, $mustHaveReturnTypeRule->evaluate($classNode));
+        $this->assertSame([], $mustHaveReturnTypeRule->evaluateAll($classNode));
     }
 
     public function testIgnoresDestructor(): void
@@ -89,7 +88,7 @@ final class MustHaveReturnTypeRuleTest extends TestCase
             $this->method('__destruct', hasReturnType: false),
         ]);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $mustHaveReturnTypeRule->evaluate($classNode));
+        $this->assertSame([], $mustHaveReturnTypeRule->evaluateAll($classNode));
     }
 
     public function testIgnoresConstructorAndDestructorRegardlessOfCase(): void
@@ -101,7 +100,7 @@ final class MustHaveReturnTypeRuleTest extends TestCase
         ]);
 
         // PHP method names are case-insensitive, so these are still ctor/dtor
-        $this->assertNotInstanceOf(RuleViolation::class, $mustHaveReturnTypeRule->evaluate($classNode));
+        $this->assertSame([], $mustHaveReturnTypeRule->evaluateAll($classNode));
     }
 
     public function testIgnoresPrivateMethods(): void
@@ -111,7 +110,7 @@ final class MustHaveReturnTypeRuleTest extends TestCase
             $this->method('helper', hasReturnType: false, visibility: 'private'),
         ]);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $mustHaveReturnTypeRule->evaluate($classNode));
+        $this->assertSame([], $mustHaveReturnTypeRule->evaluateAll($classNode));
     }
 
     public function testIgnoresProtectedMethods(): void
@@ -121,7 +120,7 @@ final class MustHaveReturnTypeRuleTest extends TestCase
             $this->method('helper', hasReturnType: false, visibility: 'protected'),
         ]);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $mustHaveReturnTypeRule->evaluate($classNode));
+        $this->assertSame([], $mustHaveReturnTypeRule->evaluateAll($classNode));
     }
 
     public function testDoesNotApplyToWrongLayer(): void

@@ -55,7 +55,6 @@ final class MaxMethodNestingDepthRuleTest extends TestCase
         $classNode                 = $this->makeNode(['flat' => [0, 10], 'below' => [2, 20], 'atLimit' => [3, 30]]);
 
         $this->assertTrue($maxMethodNestingDepthRule->appliesTo($classNode));
-        $this->assertNotInstanceOf(RuleViolation::class, $maxMethodNestingDepthRule->evaluate($classNode));
         $this->assertSame([], $maxMethodNestingDepthRule->evaluateAll($classNode));
     }
 
@@ -83,7 +82,6 @@ final class MaxMethodNestingDepthRuleTest extends TestCase
         $this->assertSame('/fake.php', $violations[0]->file);
         $this->assertSame('App\\OrderService', $violations[0]->className);
         $this->assertSame('Source', $violations[0]->layer);
-        $this->assertEquals($violations[0], $maxMethodNestingDepthRule->evaluate($classNode));
     }
 
     public function testHonoursACustomLimit(): void
@@ -98,10 +96,10 @@ final class MaxMethodNestingDepthRuleTest extends TestCase
     public function testFallsBackToTheClassLineForAMethodWithoutOne(): void
     {
         $maxMethodNestingDepthRule = new MaxMethodNestingDepthRule(layer: 'Source', maxDepth: 1);
-        $violation                 = $maxMethodNestingDepthRule->evaluate($this->makeNode(['import' => [2, 0]]));
+        $violations                = $maxMethodNestingDepthRule->evaluateAll($this->makeNode(['import' => [2, 0]]));
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertSame(7, $violation->line);
+        $this->assertCount(1, $violations);
+        $this->assertSame(7, $violations[0]->line);
     }
 
     public function testDoesNotApplyToAnotherLayer(): void

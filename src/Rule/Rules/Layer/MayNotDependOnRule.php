@@ -33,13 +33,6 @@ final class MayNotDependOnRule extends AbstractLayerAwareRule implements Multipl
         return $classNode->isInLayer($this->from);
     }
 
-    public function evaluate(ClassNode $classNode): ?RuleViolation
-    {
-        $violations = $this->evaluateAll($classNode);
-
-        return $violations[0] ?? null;
-    }
-
     /**
      * @return RuleViolation[]
      */

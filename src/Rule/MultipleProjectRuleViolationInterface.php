@@ -6,10 +6,13 @@ namespace Boundwize\StructArmed\Rule;
 
 use Boundwize\StructArmed\Architecture;
 
-interface MultipleProjectRuleViolationInterface extends ProjectRuleInterface
+interface MultipleProjectRuleViolationInterface
 {
     /**
-     * @param list<string> $skipPaths
+     * Evaluate this rule against the project as a whole.
+     * Returns every RuleViolation found, an empty list if it passes.
+     *
+     * @param list<string> $skipPaths Paths to exclude from evaluation (absolute or relative to $basePath)
      * @return list<RuleViolation>
      */
     public function evaluateProjectAll(

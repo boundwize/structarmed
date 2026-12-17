@@ -12,6 +12,8 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function array_column;
+
 #[CoversClass(EnumCaseNode::class)]
 #[CoversClass(EnumCaseNameMustBePascalCaseRule::class)]
 final class EnumCaseNameMustBePascalCaseRuleTest extends TestCase
@@ -27,16 +29,15 @@ final class EnumCaseNameMustBePascalCaseRuleTest extends TestCase
         ));
     }
 
-    public function testEvaluateReturnsFirstViolation(): void
+    public function testEvaluateAllReturnsEveryViolation(): void
     {
         $enumCaseNameMustBePascalCaseRule = new EnumCaseNameMustBePascalCaseRule('Source');
 
-        $violation = $enumCaseNameMustBePascalCaseRule->evaluate(
+        $violations = $enumCaseNameMustBePascalCaseRule->evaluateAll(
             $this->makeNode([new EnumCaseNode('draft'), new EnumCaseNode('published')])
         );
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertSame(1, $violation->line);
+        $this->assertSame([1, 1], array_column($violations, 'line'));
     }
 
     #[DataProvider('pascalCaseNameProvider')]
