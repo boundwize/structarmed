@@ -79,7 +79,7 @@ final class KissPresetAnalysisTest extends TestCase
                 }
             }
 
-            // if: the three levels of the anonymous function are its own, one level over
+            // if: the three levels of the anonymous function are its own
             public function anonymousFunction(array $rows): void
             {
                 if ($rows !== []) {
@@ -113,31 +113,6 @@ final class KissPresetAnalysisTest extends TestCase
             }
         }
 
-        // foreach > if > while: one level over; the level of the arrow function's closure is its own
-        function over(array $rows): int
-        {
-            $count = 0;
-
-            foreach ($rows as $row) {
-                if ($row > 0) {
-                    while ($row > 0) {
-                        $count += array_sum(array_map(
-                            static fn (int $item): int => (static function () use ($item): int {
-                                if ($item > 0) {
-                                    return $item;
-                                }
-
-                                return 0;
-                            })(),
-                            [$row--]
-                        ));
-                    }
-                }
-            }
-
-            return $count;
-        }
-
         PHP;
 
     private const EXPECTED = [
@@ -146,10 +121,6 @@ final class KissPresetAnalysisTest extends TestCase
         'kiss.method.max_length: Length.php:25 Method [App\Length::over()] is 13 lines long, maximum allowed is 12',
         'kiss.method.max_nesting_depth: Nesting.php:24 '
         . 'Method [App\Nesting::over()] has nesting depth of 3, maximum allowed is 2',
-        'kiss.method.max_nesting_depth: Nesting.php:44 '
-        . 'Closure in [App\Nesting] has nesting depth of 3, maximum allowed is 2',
-        'kiss.method.max_nesting_depth: Nesting.php:75 '
-        . 'Function [App\over()] has nesting depth of 3, maximum allowed is 2',
         'kiss.method.max_parameter_count: Contract.php:7 '
         . 'Method [App\Contract::handle()] has 5 parameters, maximum allowed is 4',
         'kiss.method.max_parameter_count: Parameters.php:18 '
@@ -289,10 +260,6 @@ final class KissPresetAnalysisTest extends TestCase
             $expected    = self::EXPECTED;
             $expected[2] = 'kiss.method.max_nesting_depth: Nesting.php:24 '
                 . 'Method [App\Nesting::over()] has nesting depth of 3, maximum allowed is 1';
-            $expected[3] = 'kiss.method.max_nesting_depth: Nesting.php:44 '
-                . 'Closure in [App\Nesting] has nesting depth of 3, maximum allowed is 1';
-            $expected[4] = 'kiss.method.max_nesting_depth: Nesting.php:75 '
-                . 'Function [App\over()] has nesting depth of 3, maximum allowed is 1';
             $expected[]  = 'kiss.method.max_nesting_depth: Nesting.php:8 '
                 . 'Method [App\Nesting::atLimit()] has nesting depth of 2, maximum allowed is 1';
 
@@ -332,12 +299,7 @@ final class KissPresetAnalysisTest extends TestCase
                 self::NESTING
             ));
 
-            // The anonymous function and the function below the method move up two lines
-            $expected    = self::EXPECTED;
-            $expected[3] = 'kiss.method.max_nesting_depth: Nesting.php:42 '
-                . 'Closure in [App\Nesting] has nesting depth of 3, maximum allowed is 2';
-            $expected[4] = 'kiss.method.max_nesting_depth: Nesting.php:73 '
-                . 'Function [App\over()] has nesting depth of 3, maximum allowed is 2';
+            $expected = self::EXPECTED;
             unset($expected[2]);
 
             // A file hash is read once per process, so each later run starts from the cache on disk
@@ -362,7 +324,7 @@ final class KissPresetAnalysisTest extends TestCase
 
         $reported = $analyser->analyse($architecture, [], null, AnalyserOptions::sequential());
 
-        $this->assertCount(8, $reported);
+        $this->assertCount(6, $reported);
 
         $baseline->generate($reported, $baselineFile, $basePath);
 

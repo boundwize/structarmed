@@ -31,7 +31,7 @@ StructArmed ships with presets for common PHP standards and architecture styles.
 | `Preset::STABILITY()` | Keeps the stable `@api` surface apart from `@internal` code: a class-like must not be tagged both `@api` and `@internal`, an `@api` class or interface must not extend a scanned `@internal` one, directly or through any parent, and an `@api` class-like must not name a scanned `@internal` type in a public or protected signature. Class-likes without either tag are not checked |
 | `Preset::ENUM()` | Enum declaration conventions for string-backed enums: a case must not be backed by an empty string (`case Pending = '';`), nor by a value with leading or trailing whitespace (`case Pending = ' pending';`, `"active\t"`, `' '`). Whitespace is what PHP's native `trim()` strips; whitespace inside a value (`'in progress'`) stays valid, and an empty string is reported only by the empty-value rule. `'0'`, int-backed and pure enums are accepted, and cases whose backing value the analyser cannot resolve statically are skipped. No `--fix`: changing a backing value may break APIs or persisted data |
 | `Preset::SOLID()` | Encourages focused classes, controlled extensibility, substitutable method contracts, smaller interfaces, and manageable constructor dependencies, with one structural check per principle. See [SOLID Preset](#solid-preset) |
-| `Preset::KISS()` | Encourages simple, readable methods with four measurable limits: cyclomatic complexity (10), method length (50 lines), parameter count (5), and nesting depth of control structures (3). The nesting depth limit also covers named functions and anonymous functions. See [KISS Preset](#kiss-preset) |
+| `Preset::KISS()` | Encourages simple, readable methods with four measurable limits: cyclomatic complexity (10), method length (50 lines), parameter count (5), and nesting depth of control structures (3). See [KISS Preset](#kiss-preset) |
 
 ## Initialize Presets
 
@@ -118,14 +118,14 @@ return Architecture::define()
 
 ## KISS Preset
 
-`Preset::KISS()` ("Keep It Simple, Stupid") puts four measurable limits on every method; the nesting depth limit also applies to named functions and anonymous functions. The limits are heuristics: they flag the methods that are most likely hard to read, and encourage simpler ones. They do not prove that a method within all four is simple, and a method above one is not always wrong.
+`Preset::KISS()` ("Keep It Simple, Stupid") puts four measurable limits on every method. The limits are heuristics: they flag the methods that are most likely hard to read, and encourage simpler ones. They do not prove that a method within all four is simple, and a method above one is not always wrong.
 
 | Limit | Key constant | Rule | Default | Check |
 |---|---|---|---:|---|
 | Cyclomatic complexity | `KissPreset::METHOD_MAX_CYCLOMATIC_COMPLEXITY` | [`MaxCyclomaticComplexityRule`](../available-rules/#MaxCyclomaticComplexityRule) | 10 | 1, plus 1 for each `if`, `elseif`, loop, `case` (including `default`), `catch`, `match` arm, ternary, `&&`, <code>&#124;&#124;</code>, `and`, `or`, `??`, `??=` and `?->`. Branches of an anonymous function written in the method count for the method too. |
 | Length | `KissPreset::METHOD_MAX_LENGTH` | [`MaxMethodLengthRule`](../available-rules/#MaxMethodLengthRule) | 50 | Lines from the first statement of the body to the last one, blank and comment lines between them included. The signature and the braces are not counted. |
 | Parameter count | `KissPreset::METHOD_MAX_PARAMETER_COUNT` | [`MaxMethodParameterCountRule`](../available-rules/#MaxMethodParameterCountRule) | 5 | Declared parameters, each counted once: promoted, optional, and variadic ones included. Constructors and interface methods are checked too. |
-| Nesting depth | `KissPreset::METHOD_MAX_NESTING_DEPTH` | [`MaxMethodNestingDepthRule`](../available-rules/#MaxMethodNestingDepthRule) | 3 | Levels of `if`, `for`, `foreach`, `while`, `do`, `switch`, and `try` written inside each other, in a method, a named function, a closure, or an arrow function. See [how nesting depth is counted](#how-nesting-depth-is-counted). |
+| Nesting depth | `KissPreset::METHOD_MAX_NESTING_DEPTH` | [`MaxMethodNestingDepthRule`](../available-rules/#MaxMethodNestingDepthRule) | 3 | Levels of `if`, `for`, `foreach`, `while`, `do`, `switch`, and `try` written inside each other. See [how nesting depth is counted](#how-nesting-depth-is-counted). |
 
 All arguments are optional:
 
@@ -142,27 +142,24 @@ return Architecture::define()
     );
 ```
 
-Without `sourcePaths`, the rules apply to the PSR-4 paths of `composer.json`. A value equal to its limit is accepted. Each violation is reported at the line of the method, function, or anonymous function declaration:
+Without `sourcePaths`, the rules apply to the PSR-4 paths of `composer.json`. A value equal to its limit is accepted. Each violation is reported at the line of the method declaration:
 
 ```text
 kiss.method.max_cyclomatic_complexity  Method [App\Checkout::total()] has cyclomatic complexity of 12, maximum allowed is 10
 kiss.method.max_length                 Method [App\Checkout::total()] is 64 lines long, maximum allowed is 50
 kiss.method.max_parameter_count        Method [App\Checkout::__construct()] has 6 parameters, maximum allowed is 5
 kiss.method.max_nesting_depth          Method [App\Importer::import()] has nesting depth of 4, maximum allowed is 3
-kiss.method.max_nesting_depth          Function [App\import_rows()] has nesting depth of 4, maximum allowed is 3
-kiss.method.max_nesting_depth          Closure in [App\Importer] has nesting depth of 4, maximum allowed is 3
 ```
 
-The rules check the methods of classes, interfaces, traits, and enums. Methods of anonymous classes are not checked. The nesting depth rule also checks named functions, closures, and arrow functions; an anonymous function is reported with the class or function it is written in, or `file scope` outside both.
+The rules check the methods of classes, interfaces, traits, and enums. Methods of anonymous classes are not checked.
 
 ### How Nesting Depth Is Counted
 
-The body of a method, a named function, or an anonymous function is level 0. Each `if`, loop, `switch`, and `try` opens one level for the statements inside it:
+The method body itself is level 0. Each `if`, loop, `switch`, and `try` opens one level for the statements inside it:
 
 - `elseif`, `else`, `case`, `catch`, and `finally` are branches of the structure they belong to, at its level. `else if` counts like `elseif`.
 - An `if` written inside the braces of an `else` (`else { if (...) { ... } }`) is one level deeper.
-- The body of an anonymous function, arrow function, or anonymous class written in a method or function is not part of that method's or function's depth. An anonymous function starts at level 0 again and is checked on its own; so does a named function declared inside another body.
-- An arrow function is a single expression, so its own depth is always 0.
+- The body of an anonymous function, arrow function, or anonymous class written in the method is not part of the method's depth.
 - `match`, the ternary operator, and boolean operators are expressions and open no level.
 
 ```php
