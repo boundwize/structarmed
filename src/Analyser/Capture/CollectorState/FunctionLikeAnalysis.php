@@ -16,7 +16,7 @@ use PhpParser\Node\Stmt\Function_;
  *
  * @internal
  */
-final class FunctionLikeAnalysis
+final class FunctionLikeAnalysis extends AbstractNestingAwareAnalysis
 {
     /** @var array<string, true> */
     public array $dependencies = [];
@@ -40,6 +40,8 @@ final class FunctionLikeAnalysis
         public readonly Function_|Closure|ArrowFunction $functionLike,
         public readonly ?string $enclosingClassName,
         public readonly ?string $enclosingFunctionName,
+        /** Class-like and function-like scopes active once the function-like is entered, itself included. */
+        public readonly int $scopeCount,
     ) {
     }
 }

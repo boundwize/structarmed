@@ -21,7 +21,8 @@ use Boundwize\StructArmed\Rule\Rules\Method\MaxMethodParameterCountRule;
  * - Length: a method spans a limited number of lines.
  * - Parameter count: a method declares a limited number of parameters,
  *   constructors included.
- * - Nesting depth: control structures nest only a few levels deep.
+ * - Nesting depth: control structures nest only a few levels deep. This
+ *   limit also applies to named functions and anonymous functions.
  */
 final readonly class KissPreset implements PresetInterface
 {

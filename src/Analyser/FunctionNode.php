@@ -41,6 +41,10 @@ final class FunctionNode
      * @param bool         $isConditional      Declared in a conditional, a loop or another function, so it
      *                                         only exists once that code has run
      * @param list<string> $attributes Fully-qualified attribute names on this declaration
+     * @param int          $nestingDepth       Deepest level of control structures (`if`, loops, `switch`,
+     *                                         `try`) nested in the function body; 0 without any. An
+     *                                         anonymous function or class written in the function is
+     *                                         not counted.
      */
     public function __construct(
         public readonly string $functionName,
@@ -59,6 +63,7 @@ final class FunctionNode
         public bool $isReferenced = false,
         public readonly bool $isConditional = false,
         public readonly array $attributes = [],
+        public readonly int $nestingDepth = 0,
     ) {
         $this->layers = $layers ?: array_filter([$this->layer]);
     }

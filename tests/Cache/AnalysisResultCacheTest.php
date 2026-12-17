@@ -970,6 +970,7 @@ final class AnalysisResultCacheTest extends TestCase
                 languageConstructs:   ['echo'],
                 layers:               ['Source', 'Support'],
                 isConditional:        true,
+                nestingDepth:         3,
             ),
         ];
         $anonymousFunctionNodes = [
@@ -991,6 +992,12 @@ final class AnalysisResultCacheTest extends TestCase
                 superglobals:          [],
                 languageConstructs:    ['exit'],
                 requiresObjectBinding: true,
+            ),
+            new AnonymousFunctionNode(
+                file:         $sourceFile,
+                line:         7,
+                layer:        'Source',
+                nestingDepth: 2,
             ),
         ];
 
@@ -1015,7 +1022,7 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertEquals($functionNodes, $loaded['functionNodes']);
             $this->assertEquals($anonymousFunctionNodes, $loaded['anonymousFunctionNodes']);
 
-            // Compact payload: no per-node file, and empty lists are omitted.
+            // Compact payload: no per-node file; empty lists and a nesting depth of 0 are omitted.
             $payload = json_decode((string) file_get_contents($this->firstJsonFile($cacheDirectory)), true);
 
             $this->assertIsArray($payload);
@@ -1032,6 +1039,10 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertArrayNotHasKey('superglobals', $storedClosure);
             $this->assertArrayNotHasKey('layers', $storedClosure);
             $this->assertSame(['App\\helper'], $storedClosure['functionCalls']);
+            $this->assertSame(3, $storedFunction['nestingDepth']);
+            $this->assertArrayNotHasKey('nestingDepth', $storedClosure);
+            $this->assertSame(0, $loaded['anonymousFunctionNodes'][0]->nestingDepth);
+            $this->assertSame(2, $loaded['anonymousFunctionNodes'][1]->nestingDepth);
 
             // Function-likes also survive the file-analysis load path.
             $analysisResultCache->storeAnalysisNodes(
@@ -1161,6 +1172,9 @@ final class AnalysisResultCacheTest extends TestCase
         yield 'function node with invalid layer' => [['functionNodes' => [['layer' => 1] + $validFunction]]];
         yield 'function node with invalid dependencies' => [
             ['functionNodes' => [['dependencies' => [1]] + $validFunction]],
+        ];
+        yield 'function node with invalid nesting depth' => [
+            ['functionNodes' => [['nestingDepth' => '2'] + $validFunction]],
         ];
         yield 'function node with non-array attributes' => [
             ['functionNodes' => [['attributes' => 'App\\Exported'] + $validFunction]],

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Tests\Rule\Method;
 
+use Boundwize\StructArmed\Analyser\AnonymousFunctionNode;
 use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Analyser\MethodNode;
 use Boundwize\StructArmed\Rule\Rules\Method\MaxMethodNestingDepthRule;
 use Boundwize\StructArmed\Rule\RuleViolation;
@@ -109,5 +111,117 @@ final class MaxMethodNestingDepthRuleTest extends TestCase
         $maxMethodNestingDepthRule = new MaxMethodNestingDepthRule(layer: 'Source', maxDepth: 3);
 
         $this->assertFalse($maxMethodNestingDepthRule->appliesTo($this->makeNode(['import' => [9, 10]], 'Domain')));
+    }
+
+    public function testPassesAFunctionBelowAndAtTheLimit(): void
+    {
+        $maxMethodNestingDepthRule = new MaxMethodNestingDepthRule(layer: 'Source', maxDepth: 3);
+
+        foreach ([0, 2, 3] as $nestingDepth) {
+            $functionNode = $this->makeFunctionNode($nestingDepth);
+
+            $this->assertTrue($maxMethodNestingDepthRule->appliesTo($functionNode));
+            $this->assertNotInstanceOf(RuleViolation::class, $maxMethodNestingDepthRule->evaluate($functionNode));
+        }
+    }
+
+    public function testReportsAFunctionAboveTheLimitAtItsDeclaration(): void
+    {
+        $maxMethodNestingDepthRule = new MaxMethodNestingDepthRule(layer: 'Source', maxDepth: 3);
+        $violation                 = $maxMethodNestingDepthRule->evaluate($this->makeFunctionNode(4));
+
+        $this->assertInstanceOf(RuleViolation::class, $violation);
+        $this->assertSame(
+            'Function [App\\import()] has nesting depth of 4, maximum allowed is 3',
+            $violation->message
+        );
+        $this->assertSame('/functions.php', $violation->file);
+        $this->assertSame(12, $violation->line);
+        $this->assertSame('App\\import', $violation->className);
+        $this->assertSame('App\\import', $violation->functionName);
+        $this->assertSame('Source', $violation->layer);
+    }
+
+    public function testDoesNotApplyToAFunctionOfAnotherLayer(): void
+    {
+        $maxMethodNestingDepthRule = new MaxMethodNestingDepthRule(layer: 'Source', maxDepth: 3);
+
+        $this->assertFalse($maxMethodNestingDepthRule->appliesTo($this->makeFunctionNode(9, 'Domain')));
+    }
+
+    public function testPassesAnAnonymousFunctionBelowAndAtTheLimit(): void
+    {
+        $maxMethodNestingDepthRule = new MaxMethodNestingDepthRule(layer: 'Source', maxDepth: 3);
+
+        foreach ([0, 2, 3] as $nestingDepth) {
+            $anonymousFunctionNode = $this->makeAnonymousFunctionNode($nestingDepth, 'App\\OrderService');
+
+            $this->assertTrue($maxMethodNestingDepthRule->appliesTo($anonymousFunctionNode));
+            $this->assertNotInstanceOf(
+                RuleViolation::class,
+                $maxMethodNestingDepthRule->evaluate($anonymousFunctionNode)
+            );
+        }
+    }
+
+    public function testReportsAnAnonymousFunctionAboveTheLimitInItsEnclosingScope(): void
+    {
+        $maxMethodNestingDepthRule = new MaxMethodNestingDepthRule(layer: 'Source', maxDepth: 3);
+        $violation                 = $maxMethodNestingDepthRule->evaluate(
+            $this->makeAnonymousFunctionNode(5, 'App\\OrderService')
+        );
+
+        $this->assertInstanceOf(RuleViolation::class, $violation);
+        $this->assertSame(
+            'Closure in [App\\OrderService] has nesting depth of 5, maximum allowed is 3',
+            $violation->message
+        );
+        $this->assertSame('/fake.php', $violation->file);
+        $this->assertSame(21, $violation->line);
+        $this->assertSame('App\\OrderService', $violation->className);
+        $this->assertNull($violation->functionName);
+        $this->assertSame('Source', $violation->layer);
+
+        $inFileScope = $maxMethodNestingDepthRule->evaluate($this->makeAnonymousFunctionNode(4, null));
+
+        $this->assertInstanceOf(RuleViolation::class, $inFileScope);
+        $this->assertSame(
+            'Closure in [file scope] has nesting depth of 4, maximum allowed is 3',
+            $inFileScope->message
+        );
+    }
+
+    public function testDoesNotApplyToAnAnonymousFunctionOfAnotherLayer(): void
+    {
+        $maxMethodNestingDepthRule = new MaxMethodNestingDepthRule(layer: 'Source', maxDepth: 3);
+
+        $this->assertFalse(
+            $maxMethodNestingDepthRule->appliesTo($this->makeAnonymousFunctionNode(9, 'App\\OrderService', 'Domain'))
+        );
+    }
+
+    private function makeFunctionNode(int $nestingDepth, string $layer = 'Source'): FunctionNode
+    {
+        return new FunctionNode(
+            functionName: 'App\\import',
+            file:         '/functions.php',
+            line:         12,
+            layer:        $layer,
+            nestingDepth: $nestingDepth,
+        );
+    }
+
+    private function makeAnonymousFunctionNode(
+        int $nestingDepth,
+        ?string $enclosingClassName,
+        string $layer = 'Source'
+    ): AnonymousFunctionNode {
+        return new AnonymousFunctionNode(
+            file:               '/fake.php',
+            line:               21,
+            layer:              $layer,
+            enclosingClassName: $enclosingClassName,
+            nestingDepth:       $nestingDepth,
+        );
     }
 }
