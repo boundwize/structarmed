@@ -103,36 +103,51 @@ final readonly class SimplePhpDocParser
      */
     private const KEYWORDS = [
         'int'      => true,
-        'integer'  => true,
         'string'   => true,
         'bool'     => true,
-        'boolean'  => true,
         'true'     => true,
         'false'    => true,
         'null'     => true,
         'float'    => true,
-        'double'   => true,
         'array'    => true,
         'iterable' => true,
         'callable' => true,
-        'resource' => true,
         'mixed'    => true,
         'void'     => true,
         'object'   => true,
         'never'    => true,
-        'noreturn' => true,
         'list'     => true,
-        'scalar'   => true,
-        'number'   => true,
-        'numeric'  => true,
         'empty'    => true,
         'self'     => true,
         'static'   => true,
         'parent'   => true,
-        'min'      => true,
-        'max'      => true,
         'new'      => true,
+    ];
+
+    /**
+     * The words of a type PHP also takes as the name of a class-like. In
+     * lowercase (`resource`) each is the type, unless the name is imported;
+     * in any other case (`Resource`) it is a relative name.
+     */
+    private const CLASS_LIKE_KEYWORDS = [
+        'integer'  => true,
+        'boolean'  => true,
+        'double'   => true,
+        'resource' => true,
+        'noreturn' => true,
+        'scalar'   => true,
+        'number'   => true,
+        'numeric'  => true,
         'not'      => true,
+    ];
+
+    /**
+     * The words that are a bound in the range of an integer (`int<min, max>`),
+     * and a relative name anywhere else: a class-like can be named `Max`.
+     */
+    private const RANGE_BOUNDS = [
+        'min' => true,
+        'max' => true,
     ];
 
     /**
@@ -324,6 +339,11 @@ final readonly class SimplePhpDocParser
                 continue;
             }
 
+            // `resource` is the type, unless a class-like is imported by that name.
+            if (isset(self::CLASS_LIKE_KEYWORDS[$name]) && ! isset($aliases[$name])) {
+                continue;
+            }
+
             $classNames[$this->resolve($name, $namespace, $aliases)] = true;
         }
 
@@ -421,6 +441,10 @@ final readonly class SimplePhpDocParser
         $templateDepth = -1;
         $templates     = [];
         $templateScope = -1;
+        // Where the `int` read last ends, and the nesting depth of its range
+        // while it is read: `min` and `max` are its bounds there.
+        $intEnd     = -1;
+        $rangeDepth = -1;
         // The top-level parentheses read last are the signature of a callable.
         $signature = false;
         // A signature after whitespace is one only with its return type:
@@ -506,6 +530,10 @@ final readonly class SimplePhpDocParser
                         $templateScope = $templateDepth - 1;
                     }
 
+                    if ($char === '<' && $operandEnd === $intEnd) {
+                        $rangeDepth = strlen($closers);
+                    }
+
                     $expectsOperand  = true;
                     $requiresOperand = false;
                     $keyCandidate    = null;
@@ -525,6 +553,10 @@ final readonly class SimplePhpDocParser
                     $expectsOperand = false;
                     $keyCandidate   = null;
                     $position++;
+
+                    if (strlen($closers) < $rangeDepth) {
+                        $rangeDepth = -1;
+                    }
 
                     if (strlen($closers) < $templateDepth) {
                         // The templates of a callable end: its signature follows.
@@ -703,6 +735,12 @@ final readonly class SimplePhpDocParser
                 ! isset($names[$name])
                 && ! isset($templates[$name])
                 && ! isset(self::KEYWORDS[strtolower($name)])
+                && (
+                    $rangeDepth !== strlen($closers)
+                    || ! isset(self::RANGE_BOUNDS[strtolower($name)])
+                    // `int<min, Max::LIMIT>`: the class-like of a constant is no bound.
+                    || substr($docblock, $position + strlen($word), 2) === '::'
+                )
                 // `\App\Status::ACTIVE`: the word is the constant name.
                 && substr($docblock, $position - 2, 2) !== '::'
                 && preg_match(self::RELATIVE_NAME_PATTERN, $name) === 1
@@ -715,6 +753,8 @@ final readonly class SimplePhpDocParser
 
             if (isset(self::CALLABLE_TYPES[strtolower($word)])) {
                 $callableEnd = $position;
+            } elseif (strcasecmp($word, 'int') === 0) {
+                $intEnd = $position;
             }
         }
 

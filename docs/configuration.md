@@ -131,6 +131,23 @@ In a file without a namespace, `Query` is the global class `Query`.
 
 Type keywords (`int`, `list`, `class-string`, `self`, ...) are not names, and neither are the templates and type aliases declared by `@template`, `@phpstan-type`, `@phpstan-import-type`, and their `@psalm-` and variance forms in the same docblock or in the docblock of the class-like. The name is not checked for existence: a docblock that starts a description where a type belongs (`@return The user`) makes `The` a dependency in the current namespace.
 
+**Nine type keywords are also valid class names in PHP**: `integer`, `boolean`, `double`, `resource`, `noreturn`, `scalar`, `number`, `numeric`, and `not`. The spelling decides how the word is read: all lowercase is the type keyword, and anything with an uppercase letter is a class name, resolved like any other name.
+
+```php
+namespace App\Application;
+
+/**
+ * @var resource         the PHP type, not a dependency
+ * @var integer          the PHP type, not a dependency
+ * @var Resource         App\Application\Resource
+ * @var list<Number>     App\Application\Number
+ */
+```
+
+An imported class name takes precedence over the lowercase type keyword.
+
+`min` and `max` are read as bounds only directly inside an integer range (`int<min, max>`). Anywhere else they are class names, in any spelling: `@return Max` and `list<max>` both name a class.
+
 **Where docblocks are read**
 
 | Docblock of | Read |
