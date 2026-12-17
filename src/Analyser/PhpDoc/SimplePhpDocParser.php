@@ -424,8 +424,11 @@ final readonly class SimplePhpDocParser
      */
     private function scanType(string $docblock, int $position, int $limit): array
     {
-        $names          = [];
+        $names = [];
+        // Reuse the stack's string buffer: popping only changes the depth,
+        // instead of copying the remaining closers into a shorter string.
         $closers        = '';
+        $depth          = 0;
         $expectsOperand = true;
         // An operator waits for its operand: unlike after an opening
         // delimiter or a comma, a closing delimiter cannot come next.
@@ -466,7 +469,7 @@ final readonly class SimplePhpDocParser
 
             $char = $docblock[$next];
 
-            if ($next !== $position && $closers === '' && ! $expectsOperand && $char !== '|' && $char !== '&') {
+            if ($next !== $position && $depth === 0 && ! $expectsOperand && $char !== '|' && $char !== '&') {
                 // `callable (User) : Result`: whitespace may lead to the
                 // signature of a callable and to the colon of its return type.
                 if ($char === '(' && $position === $callableEnd) {
@@ -485,19 +488,19 @@ final readonly class SimplePhpDocParser
                     // `@param \App\User &$user` and `&...$users` pass by reference.
                     $operand = $this->skipWhitespace($docblock, $position + 1, $limit);
 
-                    if ($closers === '' && strspn($docblock, '$.', $operand, 1) === 1) {
+                    if ($depth === 0 && strspn($docblock, '$.', $operand, 1) === 1) {
                         break 2;
                     }
 
                     // no break
                 case '|':
                 case ',':
-                    if ($char === ',' && $closers === '') {
+                    if ($char === ',' && $depth === 0) {
                         break 2;
                     }
 
                     // The callable ends, and the scope of its templates with it.
-                    if (strlen($closers) === $templateScope) {
+                    if ($depth === $templateScope) {
                         $templates     = [];
                         $templateScope = -1;
                     }
@@ -513,11 +516,12 @@ final readonly class SimplePhpDocParser
                 case '(':
                 case '{':
                 case '[':
-                    if ($closers === '') {
+                    if ($depth === 0) {
                         $signature = ! $expectsOperand;
                     }
 
-                    $closers .= self::CLOSERS[$char];
+                    $closers[$depth] = self::CLOSERS[$char];
+                    $depth++;
 
                     if ($char === '<' && $position === $callableEnd) {
                         // A callable within a templated one is not followed:
@@ -526,12 +530,12 @@ final readonly class SimplePhpDocParser
                             return $complete;
                         }
 
-                        $templateDepth = strlen($closers);
+                        $templateDepth = $depth;
                         $templateScope = $templateDepth - 1;
                     }
 
                     if ($char === '<' && $operandEnd === $intEnd) {
-                        $rangeDepth = strlen($closers);
+                        $rangeDepth = $depth;
                     }
 
                     $expectsOperand  = true;
@@ -545,24 +549,24 @@ final readonly class SimplePhpDocParser
                 case ')':
                 case '}':
                 case ']':
-                    if ($requiresOperand || substr($closers, -1) !== $char) {
+                    if ($requiresOperand || $depth === 0 || $closers[$depth - 1] !== $char) {
                         return $complete;
                     }
 
-                    $closers        = substr($closers, 0, -1);
+                    $depth--;
                     $expectsOperand = false;
                     $keyCandidate   = null;
                     $position++;
 
-                    if (strlen($closers) < $rangeDepth) {
+                    if ($depth < $rangeDepth) {
                         $rangeDepth = -1;
                     }
 
-                    if (strlen($closers) < $templateDepth) {
+                    if ($depth < $templateDepth) {
                         // The templates of a callable end: its signature follows.
                         $templateDepth = -1;
                         $callableEnd   = $position;
-                    } elseif (strlen($closers) < $templateScope) {
+                    } elseif ($depth < $templateScope) {
                         // The callable ends, and the scope of its templates with it.
                         $templates     = [];
                         $templateScope = -1;
@@ -597,7 +601,7 @@ final readonly class SimplePhpDocParser
                         continue 2;
                     }
 
-                    if ($closers === '') {
+                    if ($depth === 0) {
                         // Only the return type of a callable continues a top-level type.
                         if ($docblock[$operandEnd - 1] !== ')') {
                             break 2;
@@ -605,7 +609,7 @@ final readonly class SimplePhpDocParser
 
                         $unreturned = false;
                         $complete   = [];
-                    } elseif ($keyCandidate !== null && str_ends_with($closers, '}')) {
+                    } elseif ($keyCandidate !== null && $closers[$depth - 1] === '}') {
                         unset($names[$keyCandidate]);
                     }
 
@@ -621,7 +625,7 @@ final readonly class SimplePhpDocParser
 
             if (! $expectsOperand) {
                 // An operand right after a complete top-level type is no part of it.
-                if ($closers === '') {
+                if ($depth === 0) {
                     break;
                 }
 
@@ -629,7 +633,7 @@ final readonly class SimplePhpDocParser
                 // name (`$user`, `...$users`), the `=` of an optional
                 // parameter, the `is` of a conditional, or the bound or
                 // default of a template (`T of User`).
-                $pattern = $templateDepth === strlen($closers) ? self::TEMPLATE_WORD_PATTERN : self::WORD_PATTERN;
+                $pattern = $templateDepth === $depth ? self::TEMPLATE_WORD_PATTERN : self::WORD_PATTERN;
 
                 if (preg_match($pattern, $docblock, $match, 0, $position) !== 1) {
                     return $complete;
@@ -639,7 +643,7 @@ final readonly class SimplePhpDocParser
 
                 if (
                     $word === 'is'
-                    || ($templateDepth === strlen($closers) && isset(self::TEMPLATE_OPERATORS[$word]))
+                    || ($templateDepth === $depth && isset(self::TEMPLATE_OPERATORS[$word]))
                 ) {
                     $expectsOperand  = true;
                     $requiresOperand = true;
@@ -692,7 +696,7 @@ final readonly class SimplePhpDocParser
                 continue;
             }
 
-            $pattern = $templateDepth === strlen($closers) ? self::TEMPLATE_WORD_PATTERN : self::WORD_PATTERN;
+            $pattern = $templateDepth === $depth ? self::TEMPLATE_WORD_PATTERN : self::WORD_PATTERN;
 
             if (preg_match($pattern, $docblock, $match, 0, $position) !== 1) {
                 return $complete;
@@ -703,7 +707,7 @@ final readonly class SimplePhpDocParser
 
             // `callable(User=, Admin...)`: an optional and a variadic parameter,
             // the latter also with its name attached (`User...$users`).
-            if ($closers !== '') {
+            if ($depth !== 0) {
                 if (str_ends_with($word, '=')) {
                     $name = substr($word, 0, -1);
                 } elseif (str_contains($word, '...')) {
@@ -713,7 +717,7 @@ final readonly class SimplePhpDocParser
 
             // `callable<T of User, U>(T): U`: the first name of each template
             // declares it.
-            if ($templateDepth === strlen($closers) && strspn($docblock, '<,', $operandEnd - 1, 1) === 1) {
+            if ($templateDepth === $depth && strspn($docblock, '<,', $operandEnd - 1, 1) === 1) {
                 $templates[$name] = true;
             }
 
@@ -721,7 +725,7 @@ final readonly class SimplePhpDocParser
             // the argument after the variance of `Collection<covariant User>`.
             $isModifier = $word === 'not';
 
-            if (($word === 'covariant' || $word === 'contravariant') && str_ends_with($closers, '>')) {
+            if (($word === 'covariant' || $word === 'contravariant') && $depth > 0 && $closers[$depth - 1] === '>') {
                 $after   = $position + strlen($word);
                 $operand = $this->skipWhitespace($docblock, $after, $limit);
                 // `Collection<covariant >` and `Collection<covariant | User>` name a
@@ -736,7 +740,7 @@ final readonly class SimplePhpDocParser
                 && ! isset($templates[$name])
                 && ! isset(self::KEYWORDS[strtolower($name)])
                 && (
-                    $rangeDepth !== strlen($closers)
+                    $rangeDepth !== $depth
                     || ! isset(self::RANGE_BOUNDS[strtolower($name)])
                     // `int<min, Max::LIMIT>`: the class-like of a constant is no bound.
                     || substr($docblock, $position + strlen($word), 2) === '::'
@@ -758,7 +762,7 @@ final readonly class SimplePhpDocParser
             }
         }
 
-        return $closers === '' && ! $expectsOperand && ! $unreturned ? $names : $complete;
+        return $depth === 0 && ! $expectsOperand && ! $unreturned ? $names : $complete;
     }
 
     /**

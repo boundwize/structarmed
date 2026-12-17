@@ -66,6 +66,14 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'optional and numeric shape keys' => ['array{0: \Acme\A, b?: \Acme\B}', ['Acme\A', 'Acme\B']];
         yield 'unsealed shape' => ['array{a: int, ...<string, \Acme\User>}', ['Acme\User']];
         yield 'shape with a trailing comma' => ['array{a: \Acme\User,}', ['Acme\User']];
+        yield 'shape keys after nested types' => [
+            'array{users: list<User>, mapper: callable(Admin): Result, nested: array{owner: Owner}}',
+            ['User', 'Admin', 'Result', 'Owner'],
+        ];
+        yield 'generic variance after a nested shape' => [
+            'Collection<array{user: User}, covariant Admin>',
+            ['Collection', 'User', 'Admin'],
+        ];
         yield 'callable' => [
             'callable(\Acme\A $a, \Acme\B ...$b, int=): \Acme\C',
             ['Acme\A', 'Acme\B', 'Acme\C'],
@@ -324,6 +332,8 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'literal ending in an escape' => ['\Acme\User|"open\\', []];
         yield 'mismatched closer' => ['array<\Acme\User}', []];
         yield 'stray closer' => ['\Acme\User)', []];
+        yield 'stray closer after a balanced generic' => ['list<User>>', []];
+        yield 'unclosed shape after a balanced generic' => ['list<User>|array{owner: Admin', []];
         yield 'doubled separator' => ['\Acme\\\\User', []];
         yield 'trailing separator' => ['\Acme\User\\', []];
         yield 'digit first' => ['\1Acme\User', []];
