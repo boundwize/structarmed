@@ -48,11 +48,6 @@ final class OverriddenMethodMustPreserveParameterNamesRule extends AbstractLayer
         return $classNode->isInLayer($this->layer);
     }
 
-    public function evaluate(ClassNode $classNode): ?RuleViolation
-    {
-        return $this->evaluateAll($classNode)[0] ?? null;
-    }
-
     /**
      * @return list<RuleViolation>
      */

@@ -14,6 +14,8 @@ use Boundwize\StructArmed\Rule\AnonymousClassRuleInterface;
 use Boundwize\StructArmed\Rule\AnonymousFunctionRuleInterface;
 use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
 use Boundwize\StructArmed\Rule\FunctionRuleInterface;
+use Boundwize\StructArmed\Rule\MultipleProjectRuleViolationInterface;
+use Boundwize\StructArmed\Rule\MultipleRuleViolationInterface;
 use Boundwize\StructArmed\Rule\ProjectRuleInterface;
 use Boundwize\StructArmed\Rule\RuleInterface;
 use Boundwize\StructArmed\Util\SourceLayerName;
@@ -77,7 +79,8 @@ final class Architecture
     private array $layerPatternExcludeMatchers = [];
 
     /**
-     * @var array<string, RuleInterface|ProjectRuleInterface|FileAnalysisRuleInterface|FunctionRuleInterface
+     * @var array<string, RuleInterface|MultipleRuleViolationInterface|ProjectRuleInterface
+     *      |MultipleProjectRuleViolationInterface|FileAnalysisRuleInterface|FunctionRuleInterface
      *      |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface> key → rule
      */
     private array $rules = [];
@@ -528,8 +531,9 @@ final class Architecture
      */
     public function rule(
         string $key,
-        RuleInterface|ProjectRuleInterface|FileAnalysisRuleInterface|FunctionRuleInterface
-        |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface $rule,
+        RuleInterface|MultipleRuleViolationInterface|ProjectRuleInterface|MultipleProjectRuleViolationInterface
+        |FileAnalysisRuleInterface|FunctionRuleInterface|AnonymousFunctionRuleInterface
+        |AnonymousClassRuleInterface $rule,
     ): self {
         $this->rules[$key] = $rule;
         $this->resolvePendingRuleSkip($key);
@@ -546,8 +550,9 @@ final class Architecture
      */
     public function replaceRule(
         string $key,
-        RuleInterface|ProjectRuleInterface|FileAnalysisRuleInterface|FunctionRuleInterface
-        |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface $rule,
+        RuleInterface|MultipleRuleViolationInterface|ProjectRuleInterface|MultipleProjectRuleViolationInterface
+        |FileAnalysisRuleInterface|FunctionRuleInterface|AnonymousFunctionRuleInterface
+        |AnonymousClassRuleInterface $rule,
     ): self {
         if (! isset($this->rules[$key])) {
             throw new RuleNotFoundException(sprintf(
@@ -632,7 +637,8 @@ final class Architecture
     }
 
     /**
-     * @return array<string, RuleInterface|ProjectRuleInterface|FileAnalysisRuleInterface|FunctionRuleInterface
+     * @return array<string, RuleInterface|MultipleRuleViolationInterface|ProjectRuleInterface
+     *     |MultipleProjectRuleViolationInterface|FileAnalysisRuleInterface|FunctionRuleInterface
      *     |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface>
      */
     public function getRules(): array

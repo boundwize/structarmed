@@ -10,13 +10,12 @@ use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Preset\Preset;
 use Boundwize\StructArmed\Preset\Presets\KissPreset;
 use Boundwize\StructArmed\Rule\FixableInterface;
-use Boundwize\StructArmed\Rule\RuleInterface;
+use Boundwize\StructArmed\Rule\MultipleRuleViolationInterface;
 use Boundwize\StructArmed\Rule\Rules\Class_\MustBeFinalRule;
 use Boundwize\StructArmed\Rule\Rules\Method\MaxCyclomaticComplexityRule;
 use Boundwize\StructArmed\Rule\Rules\Method\MaxMethodLengthRule;
 use Boundwize\StructArmed\Rule\Rules\Method\MaxMethodNestingDepthRule;
 use Boundwize\StructArmed\Rule\Rules\Method\MaxMethodParameterCountRule;
-use Boundwize\StructArmed\Rule\RuleViolation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -133,15 +132,10 @@ final class KissPresetTest extends TestCase
             ) {
                 // Only the rule of the metric that is over its limit reports
                 foreach ($rules as $key => $rule) {
-                    $this->assertInstanceOf(RuleInterface::class, $rule);
+                    $this->assertInstanceOf(MultipleRuleViolationInterface::class, $rule);
                     $this->assertTrue($rule->appliesTo($over), $key);
-                    $this->assertNotInstanceOf(RuleViolation::class, $rule->evaluate($atLimit), $key);
-
-                    if ($key === $ruleKey) {
-                        $this->assertInstanceOf(RuleViolation::class, $rule->evaluate($over), $key);
-                    } else {
-                        $this->assertNotInstanceOf(RuleViolation::class, $rule->evaluate($over), $key);
-                    }
+                    $this->assertSame([], $rule->evaluateAll($atLimit), $key);
+                    $this->assertCount($key === $ruleKey ? 1 : 0, $rule->evaluateAll($over), $key);
                 }
             }
         }
@@ -190,7 +184,7 @@ final class KissPresetTest extends TestCase
         foreach (array_keys(Architecture::define()->withPreset(Preset::KISS())->getRules()) as $ruleKey) {
             $rule = $architecture->getRules()[$ruleKey];
 
-            $this->assertInstanceOf(RuleInterface::class, $rule);
+            $this->assertInstanceOf(MultipleRuleViolationInterface::class, $rule);
             $this->assertTrue($rule->appliesTo($this->makeNode('Source[lib/]', 1, 1, 1, 1)), $ruleKey);
             $this->assertFalse($rule->appliesTo($this->makeNode('Source', 1, 1, 1, 1)), $ruleKey);
         }
@@ -219,8 +213,8 @@ final class KissPresetTest extends TestCase
 
         $rule = $architecture->getRules()[KissPreset::METHOD_MAX_NESTING_DEPTH];
         $this->assertInstanceOf(MaxMethodNestingDepthRule::class, $rule);
-        $this->assertNotInstanceOf(RuleViolation::class, $rule->evaluate($this->makeNode('Source', 1, 1, 1, 5)));
-        $this->assertInstanceOf(RuleViolation::class, $rule->evaluate($this->makeNode('Source', 1, 1, 1, 6)));
+        $this->assertSame([], $rule->evaluateAll($this->makeNode('Source', 1, 1, 1, 5)));
+        $this->assertCount(1, $rule->evaluateAll($this->makeNode('Source', 1, 1, 1, 6)));
         $this->assertCount(4, $architecture->getRules());
         $this->assertSame(
             [KissPreset::METHOD_MAX_LENGTH, KissPreset::METHOD_MAX_PARAMETER_COUNT],

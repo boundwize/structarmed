@@ -7,7 +7,6 @@ namespace Boundwize\StructArmed\Tests\Rule\Method;
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\MethodNode;
 use Boundwize\StructArmed\Rule\Rules\Method\MaxCyclomaticComplexityRule;
-use Boundwize\StructArmed\Rule\RuleViolation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -45,7 +44,7 @@ final class MaxCyclomaticComplexityRuleTest extends TestCase
         $maxCyclomaticComplexityRule = new MaxCyclomaticComplexityRule(layer: 'Controller', maxComplexity: 5);
         $classNode                   = $this->makeNode(complexity: 3);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $maxCyclomaticComplexityRule->evaluate($classNode));
+        $this->assertSame([], $maxCyclomaticComplexityRule->evaluateAll($classNode));
     }
 
     public function testPassesWhenComplexityAtLimit(): void
@@ -53,7 +52,7 @@ final class MaxCyclomaticComplexityRuleTest extends TestCase
         $maxCyclomaticComplexityRule = new MaxCyclomaticComplexityRule(layer: 'Controller', maxComplexity: 5);
         $classNode                   = $this->makeNode(complexity: 5);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $maxCyclomaticComplexityRule->evaluate($classNode));
+        $this->assertSame([], $maxCyclomaticComplexityRule->evaluateAll($classNode));
     }
 
     public function testViolatesWhenComplexityOverLimit(): void
@@ -61,11 +60,11 @@ final class MaxCyclomaticComplexityRuleTest extends TestCase
         $maxCyclomaticComplexityRule = new MaxCyclomaticComplexityRule(layer: 'Controller', maxComplexity: 5);
         $classNode                   = $this->makeNode(complexity: 8);
 
-        $violation = $maxCyclomaticComplexityRule->evaluate($classNode);
+        $violations = $maxCyclomaticComplexityRule->evaluateAll($classNode);
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertStringContainsString('8', $violation->message);
-        $this->assertStringContainsString('5', $violation->message);
+        $this->assertCount(1, $violations);
+        $this->assertStringContainsString('8', $violations[0]->message);
+        $this->assertStringContainsString('5', $violations[0]->message);
     }
 
     public function testDoesNotApplyToWrongLayer(): void

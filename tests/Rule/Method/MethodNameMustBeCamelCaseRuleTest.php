@@ -22,16 +22,16 @@ final class MethodNameMustBeCamelCaseRuleTest extends TestCase
         $this->assertFalse($methodNameMustBeCamelCaseRule->appliesTo($this->makeNode([], 'Other')));
     }
 
-    public function testEvaluateReturnsFirstViolation(): void
+    public function testEvaluateAllReturnsEveryViolation(): void
     {
         $methodNameMustBeCamelCaseRule = new MethodNameMustBeCamelCaseRule('Source');
 
-        $violation = $methodNameMustBeCamelCaseRule->evaluate($this->makeNode([
+        $violations = $methodNameMustBeCamelCaseRule->evaluateAll($this->makeNode([
             new MethodNode('Bad_name', 'public', true, false, 0, 1, 1),
         ]));
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertSame(1, $violation->line);
+        $this->assertCount(1, $violations);
+        $this->assertSame(1, $violations[0]->line);
     }
 
     public function testPassesCamelCaseMethodsAndIgnoresMagicMethods(): void

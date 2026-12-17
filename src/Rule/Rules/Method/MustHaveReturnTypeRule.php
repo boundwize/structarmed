@@ -32,11 +32,6 @@ final readonly class MustHaveReturnTypeRule implements MultipleRuleViolationInte
         return true;
     }
 
-    public function evaluate(ClassNode $classNode): ?RuleViolation
-    {
-        return $this->evaluateAll($classNode)[0] ?? null;
-    }
-
     /**
      * @return list<RuleViolation>
      */

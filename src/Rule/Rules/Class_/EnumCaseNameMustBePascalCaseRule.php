@@ -29,11 +29,6 @@ final readonly class EnumCaseNameMustBePascalCaseRule implements MultipleRuleVio
             && $classNode->isEnum;
     }
 
-    public function evaluate(ClassNode $classNode): ?RuleViolation
-    {
-        return $this->evaluateAll($classNode)[0] ?? null;
-    }
-
     /**
      * @return list<RuleViolation>
      */

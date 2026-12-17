@@ -54,7 +54,6 @@ final class MaxMethodParameterCountRuleTest extends TestCase
         $classNode                   = $this->makeNode(['none' => [0, 10], 'below' => [4, 20], 'atLimit' => [5, 30]]);
 
         $this->assertTrue($maxMethodParameterCountRule->appliesTo($classNode));
-        $this->assertNotInstanceOf(RuleViolation::class, $maxMethodParameterCountRule->evaluate($classNode));
         $this->assertSame([], $maxMethodParameterCountRule->evaluateAll($classNode));
     }
 
@@ -82,7 +81,6 @@ final class MaxMethodParameterCountRuleTest extends TestCase
         $this->assertSame('/fake.php', $violations[0]->file);
         $this->assertSame('App\\OrderService', $violations[0]->className);
         $this->assertSame('Source', $violations[0]->layer);
-        $this->assertEquals($violations[0], $maxMethodParameterCountRule->evaluate($classNode));
     }
 
     public function testHonoursACustomLimit(): void
@@ -97,10 +95,10 @@ final class MaxMethodParameterCountRuleTest extends TestCase
     public function testFallsBackToTheClassLineForAMethodWithoutOne(): void
     {
         $maxMethodParameterCountRule = new MaxMethodParameterCountRule(layer: 'Source', maxCount: 1);
-        $violation                   = $maxMethodParameterCountRule->evaluate($this->makeNode(['place' => [2, 0]]));
+        $violations                  = $maxMethodParameterCountRule->evaluateAll($this->makeNode(['place' => [2, 0]]));
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertSame(7, $violation->line);
+        $this->assertCount(1, $violations);
+        $this->assertSame(7, $violations[0]->line);
     }
 
     public function testDoesNotApplyToAnotherLayer(): void

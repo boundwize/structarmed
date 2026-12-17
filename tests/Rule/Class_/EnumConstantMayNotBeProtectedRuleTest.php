@@ -15,6 +15,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function array_column;
 use function file_get_contents;
 use function file_put_contents;
 use function sys_get_temp_dir;
@@ -38,19 +39,18 @@ final class EnumConstantMayNotBeProtectedRuleTest extends TestCase
         ));
     }
 
-    public function testEvaluateReturnsFirstViolation(): void
+    public function testEvaluateAllReturnsEveryViolation(): void
     {
         $enumConstantMayNotBeProtectedRule = new EnumConstantMayNotBeProtectedRule('Source');
 
-        $violation = $enumConstantMayNotBeProtectedRule->evaluate(
+        $violations = $enumConstantMayNotBeProtectedRule->evaluateAll(
             $this->makeNode([
                 new ConstantNode('Grey', 'protected', hasExplicitVisibility: true),
                 new ConstantNode('Blue', 'protected', hasExplicitVisibility: true),
             ])
         );
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertSame(1, $violation->line);
+        $this->assertSame([1, 1], array_column($violations, 'line'));
     }
 
     #[DataProvider('allowedVisibilityProvider')]

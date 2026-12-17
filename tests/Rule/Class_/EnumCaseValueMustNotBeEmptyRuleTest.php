@@ -43,7 +43,6 @@ final class EnumCaseValueMustNotBeEmptyRuleTest extends TestCase
         $classNode                       = $this->makeNode([$enumCaseNode]);
 
         $this->assertSame([], $enumCaseValueMustNotBeEmptyRule->evaluateAll($classNode));
-        $this->assertNotInstanceOf(RuleViolation::class, $enumCaseValueMustNotBeEmptyRule->evaluate($classNode));
     }
 
     /** @return iterable<string, array{EnumCaseNode}> */
@@ -90,7 +89,6 @@ final class EnumCaseValueMustNotBeEmptyRuleTest extends TestCase
         $this->assertSame('/fake.php', $violations[0]->file);
         $this->assertSame('App\Status', $violations[0]->className);
         $this->assertSame('Source', $violations[0]->layer);
-        $this->assertEquals($violations[0], $enumCaseValueMustNotBeEmptyRule->evaluate($classNode));
     }
 
     public function testAnalyseReportsEmptyBackingValuesOfStringBackedEnums(): void

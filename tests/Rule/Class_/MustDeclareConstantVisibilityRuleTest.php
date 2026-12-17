@@ -53,15 +53,15 @@ final class MustDeclareConstantVisibilityRuleTest extends TestCase
         $this->assertSame('VERSION', $violations[0]->constantName);
     }
 
-    public function testEvaluateReturnsFirstViolation(): void
+    public function testEvaluateAllReturnsEveryViolation(): void
     {
         $mustDeclareConstantVisibilityRule = new MustDeclareConstantVisibilityRule('Source');
 
-        $violation = $mustDeclareConstantVisibilityRule->evaluate($this->makeNode([
+        $violations = $mustDeclareConstantVisibilityRule->evaluateAll($this->makeNode([
             new ConstantNode(name: 'VERSION', hasExplicitVisibility: false),
         ]));
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
+        $this->assertCount(1, $violations);
     }
 
     public function testIsFixable(): void
