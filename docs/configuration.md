@@ -144,6 +144,8 @@ namespace App\Application;
  */
 ```
 
+An imported class name takes precedence over the lowercase type keyword.
+
 `min` and `max` are read as bounds only directly inside an integer range (`int<min, max>`). Anywhere else they are class names, in any spelling: `@return Max` and `list<max>` both name a class.
 
 **Where docblocks are read**
