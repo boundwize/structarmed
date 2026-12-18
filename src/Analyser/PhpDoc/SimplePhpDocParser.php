@@ -153,8 +153,9 @@ final readonly class SimplePhpDocParser
     /**
      * An annotation at the start of a docblock line. The name also takes `\`,
      * so an annotation class (`@ORM\Column`) ends the annotation before it.
-     * Capture a simple type too, when possible: a name with an optional `?`
-     * and `[]` suffixes. A following union or intersection still needs scanning.
+     * Capture a simple type too, when possible: a name with an optional `?`,
+     * constant (`Status :: ACTIVE`) and `[]` suffixes. A following union or
+     * intersection still needs scanning.
      */
     private const TAG_PATTERN = <<<'REGEX'
         ~
@@ -163,6 +164,7 @@ final readonly class SimplePhpDocParser
             [ \t]++ \??
             (\\?+ [A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+ # 2: simple type name
                 (?: \\ [A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+ )*+)
+            (?: [ \t]*+ :: [ \t]*+ [A-Za-z0-9_\x80-\xff*]++ )?+
             (?: \[\] )*+
             (?= [ \t\r\n,] | \*/ | $ )
         )?
@@ -184,26 +186,36 @@ final readonly class SimplePhpDocParser
         ~x
         REGEX;
 
+    /**
+     * The constant of the name before it, captured with the whitespace around
+     * its `::`: `Status::ACTIVE`, `Status :: PREFIX_*`. Read with the name, the
+     * constant is never taken for a type, and a name without one costs nothing
+     * more: an unmatched last group is left out of the match.
+     */
+    private const CONSTANT_PATTERN = <<<'REGEX'
+        ([ \t]*+::[ \t]*+[A-Za-z0-9_\x80-\xff*]++)?+
+        REGEX;
+
     /** A fully qualified name at the scan position. */
     private const NAME_PATTERN = <<<'REGEX'
-        ~\G(?:\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+)++~
-        REGEX;
+        ~\G(?:\\[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+)++
+        REGEX . self::CONSTANT_PATTERN . '~';
 
     /**
      * Any other operand at the scan position: a keyword or relative name, a
      * number, a variable, `...`, `*`, or the `=` of an optional parameter.
      */
     private const WORD_PATTERN = <<<'REGEX'
-        ~\G[A-Za-z0-9_\x80-\xff\\$.*=+-]++~
-        REGEX;
+        ~\G[A-Za-z0-9_\x80-\xff\\$.*=+-]++
+        REGEX . self::CONSTANT_PATTERN . '~';
 
     /**
      * The same within the templates of a callable, where `=` is a word of
      * its own: the default of `T=User` is a type.
      */
     private const TEMPLATE_WORD_PATTERN = <<<'REGEX'
-        ~\G(?:=|[A-Za-z0-9_\x80-\xff\\$.*+-]++)~
-        REGEX;
+        ~\G(?:=|[A-Za-z0-9_\x80-\xff\\$.*+-]++)
+        REGEX . self::CONSTANT_PATTERN . '~';
 
     /** A relative name, as the whole of a word. */
     private const RELATIVE_NAME_PATTERN = <<<'REGEX'
@@ -591,14 +603,10 @@ final readonly class SimplePhpDocParser
                     continue 2;
 
                 case ':':
-                    // `\App\Status::ACTIVE`: the constant name follows as a word.
+                    // A constant is read with the name before it. A `::` left
+                    // over follows no name, or no constant follows it on its line.
                     if (($docblock[$position + 1] ?? '') === ':') {
-                        $expectsOperand  = true;
-                        $requiresOperand = true;
-                        $keyCandidate    = null;
-                        $position       += 2;
-
-                        continue 2;
+                        return $complete;
                     }
 
                     if ($depth === 0) {
@@ -665,16 +673,19 @@ final readonly class SimplePhpDocParser
                     return $complete;
                 }
 
-                $position += strlen($match[0]);
+                $name      = $match[0];
+                $position += strlen($name);
 
-                // `\App\\User` and `\App\Foo-Bar` are not class-like names.
-                if (strspn($docblock, '\\-', $position, 1) === 1) {
+                if (isset($match[1])) {
+                    // `\App\Status::ACTIVE`: the class-like of a constant is no
+                    // shape key. `::IN_*` may run into the `*/` of the docblock.
+                    $name         = substr($name, 0, -strlen($match[1]));
+                    $names[$name] = true;
+                    $position     = min($position, $limit);
+                } elseif (strspn($docblock, '\\-', $position, 1) === 1) {
+                    // `\App\\User` and `\App\Foo-Bar` are not class-like names.
                     return $complete;
-                }
-
-                $name = $match[0];
-
-                if (! isset($names[$name])) {
+                } elseif (! isset($names[$name])) {
                     $keyCandidate = $name;
                     $names[$name] = true;
                 }
@@ -702,7 +713,14 @@ final readonly class SimplePhpDocParser
                 return $complete;
             }
 
-            $word = $match[0];
+            $word   = $match[0];
+            $length = strlen($word);
+
+            // `Status::ACTIVE`: the word is the class-like, without its constant.
+            if (isset($match[1])) {
+                $word = substr($word, 0, -strlen($match[1]));
+            }
+
             $name = $word;
 
             // `callable(User=, Admin...)`: an optional and a variadic parameter,
@@ -743,17 +761,19 @@ final readonly class SimplePhpDocParser
                     $rangeDepth !== $depth
                     || ! isset(self::RANGE_BOUNDS[strtolower($name)])
                     // `int<min, Max::LIMIT>`: the class-like of a constant is no bound.
-                    || substr($docblock, $position + strlen($word), 2) === '::'
+                    || isset($match[1])
                 )
-                // `\App\Status::ACTIVE`: the word is the constant name.
-                && substr($docblock, $position - 2, 2) !== '::'
                 && preg_match(self::RELATIVE_NAME_PATTERN, $name) === 1
             ) {
-                $keyCandidate = $name;
                 $names[$name] = true;
+
+                // `array{Key::ID: int}`: the class-like of a constant is no shape key.
+                if (! isset($match[1])) {
+                    $keyCandidate = $name;
+                }
             }
 
-            $position = min($position + strlen($word), $limit);
+            $position = min($position + $length, $limit);
 
             if (isset(self::CALLABLE_TYPES[strtolower($word)])) {
                 $callableEnd = $position;
