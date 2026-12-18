@@ -80,6 +80,26 @@ final class SimplePhpDocParserTest extends TestCase
         ];
         yield 'conditional' => ['($flag is \Acme\A ? \Acme\B : \Acme\C)', ['Acme\A', 'Acme\B', 'Acme\C']];
         yield 'class constant' => ['\Acme\Status::ACTIVE|\Acme\Status::IN_*', ['Acme\Status']];
+        yield 'class constant after whitespace' => ['\Acme\Status:: ACTIVE', ['Acme\Status']];
+        yield 'class constant operator after whitespace' => ['\Acme\Status ::ACTIVE', ['Acme\Status']];
+        yield 'class constant operator between whitespace' => ['\Acme\Status :: ACTIVE', ['Acme\Status']];
+        yield 'class constant operator between tabs' => ["\\Acme\\Status\t \t::\t\t ACTIVE", ['Acme\Status']];
+        yield 'union after a class constant after whitespace' => [
+            '\Acme\Status:: ACTIVE|\Acme\User',
+            ['Acme\Status', 'Acme\User'],
+        ];
+        yield 'union after a class constant operator between whitespace' => [
+            "\\Acme\\Status \t::\t ACTIVE|\\Acme\\User",
+            ['Acme\Status', 'Acme\User'],
+        ];
+        yield 'intersection after a class constant after whitespace' => [
+            '\Acme\Status:: ACTIVE&\Acme\User',
+            ['Acme\Status', 'Acme\User'],
+        ];
+        yield 'wildcard class constant after whitespace' => [
+            '\Acme\Status:: IN_*|\Acme\Status :: *_ACTIVE',
+            ['Acme\Status'],
+        ];
         yield 'offset access' => ['\Acme\Map[\Acme\Key]', ['Acme\Map', 'Acme\Key']];
         yield 'star projection' => ['\Acme\Collection<*>', ['Acme\Collection']];
         yield 'negated conditional' => ['($flag is not \Acme\A ? \Acme\B : \Acme\C)', ['Acme\A', 'Acme\B', 'Acme\C']];
@@ -109,6 +129,44 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'unqualified and fully qualified' => ['User|\User|\Acme\User', ['User', 'Acme\User']];
         yield 'unqualified array' => ['User[]|null', ['User']];
         yield 'unqualified class constant' => ['Status::ACTIVE|self::DEFAULT', ['Status']];
+        yield 'unqualified class constant after whitespace' => ['Status:: ACTIVE', ['Status']];
+        yield 'unqualified class constant after tabs' => ["Status::\t\t ACTIVE", ['Status']];
+        yield 'unqualified class constant operator after whitespace' => ['Status ::ACTIVE', ['Status']];
+        yield 'unqualified class constant operator between whitespace' => ['Status :: ACTIVE', ['Status']];
+        yield 'unqualified class constant operator between tabs' => ["Status\t \t::\t\t ACTIVE", ['Status']];
+        yield 'union after an unqualified class constant after whitespace' => [
+            'Status:: ACTIVE|User',
+            ['Status', 'User'],
+        ];
+        yield 'union after an unqualified class constant operator between whitespace' => [
+            "Status \t::\t ACTIVE|User",
+            ['Status', 'User'],
+        ];
+        yield 'intersection after an unqualified class constant after whitespace' => [
+            'Status:: ACTIVE&User',
+            ['Status', 'User'],
+        ];
+        yield 'unqualified wildcard class constant after whitespace' => ['Status:: PREFIX_*', ['Status']];
+        yield 'unqualified class constant after whitespace in a generic' => ['value-of<Status:: VALUES>', ['Status']];
+        yield 'unqualified class constant operator between whitespace in a generic' => [
+            "value-of<Status \t::\t VALUES>|User",
+            ['Status', 'User'],
+        ];
+        yield 'unqualified class constants after whitespace in a union' => [
+            'Status:: ACTIVE|Other:: VALUE',
+            ['Status', 'Other'],
+        ];
+        yield 'constant of self after whitespace' => ['self:: DEFAULT|static :: OTHER', []];
+        yield 'description after a class constant operator between whitespace' => [
+            'Status :: ACTIVE The status',
+            ['Status'],
+        ];
+        yield 'unqualified class constant shape key' => [
+            'array{Key::ID: int, Other :: ID: User}',
+            ['Key', 'Other', 'User'],
+        ];
+        yield 'class constant operator without a constant' => ['Status ::', ['Status']];
+        yield 'class constant operator on the next line' => ["Status\n * ::ACTIVE|User", ['Status']];
         yield 'unqualified shape' => ['array{user: User, admin?: Admin, int: int}', ['User', 'Admin']];
         yield 'unqualified shape key and value' => ['array{User: User}', ['User']];
         yield 'space before optional shape key colon' => ['array{owner? : int}', []];
@@ -263,6 +321,10 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'class constant as a range bound' => ['int<Limit::LOW, max>', ['Limit']];
         yield 'constant of a class named like a range bound as the upper bound' => ['int<min, Max::LIMIT>', ['Max']];
         yield 'constant of a class named like a range bound as the lower bound' => ['int<Min::LIMIT, max>', ['Min']];
+        yield 'constant after whitespace of a class named like a range bound' => [
+            "int<Min :: LIMIT, Max\t::\tLIMIT>",
+            ['Min', 'Max'],
+        ];
         yield 'constants of classes named like range bounds as both bounds' => [
             'int<min::LOW, max::HIGH>|int<min, max>',
             ['min', 'max'],
@@ -326,6 +388,11 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'class constant shape key' => ['array{\Acme\Key::ID: int}', ['Acme\Key']];
 
         // malformed or unsupported: nothing from the annotation
+        yield 'class constant name on the next line' => ["Status::\n * ACTIVE", []];
+        yield 'class constant name on the next line in a generic' => ["list<Status::\n * ACTIVE>|User", []];
+        yield 'class constant operator on the next line in a generic' => ["list<Status\n * ::ACTIVE>|User", []];
+        yield 'class constant of no name' => ['Collection<User>::ACTIVE', []];
+        yield 'static property instead of a class constant' => ['Status::$instance', []];
         yield 'unclosed generic' => ['Collection<\Acme\User', []];
         yield 'unclosed shape' => ['array{user: \Acme\User', []];
         yield 'unclosed literal' => ["\\Acme\\User|'open", []];
@@ -645,6 +712,11 @@ final class SimplePhpDocParserTest extends TestCase
 
         yield 'type ending at the docblock end' => ['/** @return \Acme\Collection<*>*/', ['Acme\Collection']];
 
+        yield 'wildcard class constants ending at the docblock end' => [
+            '/** @return int|\Acme\Status::IN_*|Other::*_ACTIVE|User :: **/',
+            ['Acme\Status', 'Other', 'User'],
+        ];
+
         yield 'separator at the docblock end' => ['/** @return \*/', []];
     }
 
@@ -733,6 +805,18 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'fully qualified ignores the imports' => ['\User|\ORM\Entity', 'App', $aliases, ['User', 'ORM\Entity']];
         yield 'same class by two spellings' => ['User|\Acme\Entity\User', 'App', $aliases, ['Acme\Entity\User']];
         yield 'keyword in a namespace' => ['string|self|list<int>', 'App', $aliases, []];
+        yield 'class constant of an imported class after whitespace' => [
+            'User:: ACTIVE|Base :: DEFAULT',
+            'App',
+            $aliases,
+            ['Acme\Entity\User', 'Acme\Entity\AbstractUser'],
+        ];
+        yield 'class constant named like an import after whitespace' => [
+            "Status:: USER|ORM\\Status\t::\tBASE|Bar",
+            'App',
+            $aliases,
+            ['App\Status', 'Doctrine\ORM\Mapping\Status', 'App\Bar'],
+        ];
 
         $resource = ['resource' => 'Acme\Http\Resource'];
 
