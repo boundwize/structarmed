@@ -669,6 +669,49 @@ final class SimplePhpDocParserTest extends TestCase
             ['Acme\Entity\User'],
         ];
 
+        yield 'array shape with an end of line comment' => [
+            <<<'DOC'
+            /**
+             * @return array{
+             *     user: \App\Infrastructure\UserRecord, // Displayed by \App\UI\UserController
+             *     role: Role
+             * }
+             * @used-by \App\UI\AccountPage
+             */
+            DOC,
+            ['App\Infrastructure\UserRecord', 'Role'],
+        ];
+
+        yield 'a double slash inside a literal is not a comment' => [
+            <<<'DOC'
+            /** @return array{scheme: 'https://', user: User} */
+            DOC,
+            ['User'],
+        ];
+
+        yield 'an unclosed shape cannot be closed by a comment' => [
+            <<<'DOC'
+            /**
+             * @return array{
+             *     user: User, // }
+             * @throws QueryException
+             */
+            DOC,
+            ['QueryException'],
+        ];
+
+        yield 'a single slash is not a comment' => [
+            <<<'DOC'
+            /**
+             * @return array{
+             *     user: User, / Invalid
+             *     role: Role
+             * }
+             */
+            DOC,
+            [],
+        ];
+
         yield 'an annotation ends the one before it' => [
             <<<'DOC'
             /**
