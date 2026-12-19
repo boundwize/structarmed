@@ -22,6 +22,7 @@ vendor/bin/structarmed init
 vendor/bin/structarmed init --preset=psr4
 vendor/bin/structarmed init --preset=psr1
 vendor/bin/structarmed init --preset=psr12
+vendor/bin/structarmed init --preset=per
 vendor/bin/structarmed init --preset=psr15
 vendor/bin/structarmed init --preset=mvc
 vendor/bin/structarmed init --preset=ddd
@@ -30,6 +31,7 @@ vendor/bin/structarmed init --preset=codequality
 vendor/bin/structarmed init --preset=stability
 vendor/bin/structarmed init --preset=enum
 vendor/bin/structarmed init --preset=solid
+vendor/bin/structarmed init --preset=kiss
 vendor/bin/structarmed init --preset=all
 ```
 
@@ -42,6 +44,7 @@ Add a preset to the existing config file:
 ```bash
 vendor/bin/structarmed append --preset=codequality
 vendor/bin/structarmed append --preset=solid
+vendor/bin/structarmed append --preset=kiss
 vendor/bin/structarmed append --preset=all
 ```
 
@@ -146,7 +149,7 @@ vendor/bin/structarmed analyse --report=summary
 
 The `github` report prints one `::error file=...,line=...,title=...::message` workflow command per violation, so GitHub Actions shows each violation inline on the pull request. File paths are relative to `GITHUB_WORKSPACE` (the repository root) when it is set, so annotations still attach when `--basepath` points at a sub directory; otherwise they are relative to the project root. The console report follows the workflow commands, so an annotation's "View details" link lands on a readable job log.
 
-The `github` report always exits with `0`: violations surface as annotations instead of failing the job. Use the `console` or `json` report when the job must fail on violations.
+The `github` report exits with `0` for reported violations: they surface as annotations instead of failing the job. Command errors and [`--fail-on-stale-baseline`](../baselines/#failing-on-a-stale-baseline) can still produce exit code `1`. Use the `console`, `summary`, or `json` report when violations must fail the job.
 
 The `summary` report prints the number of violations per rule instead of every violation, most violated rule first:
 
@@ -173,12 +176,22 @@ The `console` and `github` reports then end with the same table, after the list 
 
 ```json
 {
-    "violations": [],
+    "violations": [
+        {
+            "rule": "source.must_declare_method_visibility",
+            "message": "Method [App\\Service::run()] must declare an explicit visibility (public, protected, or private)",
+            "file": "/project/src/Service.php",
+            "line": 8,
+            "class": "App\\Service",
+            "layer": "Source",
+            "fixable": true,
+            "method": "run"
+        }
+    ],
     "summary": {
-        "source.must_declare_method_visibility": 12,
-        "layer.may_not_depend_on": 3
+        "source.must_declare_method_visibility": 1
     },
-    "total": 15,
+    "total": 1,
     "passed": false,
     "elapsed": 0.34
 }
@@ -266,7 +279,7 @@ The `json` and `github` reports never show a progress bar.
 
 ## Parallel Processing
 
-StructArmed runs in parallel by default. Disable parallel processing when debugging worker issues.
+Parallel processing is enabled by default when more than one worker is available and PHP provides `proc_open`; otherwise analysis runs sequentially. Disable parallel processing when debugging worker issues.
 
 ```bash
 vendor/bin/structarmed analyse --disable-parallel

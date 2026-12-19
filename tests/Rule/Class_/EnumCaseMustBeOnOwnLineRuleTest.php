@@ -53,7 +53,6 @@ final class EnumCaseMustBeOnOwnLineRuleTest extends TestCase
         ]);
 
         $this->assertSame([], $enumCaseMustBeOnOwnLineRule->evaluateAll($classNode));
-        $this->assertNotInstanceOf(RuleViolation::class, $enumCaseMustBeOnOwnLineRule->evaluate($classNode));
     }
 
     public function testFlagsEveryCaseSharingALine(): void
@@ -85,7 +84,6 @@ final class EnumCaseMustBeOnOwnLineRuleTest extends TestCase
         $this->assertSame('App\Status', $violations[0]->className);
         $this->assertSame('/src/Status.php', $violations[0]->file);
         $this->assertSame('Source', $violations[0]->layer);
-        $this->assertEquals($violations[0], $enumCaseMustBeOnOwnLineRule->evaluate($classNode));
     }
 
     public function testAnalyseThenFixSeparatesCasesWithAndWithoutCache(): void

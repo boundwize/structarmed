@@ -7,7 +7,6 @@ namespace Boundwize\StructArmed\Tests\Rule\Layer;
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Rule\AbstractLayerAwareRule;
 use Boundwize\StructArmed\Rule\Rules\Layer\MayNotDependOnRule;
-use Boundwize\StructArmed\Rule\RuleViolation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -57,7 +56,7 @@ final class MayNotDependOnRuleTest extends TestCase
             'App\Domain\OrderRepository',
         ]);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $mayNotDependOnRule->evaluate($classNode));
+        $this->assertSame([], $mayNotDependOnRule->evaluateAll($classNode));
     }
 
     public function testViolatesWhenDependencyOnForbiddenLayer(): void
@@ -71,13 +70,13 @@ final class MayNotDependOnRuleTest extends TestCase
             'App\Infrastructure\Persistence\DoctrineOrderRepository',
         ]);
 
-        $violation = $mayNotDependOnRule->evaluate($classNode);
+        $violations = $mayNotDependOnRule->evaluateAll($classNode);
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
+        $this->assertCount(1, $violations);
         $this->assertSame(
             'Class [App\\Domain\\OrderService] in layer [Domain] must not depend on '
             . '[App\\Infrastructure\\Persistence\\DoctrineOrderRepository] which belongs to layer [Infrastructure]',
-            $violation->message
+            $violations[0]->message
         );
     }
 
@@ -101,13 +100,13 @@ final class MayNotDependOnRuleTest extends TestCase
             isEnum: $isEnum,
         );
 
-        $violation = $mayNotDependOnRule->evaluate($classNode);
+        $violations = $mayNotDependOnRule->evaluateAll($classNode);
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
+        $this->assertCount(1, $violations);
         $this->assertSame(
             $expectedKind . ' [App\\Domain\\OrderService] in layer [Domain] must not depend on '
             . '[App\\Infrastructure\\Persistence\\DoctrineOrderRepository] which belongs to layer [Infrastructure]',
-            $violation->message
+            $violations[0]->message
         );
     }
 
@@ -184,10 +183,10 @@ final class MayNotDependOnRuleTest extends TestCase
             'App\Infrastructure\Persistence\DoctrineOrderRepository',
         ]);
 
-        $violation = $mayNotDependOnRule->evaluate($classNode);
+        $violations = $mayNotDependOnRule->evaluateAll($classNode);
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertStringContainsString('Infrastructure', $violation->message);
+        $this->assertCount(1, $violations);
+        $this->assertStringContainsString('Infrastructure', $violations[0]->message);
     }
 
     public function testPassesUsingClassNodeMapWhenDependencyNotInForbiddenLayer(): void
@@ -199,7 +198,7 @@ final class MayNotDependOnRuleTest extends TestCase
             'App\Domain\Order',
         ]);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $mayNotDependOnRule->evaluate($classNode));
+        $this->assertSame([], $mayNotDependOnRule->evaluateAll($classNode));
     }
 
     public function testFindsDependencyNodeWrittenInAnotherCase(): void
@@ -210,7 +209,7 @@ final class MayNotDependOnRuleTest extends TestCase
         $mayNotDependOnRule->injectClassNodeMap([$dependencyNode->className => $dependencyNode]);
         $classNode = $this->makeNode('Domain', ['app\persistence\orderrepository']);
 
-        $this->assertInstanceOf(RuleViolation::class, $mayNotDependOnRule->evaluate($classNode));
+        $this->assertCount(1, $mayNotDependOnRule->evaluateAll($classNode));
     }
 
     public function testClassNodeMapTakesPrecedenceOverToPath(): void
@@ -225,7 +224,7 @@ final class MayNotDependOnRuleTest extends TestCase
         $mayNotDependOnRule->injectClassNodeMap([$dependencyNode->className => $dependencyNode]);
         $classNode = $this->makeNode('Domain', ['App\Infrastructure\A']);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $mayNotDependOnRule->evaluate($classNode));
+        $this->assertSame([], $mayNotDependOnRule->evaluateAll($classNode));
     }
 
     public function testViolatesUsingToAsPathFallbackWhenNoClassNodeMapMatch(): void
@@ -235,7 +234,7 @@ final class MayNotDependOnRuleTest extends TestCase
             'App\Infrastructure\Persistence\DoctrineOrderRepository',
         ]);
 
-        $this->assertInstanceOf(RuleViolation::class, $mayNotDependOnRule->evaluate($classNode));
+        $this->assertCount(1, $mayNotDependOnRule->evaluateAll($classNode));
     }
 
     public function testPathFallbackMatchesDependencyWrittenInAnotherCase(): void
@@ -268,7 +267,7 @@ final class MayNotDependOnRuleTest extends TestCase
         $mayNotDependOnRule->injectClassNodeMap([$dependencyNode->className => $dependencyNode]);
         $classNode = $this->makeNode('Domain', ['App\\Infrastructure\\A']);
 
-        $this->assertInstanceOf(RuleViolation::class, $mayNotDependOnRule->evaluate($classNode));
+        $this->assertCount(1, $mayNotDependOnRule->evaluateAll($classNode));
     }
 
     public function testViolatesWhenDependencyMatchesSecondaryLayerInClassNodeMap(): void
@@ -284,10 +283,10 @@ final class MayNotDependOnRuleTest extends TestCase
         $mayNotDependOnRule->injectClassNodeMap([$dependencyNode->className => $dependencyNode]);
         $classNode = $this->makeNode('Domain', ['App\Infrastructure\UserRepository']);
 
-        $violation = $mayNotDependOnRule->evaluate($classNode);
+        $violations = $mayNotDependOnRule->evaluateAll($classNode);
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertStringContainsString('Repository', $violation->message);
+        $this->assertCount(1, $violations);
+        $this->assertStringContainsString('Repository', $violations[0]->message);
     }
 
     public function testPassesWhenDependencyOnlyMatchesPrimaryLayerNotForbidden(): void
@@ -300,6 +299,6 @@ final class MayNotDependOnRuleTest extends TestCase
         $mayNotDependOnRule->injectClassNodeMap([$dependencyNode->className => $dependencyNode]);
         $classNode = $this->makeNode('Domain', ['App\Infrastructure\Cache\RedisCache']);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $mayNotDependOnRule->evaluate($classNode));
+        $this->assertSame([], $mayNotDependOnRule->evaluateAll($classNode));
     }
 }

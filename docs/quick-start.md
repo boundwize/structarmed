@@ -36,6 +36,9 @@ vendor/bin/structarmed init --preset=psr1
 # PSR-12 extends PSR-1 with lowercase keyword constants and explicit member visibility checks
 vendor/bin/structarmed init --preset=psr12
 
+# PER Coding Style extends PSR-12 with enum, anonymous-class, and attribute checks
+vendor/bin/structarmed init --preset=per
+
 # PSR-15 middleware and request handler interface checks
 vendor/bin/structarmed init --preset=psr15
 
@@ -61,6 +64,10 @@ vendor/bin/structarmed init --preset=enum
 # One structural check per SOLID principle: class and interface size, final classes,
 # parameter names kept by overriding methods, constructor dependency count
 vendor/bin/structarmed init --preset=solid
+
+# Measurable limits that keep methods simple: cyclomatic complexity, length,
+# parameter count, nesting depth
+vendor/bin/structarmed init --preset=kiss
 
 # Enable every preset at once
 vendor/bin/structarmed init --preset=all
@@ -124,6 +131,7 @@ return Architecture::define()
     Preset::PSR4(),
     Preset::PSR1(),
     Preset::PSR12(),
+    Preset::PER(),
     Preset::PSR15(),
     Preset::MVC(),
     Preset::DDD(),
@@ -132,5 +140,6 @@ return Architecture::define()
     Preset::STABILITY(),
     Preset::ENUM(),
     Preset::SOLID(),
+    Preset::KISS(),
 )
 ```

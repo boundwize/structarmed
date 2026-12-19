@@ -19,6 +19,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 use function array_column;
+use function sprintf;
 
 /**
  * Collection of named functions, closures, and arrow functions by the
@@ -470,6 +471,48 @@ final class FunctionLikeCollectionTest extends TestCase
         $this->assertFalse($anonymousFunctionNodes[8]->usesThis, 'another parent method of the anonymous class');
         $this->assertFalse($anonymousFunctionNodes[9]->usesThis, 'static method');
         $this->assertFalse($anonymousFunctionNodes[10]->usesThis, 'no enclosing method');
+    }
+
+    #[DataProvider('provideImplicitThisMethodCalls')]
+    public function testTracksImplicitThisUsageForStaticCallSyntax(
+        string $className,
+        string $methodName,
+        bool $usesThis,
+    ): void {
+        $anonymousFunctionNode = $this->collectAnonymousFunction(sprintf(
+            <<<'PHP'
+                <?php
+
+                namespace App\Domain;
+
+                final class Handler
+                {
+                    public function run(): void {}
+                    public static function create(): void {}
+
+                    public function callback(): \Closure
+                    {
+                        return fn () => %s::%s();
+                    }
+                }
+                PHP,
+            $className,
+            $methodName,
+        ));
+
+        $this->assertSame($usesThis, $anonymousFunctionNode->usesThis);
+    }
+
+    /** @return iterable<string, array{string, string, bool}> */
+    public static function provideImplicitThisMethodCalls(): iterable
+    {
+        yield 'late static binding to instance method' => ['static', 'run', true];
+        yield 'self instance method' => ['self', 'run', true];
+        yield 'own class instance method' => ['Handler', 'run', true];
+        yield 'case-insensitive class and method' => ['HANDLER', 'RUN', true];
+        yield 'fully qualified own class' => ['\\App\\Domain\\Handler', 'run', true];
+        yield 'another class with the same method name' => ['Other', 'run', false];
+        yield 'late static binding to static method' => ['static', 'create', false];
     }
 
     public function testIgnoresVariableVariablesWhenTrackingThisAndSuperglobals(): void

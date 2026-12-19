@@ -148,6 +148,27 @@ foreach ($classNode->methods as $method) {
 
 The built-in [`OverriddenMethodMustPreserveParameterNamesRule`](../available-rules/#OverriddenMethodMustPreserveParameterNamesRule) compares these names with the ones of the parent method.
 
+## Reading Method Metrics In A Custom Rule
+
+Every `MethodNode` also carries the metrics the [KISS preset](../presets/#kiss-preset) limits, so a custom rule can combine them or apply them to selected methods only:
+
+| Property | Value |
+| --- | --- |
+| `$paramCount` | Declared parameters; promoted, optional, and variadic ones each count once |
+| `$cyclomaticComplexity` | 1 plus the branches of the method body |
+| `$lineCount` | Lines from the first statement of the body to the last one; 0 for an empty or abstract method |
+| `$nestingDepth` | Deepest level of `if`, loops, `switch`, and `try` nested in the body; 0 without any. See [how nesting depth is counted](../presets/#how-nesting-depth-is-counted) |
+
+`FunctionNode` and `AnonymousFunctionNode` carry the same `$nestingDepth`, each for its own body.
+
+```php
+foreach ($classNode->methods as $method) {
+    if ($method->isPublic() && $method->nestingDepth > 2) {
+        // report the public method
+    }
+}
+```
+
 ## Reading @api And @internal Tags In A Custom Rule
 
 Each `ClassNode` records whether the docblock of its class, interface, trait, or enum declaration carries an `@api` or `@internal` tag:
@@ -157,7 +178,7 @@ Each `ClassNode` records whether the docblock of its class, interface, trait, or
 | `$classNode->isApi` | The class-like docblock has an `@api` tag |
 | `$classNode->isInternal` | The class-like docblock has an `@internal` tag |
 
-A tag counts when it starts a docblock line, also when a description follows, such as `@internal only used by the analyser`. A tag name mentioned within the description does not count, and neither do longer tag names such as `@apiVersion` and `@api-version` or the phpDocumentor inline `{@internal ...}}` form, which marks part of the description as internal rather than the class-like itself. Member docblocks are not read.
+A tag counts when it starts a docblock line, also when a description follows, such as `@internal only used by the analyser`. A tag name mentioned within the description does not count, and neither do longer tag names such as `@apiVersion` and `@api-version` or the phpDocumentor inline `{@internal ...}` form, which marks part of the description as internal rather than the class-like itself. Member docblocks do not contribute to these flags.
 
 The built-in `ApiMayNotBeInternalRule`, `ApiMayNotExtendInternalRule`, and `ApiMayNotExposeInternalRule` read these flags. The example below enforces that every class-like in a layer declares one of the two tags:
 
@@ -236,7 +257,7 @@ For `public function find(Criteria $criteria): Result`, the signatures read as f
 
 A parameter's signature holds the parameter's name, not its method's; use `$signature->line` to point at where it is written.
 
-Nullable, union, intersection, and DNF types are flattened into one `ClassSignature` per type name, and the same type is recorded again in every signature that names it, including each property of `public Pool $a, $b;` and each constant of `public const Status A = Status::On, B = Status::Off;`. A promoted constructor parameter is recorded as a property with its own visibility and `isPromoted` set to `true`. A private one is also recorded as a parameter with the constructor's visibility and `isPromoted` set to `true`, so `public function __construct(private Pool $pool)` is exposed through the parameter, as callers must pass a `Pool`. `parent` is recorded as the direct parent class it names. Built-in types, `self`, and `static` are left out, as are the bodies of methods, inherited members, and members coming from a used trait. Docblock types are not read.
+Nullable, union, intersection, and DNF types are flattened into one `ClassSignature` per type name, and the same type is recorded again in every signature that names it, including each property of `public Pool $a, $b;` and each constant of `public const Status A = Status::On, B = Status::Off;`. A promoted constructor parameter is recorded as a property with its own visibility and `isPromoted` set to `true`. A private one is also recorded as a parameter with the constructor's visibility and `isPromoted` set to `true`, so `public function __construct(private Pool $pool)` is exposed through the parameter, as callers must pass a `Pool`. `parent` is recorded as the direct parent class it names. Built-in types, `self`, and `static` are left out, as are the bodies of methods, inherited members, and members coming from a used trait. Docblock types do not populate `signatures`, even when [docblock dependencies](../configuration/#docblock-dependencies) are enabled.
 
 The example below keeps database details inside repositories. A repository may build queries with Doctrine's `QueryBuilder`, but no public or protected method may return one, or callers could keep changing the query outside the repository:
 
@@ -345,6 +366,7 @@ final readonly class ServiceClassMustBeFinalRule implements ExtendedClassAwareRu
     public function appliesTo(ClassNode $classNode): bool
     {
         return $classNode->isClass()
+            && ! $classNode->isAbstract
             && $classNode->isInLayer('Application')
             && $classNode->nameEndsWith('Service');
     }
@@ -436,7 +458,7 @@ final class ControllerMayOnlyDependOnApplicationRule extends AbstractLayerAwareR
 }
 ```
 
-The base class holds the property, its `injectClassNodeMap()` setter, and the `getDependencyNode()` lookup, so the rule adds nothing but the check itself. A dependency outside the scanned paths — a vendor class, a PHP built-in — has no entry in the map, so `getDependencyNode()` returns null for it; fall back to path or namespace matching for those, or skip them as above. The built-in `MayNotDependOnRule` follows this pattern: it reads the dependency's layers from the map first and falls back to the `toPath` prefix only when the dependency was not scanned.
+The base class holds the property, its `injectClassNodeMap()` setter, and the `getDependencyNode()` lookup, so the rule adds nothing but the check itself. A dependency outside the scanned paths — a vendor class, a PHP built-in — has no entry in the map, so `getDependencyNode()` returns null for it; fall back to path or namespace matching for those, or skip them as above. The built-in `MayNotDependOnRule` follows this pattern: it reads the dependency's layers from the map first. When the dependency was not scanned or has no layers, it falls back to matching `toPath` against namespace segments, case-insensitively.
 
 
 ## Analysing Functions, Closures, And Anonymous Classes
@@ -449,13 +471,13 @@ Named functions, closures, arrow functions, and anonymous classes are collected 
 | `Boundwize\StructArmed\Analyser\AnonymousFunctionNode` | A closure (`function () {}`) or arrow function (`fn () => ...`) | `$file` and `$line`, plus `$enclosingClassName` / `$enclosingFunctionName` |
 | `Boundwize\StructArmed\Analyser\AnonymousClassNode` | An anonymous class declaration (`new class ... {}`) | `$file` and `$line`, plus `$enclosingClassName` / `$enclosingFunctionName` |
 
-`FunctionNode` and `AnonymousFunctionNode` both carry the body-level facts a `ClassNode` has — `$dependencies`, `$functionCalls`, `$superglobals`, `$languageConstructs`, `$layer` / `$layers` — plus `$paramCount`, `$hasReturnType`, `$cyclomaticComplexity`, and `$lineCount`. The same query helpers are available: `isInLayer()`, `dependsOn()`, `dependsOnNamespace()`, `callsFunction()`, `usesLanguageConstruct()`, and `accessesSuperglobals()`. A `FunctionNode` also has `shortName()`, `nameStartsWith()`, `nameEndsWith()`, and `nameMatches()`; an `AnonymousFunctionNode` has `$isArrowFunction`, `$isStatic`, `$usesThis`, `$requiresObjectBinding`, `getType()`, and `enclosingScopeName()`.
+`FunctionNode` and `AnonymousFunctionNode` both carry the body-level facts a `ClassNode` has — `$dependencies`, `$functionCalls`, `$superglobals`, `$languageConstructs`, `$layer` / `$layers` — plus `$paramCount`, `$hasReturnType`, `$cyclomaticComplexity`, `$lineCount`, and `$nestingDepth`. The same query helpers are available: `isInLayer()`, `dependsOn()`, `dependsOnNamespace()`, `callsFunction()`, `usesLanguageConstruct()`, and `accessesSuperglobals()`. A `FunctionNode` also has `shortName()`, `nameStartsWith()`, `nameEndsWith()`, and `nameMatches()`; an `AnonymousFunctionNode` has `$isArrowFunction`, `$isStatic`, `$usesThis`, `$requiresObjectBinding`, `getType()`, and `enclosingScopeName()`.
 
-An anonymous function declared inside a class or a named function is counted on both nodes: the enclosing `ClassNode` (or `FunctionNode`) keeps seeing everything the anonymous function does, exactly as it sees its own method bodies, and the `AnonymousFunctionNode` reports the anonymous function body on its own.
+An anonymous function declared inside a class or a named function is counted on both nodes: the enclosing `ClassNode` (or `FunctionNode`) keeps seeing everything the anonymous function does, exactly as it sees its own method bodies, and the `AnonymousFunctionNode` reports the anonymous function body on its own. `$nestingDepth` is the exception: it is each body's own, so the levels of an anonymous function are not added to the method or function it is written in.
 
 Anonymous classes (`new class ... {}`) are collected the same way, as `Boundwize\StructArmed\Analyser\AnonymousClassNode`: identified by `$file` and `$line` plus `$enclosingClassName` / `$enclosingFunctionName` (with `enclosingScopeName()` and `AnonymousClassNode::FILE_SCOPE`), and carrying `$extends`, `$implements`, `$traits`, `$isReadonly`, `$layer` / `$layers`, and `$hasEmptyParentheses` — whether the declaration spells `new class () {}` although it passes no constructor argument. It carries the same body-level facts and query helpers as a `ClassNode` — `$dependencies`, `$functionCalls`, `$superglobals`, and `$languageConstructs`, with `isInLayer()`, `dependsOn()`, `dependsOnNamespace()`, `callsFunction()`, `usesLanguageConstruct()`, and `accessesSuperglobals()` — and its own members: `$methods`, `$constants`, `$properties`, and `constructorParamCount()`. Its parent chain is resolved like a named class's: `$parentClasses` and `$parentInterfaces` hold the direct and transitive parents found in the scanned paths, and `extendsClass()` / `implementsInterface()` answer case-insensitively through that chain, exactly as on a `ClassNode`. An anonymous class never becomes a `ClassNode`; the named class-like or function declaring it keeps seeing its body, exactly as it sees a closure's, while the members belong to the anonymous class alone.
 
-Rules opt in to these nodes by implementing `Boundwize\StructArmed\Rule\FunctionRuleInterface`, `Boundwize\StructArmed\Rule\AnonymousFunctionRuleInterface`, and/or `Boundwize\StructArmed\Rule\AnonymousClassRuleInterface`. All share the `appliesTo()` / `evaluate()` method names with `RuleInterface`, each typed against its own node kind. Global skip paths, rule-scoped `skip()` paths, and `skipRule()` apply the same way. Function-likes and anonymous classes are not part of the declarative `ruleset()` layer-dependency check.
+Rules opt in to these nodes by implementing `Boundwize\StructArmed\Rule\FunctionRuleInterface`, `Boundwize\StructArmed\Rule\AnonymousFunctionRuleInterface`, and/or `Boundwize\StructArmed\Rule\AnonymousClassRuleInterface`. All share the `appliesTo()` / `evaluate()` method names with `RuleInterface`, each typed against its own node kind. Global skip paths, rule-scoped `skip()` paths, and `skipRule()` apply the same way. Function-likes and anonymous classes are not part of the declarative `ruleset()` layer-dependency check on their own: see [What A Ruleset Checks](../layers-and-rulesets/#what-a-ruleset-checks).
 
 ```php
 <?php
@@ -806,8 +828,10 @@ Use `rule()` when one project needs one extra check.
 
 Use a custom `RuleInterface` class when the check itself is new behavior; add `FunctionRuleInterface` / `AnonymousFunctionRuleInterface` / `AnonymousClassRuleInterface` when it must also cover named functions, closures, or anonymous classes.
 
-Extend `AbstractLayerAwareRule` when a rule must know the layer of a class other than the one under evaluation, such as the layer a dependency lives in.
+Extend `AbstractLayerAwareRule` when a rule must know the layer of a class other than the one under evaluation, such as the layer a dependency belongs to.
 
 Use a custom `PresetInterface` class when several layers and rules should be applied together or reused across repositories.
+
+Use a custom `LayerMatcherInterface` class when a layer is defined by what a class is, such as its parent class, rather than by its path or name. See [Class-Based Layers](../layers-and-rulesets/#class-based-layers).
 
 Use `AbstractPhpParserFixableRule` with a `PhpParser\NodeVisitor` when a rule can rewrite the offending file; extend `AbstractTokenAwareVisitor` for that visitor when the fix targets punctuation or whitespace PHP-Parser records in no node.

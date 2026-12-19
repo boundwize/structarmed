@@ -12,6 +12,7 @@ use Boundwize\StructArmed\Rule\Fixer\PhpParser\Attribute\RemoveAttributeParenthe
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\PhpParserFixerProcessor;
 use Boundwize\StructArmed\Rule\Rules\File\AttributeMayNotHaveEmptyParenthesesRule;
 use Boundwize\StructArmed\Rule\RuleViolation;
+use Boundwize\StructArmed\Tests\Support\FileAnalysisRuleEvaluationTrait;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
 use Boundwize\StructArmed\Util\Path;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -31,6 +32,8 @@ use function realpath;
 #[CoversClass(RemoveAttributeParenthesesVisitor::class)]
 final class AttributeMayNotHaveEmptyParenthesesRuleTest extends TestCase
 {
+    use FileAnalysisRuleEvaluationTrait;
+
     use TemporaryDirectoryCleanupTrait;
 
     public function testViolatesAndFixesOnlyEmptyParentheses(): void
@@ -67,7 +70,8 @@ final class AttributeMayNotHaveEmptyParenthesesRuleTest extends TestCase
             PHP);
 
         $attributeMayNotHaveEmptyParenthesesRule = new AttributeMayNotHaveEmptyParenthesesRule(['src/']);
-        $violations                              = $attributeMayNotHaveEmptyParenthesesRule->evaluateProjectAll(
+        $violations                              = $this->evaluateFileRule(
+            $attributeMayNotHaveEmptyParenthesesRule,
             $basePath,
             Architecture::define()
         );
@@ -124,11 +128,11 @@ final class AttributeMayNotHaveEmptyParenthesesRuleTest extends TestCase
             PHP, file_get_contents($basePath . '/src/Foo.php'));
         $this->assertSame(
             [],
-            $attributeMayNotHaveEmptyParenthesesRule->evaluateProjectAll($basePath, Architecture::define())
+            $this->evaluateFileRule($attributeMayNotHaveEmptyParenthesesRule, $basePath, Architecture::define())
         );
         $this->assertNotInstanceOf(
             RuleViolation::class,
-            $attributeMayNotHaveEmptyParenthesesRule->evaluateProject($basePath, Architecture::define())
+            $this->firstFileRuleViolation($attributeMayNotHaveEmptyParenthesesRule, $basePath, Architecture::define())
         );
     }
 
@@ -148,7 +152,8 @@ final class AttributeMayNotHaveEmptyParenthesesRuleTest extends TestCase
             PHP);
 
         $attributeMayNotHaveEmptyParenthesesRule = new AttributeMayNotHaveEmptyParenthesesRule(['src/']);
-        $violations                              = $attributeMayNotHaveEmptyParenthesesRule->evaluateProjectAll(
+        $violations                              = $this->evaluateFileRule(
+            $attributeMayNotHaveEmptyParenthesesRule,
             $basePath,
             Architecture::define()
         );
@@ -203,7 +208,8 @@ final class AttributeMayNotHaveEmptyParenthesesRuleTest extends TestCase
             PHP);
 
         $attributeMayNotHaveEmptyParenthesesRule = new AttributeMayNotHaveEmptyParenthesesRule(['src/']);
-        $violations                              = $attributeMayNotHaveEmptyParenthesesRule->evaluateProjectAll(
+        $violations                              = $this->evaluateFileRule(
+            $attributeMayNotHaveEmptyParenthesesRule,
             $basePath,
             Architecture::define()
         );

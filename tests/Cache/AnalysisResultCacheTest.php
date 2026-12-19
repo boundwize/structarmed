@@ -53,6 +53,7 @@ use function mkdir;
 use function preg_match;
 use function random_bytes;
 use function rmdir;
+use function str_contains;
 use function str_replace;
 use function str_starts_with;
 use function sys_get_temp_dir;
@@ -969,6 +970,7 @@ final class AnalysisResultCacheTest extends TestCase
                 languageConstructs:   ['echo'],
                 layers:               ['Source', 'Support'],
                 isConditional:        true,
+                nestingDepth:         3,
             ),
         ];
         $anonymousFunctionNodes = [
@@ -990,6 +992,12 @@ final class AnalysisResultCacheTest extends TestCase
                 superglobals:          [],
                 languageConstructs:    ['exit'],
                 requiresObjectBinding: true,
+            ),
+            new AnonymousFunctionNode(
+                file:         $sourceFile,
+                line:         7,
+                layer:        'Source',
+                nestingDepth: 2,
             ),
         ];
 
@@ -1014,7 +1022,7 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertEquals($functionNodes, $loaded['functionNodes']);
             $this->assertEquals($anonymousFunctionNodes, $loaded['anonymousFunctionNodes']);
 
-            // Compact payload: no per-node file, and empty lists are omitted.
+            // Compact payload: no per-node file; empty lists and a nesting depth of 0 are omitted.
             $payload = json_decode((string) file_get_contents($this->firstJsonFile($cacheDirectory)), true);
 
             $this->assertIsArray($payload);
@@ -1031,6 +1039,10 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertArrayNotHasKey('superglobals', $storedClosure);
             $this->assertArrayNotHasKey('layers', $storedClosure);
             $this->assertSame(['App\\helper'], $storedClosure['functionCalls']);
+            $this->assertSame(3, $storedFunction['nestingDepth']);
+            $this->assertArrayNotHasKey('nestingDepth', $storedClosure);
+            $this->assertSame(0, $loaded['anonymousFunctionNodes'][0]->nestingDepth);
+            $this->assertSame(2, $loaded['anonymousFunctionNodes'][1]->nestingDepth);
 
             // Function-likes also survive the file-analysis load path.
             $analysisResultCache->storeAnalysisNodes(
@@ -1161,6 +1173,15 @@ final class AnalysisResultCacheTest extends TestCase
         yield 'function node with invalid dependencies' => [
             ['functionNodes' => [['dependencies' => [1]] + $validFunction]],
         ];
+        yield 'function node with invalid nesting depth' => [
+            ['functionNodes' => [['nestingDepth' => '2'] + $validFunction]],
+        ];
+        yield 'function node with non-array attributes' => [
+            ['functionNodes' => [['attributes' => 'App\\Exported'] + $validFunction]],
+        ];
+        yield 'function node with non-string attribute' => [
+            ['functionNodes' => [['attributes' => ['App\\Exported', 1]] + $validFunction]],
+        ];
         yield 'anonymous function nodes not an array' => [['anonymousFunctionNodes' => 'invalid']];
         yield 'anonymous function node entry not an array' => [['anonymousFunctionNodes' => ['invalid']]];
         yield 'anonymous function node with invalid arrow flag' => [
@@ -1180,6 +1201,12 @@ final class AnalysisResultCacheTest extends TestCase
         ];
         yield 'anonymous function node with invalid body' => [
             ['anonymousFunctionNodes' => [['lineCount' => '0'] + $validClosure]],
+        ];
+        yield 'anonymous function node with non-array attributes' => [
+            ['anonymousFunctionNodes' => [['attributes' => 'App\\Exported'] + $validClosure]],
+        ];
+        yield 'anonymous function node with non-string attribute' => [
+            ['anonymousFunctionNodes' => [['attributes' => ['App\\Exported', 1]] + $validClosure]],
         ];
     }
 
@@ -1237,6 +1264,12 @@ final class AnalysisResultCacheTest extends TestCase
         ];
         yield 'entry with invalid dependencies' => [
             [['file' => '/Foo.php', 'line' => 7, 'extends' => null, 'dependencies' => [1]]],
+        ];
+        yield 'entry with non-array attributes' => [
+            [['file' => '/Foo.php', 'line' => 7, 'extends' => null, 'attributes' => 'App\\Exported']],
+        ];
+        yield 'entry with non-string attribute' => [
+            [['file' => '/Foo.php', 'line' => 7, 'extends' => null, 'attributes' => ['App\\Exported', 1]]],
         ];
         yield 'entry with invalid methods' => [
             [['file' => '/Foo.php', 'line' => 7, 'extends' => null, 'methods' => ['invalid']]],
@@ -1562,6 +1595,7 @@ final class AnalysisResultCacheTest extends TestCase
                         hasExplicitVisibility: true,
                         line:                 10,
                         isMagic:              true,
+                        nestingDepth:         2,
                     ),
                 ],
             ),
@@ -1575,6 +1609,7 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertEquals($classNodes, $loaded);
             $this->assertTrue($loaded[0]->methods[0]->hasExplicitVisibility);
             $this->assertTrue($loaded[0]->methods[0]->isMagic);
+            $this->assertSame(2, $loaded[0]->methods[0]->nestingDepth);
         } finally {
             if (file_exists($sourceFile)) {
                 unlink($sourceFile);
@@ -1751,6 +1786,58 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertNotNull($loaded);
             $this->assertEquals($classNodes, $loaded['classNodes']);
             $this->assertEquals($fileAnalysis, $loaded['fileAnalysis']);
+        } finally {
+            unlink($sourceFile);
+            $this->removeTempDirectory($cacheDirectory);
+        }
+    }
+
+    public function testDocblockDependencyPayloadOnlyServesTheModeItWasBuiltIn(): void
+    {
+        $cacheDirectory      = $this->createTempDirectory();
+        $sourceFile          = $cacheDirectory . '/Foo.php';
+        $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
+        $classNodes          = [$this->makeClassNode($sourceFile)];
+
+        file_put_contents($sourceFile, '<?php class Foo {}');
+
+        try {
+            $analysisResultCache->storeAnalysisNodes($sourceFile, 'with', $classNodes, withDocblockDependencies: true);
+            $analysisResultCache->storeAnalysisNodes($sourceFile, 'without', $classNodes);
+
+            $this->assertNotNull(
+                $analysisResultCache->loadAnalysisNodes($sourceFile, 'with', withDocblockDependencies: true)
+            );
+            $this->assertNull($analysisResultCache->loadAnalysisNodes($sourceFile, 'with'));
+            $this->assertNotNull($analysisResultCache->loadAnalysisNodes($sourceFile, 'without'));
+            $this->assertNull(
+                $analysisResultCache->loadAnalysisNodes($sourceFile, 'without', withDocblockDependencies: true)
+            );
+            $this->assertNull(
+                $analysisResultCache->loadAnalysisNodes($sourceFile, 'missing', withDocblockDependencies: true)
+            );
+
+            // A run without the option stores the payload it always stored.
+            $marked = array_filter(
+                (array) glob($cacheDirectory . '/analysis-nodes-*'),
+                static fn (mixed $payload): bool => str_contains(
+                    (string) file_get_contents((string) $payload),
+                    'withDocblockDependencies'
+                )
+            );
+
+            $this->assertCount(1, $marked);
+
+            $analysisCacheMetadataFactory = new AnalysisCacheMetadataFactory(new FileHashProvider());
+            $without                      = $analysisCacheMetadataFactory->metadata(__DIR__, $sourceFile, [], []);
+            $with                         = $analysisCacheMetadataFactory->metadata(__DIR__, $sourceFile, [], [], true);
+
+            $this->assertArrayNotHasKey('withDocblockDependencies', $without);
+            $this->assertSame($without + ['withDocblockDependencies' => true], $with);
+            $this->assertSame(
+                $analysisCacheMetadataFactory->key($without),
+                $analysisCacheMetadataFactory->key($with)
+            );
         } finally {
             unlink($sourceFile);
             $this->removeTempDirectory($cacheDirectory);
@@ -2375,6 +2462,25 @@ final class AnalysisResultCacheTest extends TestCase
                 ],
             ],
         ];
+        yield 'node has invalid attributes field' => [
+            [
+                'nodes' => [
+                    [
+                        'className'   => Foo::class,
+                        'line'        => 1,
+                        'layer'       => null,
+                        'extends'     => null,
+                        'isAbstract'  => false,
+                        'isFinal'     => true,
+                        'isInterface' => false,
+                        'isTrait'     => false,
+                        'isEnum'      => false,
+                        'isReadonly'  => false,
+                        'attributes'  => [1],
+                    ],
+                ],
+            ],
+        ];
         yield 'node has invalid string array key' => [
             [
                 'nodes' => [
@@ -2563,7 +2669,7 @@ final class AnalysisResultCacheTest extends TestCase
                         'dependencies'  => [],
                         'implements'    => [],
                         'traits'        => [],
-                        'methods'       => [['run', 'public', true, false, 0, 1, 1, true, 'bad', false, []]],
+                        'methods'       => [['run', 'public', true, false, 0, 1, 1, true, 'bad', false, [], 0]],
                         'constants'     => [],
                         'properties'    => [],
                         'functionCalls' => [],
@@ -2591,7 +2697,35 @@ final class AnalysisResultCacheTest extends TestCase
                         'dependencies'  => [],
                         'implements'    => [],
                         'traits'        => [],
-                        'methods'       => [['run', 'public', true, false, 0, 1, 1, true, 1, false, ['id', 1]]],
+                        'methods'       => [['run', 'public', true, false, 0, 1, 1, true, 1, false, ['id', 1], 0]],
+                        'constants'     => [],
+                        'properties'    => [],
+                        'functionCalls' => [],
+                        'superglobals'  => [],
+                        'layers'        => [],
+                    ],
+                ],
+            ],
+        ];
+        yield 'method has invalid nesting depth' => [
+            [
+                'nodes' => [
+                    [
+                        'className'     => Foo::class,
+                        'file'          => __FILE__,
+                        'line'          => 1,
+                        'layer'         => null,
+                        'extends'       => null,
+                        'isAbstract'    => false,
+                        'isFinal'       => true,
+                        'isInterface'   => false,
+                        'isTrait'       => false,
+                        'isEnum'        => false,
+                        'isReadonly'    => false,
+                        'dependencies'  => [],
+                        'implements'    => [],
+                        'traits'        => [],
+                        'methods'       => [['run', 'public', true, false, 0, 1, 1, true, 1, false, ['id'], '2']],
                         'constants'     => [],
                         'properties'    => [],
                         'functionCalls' => [],
@@ -3383,6 +3517,7 @@ final class AnalysisResultCacheTest extends TestCase
             constantFetches: ['PHP_EOL'],
             isApi:         true,
             isInternal:    true,
+            attributes:    ['App\Exported'],
         );
     }
 

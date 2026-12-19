@@ -67,16 +67,17 @@ final class OverriddenMethodMustPreserveParameterNamesRuleTest extends TestCase
         $this->assertSame('App\Repository\UserRepository', $violations[0]->className);
         $this->assertSame('find', $violations[0]->methodName);
         $this->assertSame('Source', $violations[0]->layer);
-        $this->assertEquals($violations[0], $rule->evaluate($classNode));
     }
 
-    public function testEvaluateReturnsNullWithoutViolation(): void
+    public function testEvaluateAllReturnsNoViolation(): void
     {
         $rule = new OverriddenMethodMustPreserveParameterNamesRule('Source');
 
-        $this->assertNotInstanceOf(
-            RuleViolation::class,
-            $rule->evaluate($this->node(methods: [$this->method('find', ['id'])], parentInterfaces: [self::CONTRACT]))
+        $this->assertSame(
+            [],
+            $rule->evaluateAll(
+                $this->node(methods: [$this->method('find', ['id'])], parentInterfaces: [self::CONTRACT])
+            )
         );
     }
 
@@ -374,8 +375,6 @@ final class OverriddenMethodMustPreserveParameterNamesRuleTest extends TestCase
         $rule->injectClassNodeMap($classNodeMap);
 
         $violations = $rule->evaluateAll($classNode);
-
-        $this->assertSame(count($violations) > 0, $rule->evaluate($classNode) instanceof RuleViolation);
 
         return array_map(static fn (RuleViolation $ruleViolation): string => $ruleViolation->message, $violations);
     }

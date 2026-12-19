@@ -7,6 +7,8 @@ namespace Boundwize\StructArmed\Tests;
 use App\Foo;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Exception\RuleNotFoundException;
+use Boundwize\StructArmed\LayerMatcher\Matchers\AncestorMatcher;
+use Boundwize\StructArmed\LayerMatcher\Matchers\AttributeMatcher;
 use Boundwize\StructArmed\Preset\Preset;
 use Boundwize\StructArmed\Preset\Presets\DddPreset;
 use Boundwize\StructArmed\Preset\Presets\Psr1Preset;
@@ -100,6 +102,67 @@ final class ArchitectureTest extends TestCase
 
         $this->assertSame([], $architecture->getLayers());
         $this->assertSame([], $architecture->getLayerExcludePaths());
+    }
+
+    public function testLayerRegistrationAcceptsExcludeMatcher(): void
+    {
+        $attributeMatcher = new AttributeMatcher('Acme\Exported');
+        $architecture     = Architecture::define()
+            ->layer('Logger', 'src/Logger/')
+            ->layer('Course', 'src/Course/', excludePath: 'src/Course/Legacy/', excludeMatcher: $attributeMatcher)
+            ->layer('Billing', 'src/Billing/', excludeMatcher: $attributeMatcher);
+
+        $this->assertSame(
+            ['Course' => $attributeMatcher, 'Billing' => $attributeMatcher],
+            $architecture->getLayerExcludeMatchers()
+        );
+        $this->assertSame(['src/Course/Legacy/'], $architecture->getLayerExcludePaths()['Course']);
+        $this->assertSame([], $architecture->getLayerMatchers());
+
+        // redefining the layer without one clears it
+        $architecture->layer('Course', 'src/Course/');
+
+        $this->assertSame(['Billing' => $attributeMatcher], $architecture->getLayerExcludeMatchers());
+        $this->assertSame([], $architecture->getLayerPatternExcludeMatchers());
+    }
+
+    public function testLayerPatternRegistrationAcceptsExcludeMatcher(): void
+    {
+        $attributeMatcher = new AttributeMatcher('Acme\Exported');
+        $architecture     = Architecture::define()
+            ->layerPattern('Api', '/Api$/', excludeMatcher: $attributeMatcher)
+            ->layerPattern('Dto', '/Dto$/', '/Legacy/', $attributeMatcher);
+
+        $this->assertSame(
+            ['Api' => $attributeMatcher, 'Dto' => $attributeMatcher],
+            $architecture->getLayerPatternExcludeMatchers()
+        );
+        $this->assertSame('/Legacy/', $architecture->getLayerPatterns()['Dto']['excludePattern']);
+        $this->assertSame([], $architecture->getLayerExcludeMatchers());
+
+        // redefining the layer without one clears it
+        $architecture->layerPattern('Api', '/Api$/');
+
+        $this->assertSame(['Dto' => $attributeMatcher], $architecture->getLayerPatternExcludeMatchers());
+    }
+
+    #[DataProvider('provideReservedSourceLayerNames')]
+    public function testSourceLayerRejectsExcludeMatcher(string $name): void
+    {
+        $architecture = Architecture::define();
+
+        try {
+            $architecture->layer($name, 'src/', excludeMatcher: new AttributeMatcher('Acme\Exported'));
+            $this->fail('Expected InvalidArgumentException was not thrown.');
+        } catch (InvalidArgumentException $invalidArgumentException) {
+            $this->assertSame(
+                sprintf('Layer "%s" does not support excludeMatcher.', $name),
+                $invalidArgumentException->getMessage()
+            );
+        }
+
+        $this->assertSame([], $architecture->getLayers());
+        $this->assertSame([], $architecture->getLayerExcludeMatchers());
     }
 
     public function testSkipPathsAreRegistered(): void
@@ -421,6 +484,39 @@ final class ArchitectureTest extends TestCase
         yield 'other name' => ['HTTP'];
     }
 
+    public function testLayerMatcherIsRegisteredInOrderAndReplacedByName(): void
+    {
+        $modelMatcher     = new AncestorMatcher('Acme\Model');
+        $commandMatcher   = new AncestorMatcher('Acme\Command');
+        $baseModelMatcher = new AncestorMatcher('Acme\BaseModel');
+
+        $architecture = Architecture::define()
+            ->layerMatcher('Model', $modelMatcher)
+            ->layerMatcher('Command', $commandMatcher)
+            ->layerMatcher('Model', $baseModelMatcher);
+
+        $this->assertSame(
+            ['Model' => $baseModelMatcher, 'Command' => $commandMatcher],
+            $architecture->getLayerMatchers()
+        );
+        $this->assertSame([], Architecture::define()->getLayerMatchers());
+    }
+
+    #[DataProvider('provideReservedSourceLayerNames')]
+    public function testLayerMatcherRejectsReservedSourceLayerName(string $name): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            sprintf(
+                'Layer name "%s" is reserved for the path-based Source layer registered via ->layer(). '
+                . 'Use ->layer() to define source paths, or choose a different name for your layerMatcher().',
+                $name
+            )
+        );
+
+        Architecture::define()->layerMatcher($name, new AncestorMatcher('Acme\Model'));
+    }
+
     public function testRulesetIsRegistered(): void
     {
         $ruleset = [
@@ -518,6 +614,39 @@ final class ArchitectureTest extends TestCase
             [realpath($directory . '/bar.php'), realpath($directory . '/foo.php'), realpath($directory . '/bar.php')],
             $architecture->getImportedFiles()
         );
+    }
+
+    public function testDocblockDependenciesAreOptInAndTheLastCallWins(): void
+    {
+        $architecture = Architecture::define();
+
+        $this->assertFalse($architecture->hasDocblockDependencies());
+        $this->assertSame($architecture, $architecture->withDocblockDependencies());
+        $this->assertTrue($architecture->hasDocblockDependencies());
+        $this->assertFalse($architecture->withDocblockDependencies(false)->hasDocblockDependencies());
+        $this->assertTrue(
+            $architecture->withDocblockDependencies(false)->withDocblockDependencies(true)->hasDocblockDependencies()
+        );
+    }
+
+    public function testImportedConfigurationSetsDocblockDependencies(): void
+    {
+        $directory = $this->makeTemporaryDirectory('structarmed-import');
+        file_put_contents($directory . '/docblock.php', <<<'PHP'
+            <?php
+
+            use Boundwize\StructArmed\Architecture;
+
+            return static function (Architecture $architecture): void {
+                $architecture->withDocblockDependencies();
+            };
+
+            PHP);
+
+        $architecture = Architecture::define()->import($directory . '/docblock.php');
+
+        $this->assertTrue($architecture->hasDocblockDependencies());
+        $this->assertFalse($architecture->withDocblockDependencies(false)->hasDocblockDependencies());
     }
 
     public function testImportThrowsWhenFileDoesNotReturnCallable(): void

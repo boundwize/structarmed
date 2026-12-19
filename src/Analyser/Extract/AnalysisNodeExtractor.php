@@ -7,8 +7,8 @@ namespace Boundwize\StructArmed\Analyser\Extract;
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeCollector;
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeTraverser;
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeVisitor;
+use Boundwize\StructArmed\Analyser\Capture\FileAnalysisProvider;
 use Boundwize\StructArmed\Analyser\FileAnalysis;
-use Boundwize\StructArmed\Analyser\FileAnalysisProvider;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\LayerResolver\ChainLayerResolver;
 use Boundwize\StructArmed\LayerResolver\LayerResolverInterface;
@@ -45,6 +45,9 @@ final readonly class AnalysisNodeExtractor
      * @param bool $withFileReferences Whether the result carries the per-file references and instantiations;
      *                                 only the rules that track class-like or function usage read them, and
      *                                 they are about a third of the node graph.
+     * @param bool $withDocblockDependencies Whether docblock types count as dependencies, see
+     *                                       {@see AnalysisNodeCollector}; a cached payload is only
+     *                                       reused when it was built in the same mode.
      * @param list<string> $files
      */
     public function extract(
@@ -53,12 +56,14 @@ final readonly class AnalysisNodeExtractor
         bool $withFileAnalysis = true,
         bool $withSignatures = false,
         bool $withFileReferences = true,
+        bool $withDocblockDependencies = false,
     ): ExtractionResult {
         [$cachedResult, $filesToParse] = $this->loadFromCache(
             $files,
             $withFileAnalysis,
             $withSignatures,
             $withFileReferences,
+            $withDocblockDependencies,
         );
 
         $progressHandler?->start(count($filesToParse));
@@ -72,6 +77,7 @@ final readonly class AnalysisNodeExtractor
             $withFileAnalysis,
             $withSignatures,
             $withFileReferences,
+            $withDocblockDependencies,
         );
         $nodeTraverser         = new AnalysisNodeTraverser(new AnalysisNodeVisitor($analysisNodeCollector));
         $fileAnalyses          = [];
@@ -135,6 +141,7 @@ final readonly class AnalysisNodeExtractor
                     $storedCounts,
                     $withSignatures,
                     $withFileReferences,
+                    $withDocblockDependencies,
                 );
             }
         }
@@ -172,6 +179,7 @@ final readonly class AnalysisNodeExtractor
         array $storedCounts,
         bool $withSignatures,
         bool $withFileReferences,
+        bool $withDocblockDependencies,
     ): array {
         [$classNodeCount, $anonymousClassNodeCount, $functionNodeCount, $anonymousFunctionNodeCount] = $storedCounts;
 
@@ -192,6 +200,7 @@ final readonly class AnalysisNodeExtractor
             array_slice($anonymousFunctionNodes, $anonymousFunctionNodeCount),
             $withSignatures,
             $withFileReferences,
+            $withDocblockDependencies,
         );
 
         return [
@@ -213,6 +222,7 @@ final readonly class AnalysisNodeExtractor
         bool $withFileAnalysis,
         bool $withSignatures,
         bool $withFileReferences,
+        bool $withDocblockDependencies,
     ): array {
         if (! $this->analysisResultCache instanceof AnalysisResultCache) {
             return [new ExtractionResult([], []), $files];
@@ -234,6 +244,7 @@ final readonly class AnalysisNodeExtractor
                 $withFileAnalysis,
                 $withSignatures,
                 $withFileReferences,
+                $withDocblockDependencies,
             );
 
             if ($cachedResult === null) {

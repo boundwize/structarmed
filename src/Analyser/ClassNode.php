@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser;
 
+use Boundwize\StructArmed\Analyser\NodeConcern\AttributeQueryTrait;
+use Boundwize\StructArmed\Analyser\NodeConcern\LayerAssignmentTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\MemberQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\NameQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\NodeQueryTrait;
@@ -21,6 +23,8 @@ use function substr;
 
 final class ClassNode
 {
+    use AttributeQueryTrait;
+    use LayerAssignmentTrait;
     use MemberQueryTrait;
     use NameQueryTrait;
     use NodeQueryTrait;
@@ -28,7 +32,7 @@ final class ClassNode
     use RecursiveParentsTrait;
 
     /** @var list<string> */
-    public readonly array $layers;
+    public array $layers;
 
     /**
      * @param list<string>   $dependencies        Fully-qualified class, function, or constant dependencies
@@ -52,12 +56,13 @@ final class ClassNode
      * @param bool           $isInternal          Whether the docblock marks it as @internal
      * @param list<ClassSignature> $signatures    Class-like types named by member signatures, collected
      *                                            only for a SignatureTypesAwareRuleInterface rule
+     * @param list<string>   $attributes          Fully-qualified attribute names on the class-like declaration
      */
     public function __construct(
         public readonly string $className,
         public readonly string $file,
         public readonly int $line,
-        public readonly ?string $layer,
+        public ?string $layer,
         public readonly ?string $extends,
         public readonly bool $isAbstract,
         public readonly bool $isFinal,
@@ -89,6 +94,7 @@ final class ClassNode
         public readonly bool $isApi = false,
         public readonly bool $isInternal = false,
         public readonly array $signatures = [],
+        public readonly array $attributes = [],
     ) {
         $this->layers = $layers ?: array_filter([$this->layer]);
     }

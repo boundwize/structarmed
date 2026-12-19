@@ -4,17 +4,14 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Rule\Rules\File;
 
+use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Composer\Psr4PathResolver;
-use Boundwize\StructArmed\File\PhpFileCollector;
 use Boundwize\StructArmed\File\SkipPathMatcher;
 use Boundwize\StructArmed\Util\Path;
 
-use function array_keys;
 use function array_unique;
 use function array_values;
-use function is_dir;
-use function is_file;
 use function str_ends_with;
 use function str_starts_with;
 
@@ -29,53 +26,20 @@ final readonly class PhpFileFinder
     public function __construct(
         private ?array $sourcePaths = null,
         private Psr4PathResolver $psr4PathResolver = new Psr4PathResolver(),
-        private PhpFileCollector $phpFileCollector = new PhpFileCollector(),
     ) {
     }
 
     /**
-     * @param list<string> $skipPaths
-     * @return list<string>
-     */
-    public function files(string $basePath, Architecture $architecture, array $skipPaths = []): array
-    {
-        $sourcePaths     = $this->sourcePaths($basePath, $architecture);
-        $skipPathMatcher = SkipPathMatcher::compile($basePath, $skipPaths);
-        $files           = [];
-
-        foreach ($sourcePaths as $sourcePath) {
-            $fullPath = Path::resolve($sourcePath, $basePath);
-
-            if (is_dir($fullPath)) {
-                foreach ($this->phpFileCollector->collect($fullPath, $skipPathMatcher) as $file) {
-                    $files[] = $file;
-                }
-
-                continue;
-            }
-
-            // a source path may point to a single PHP file
-            if (is_file($fullPath) && str_ends_with($fullPath, '.php') && ! $skipPathMatcher->isSkipped($fullPath)) {
-                $files[] = Path::normalise($fullPath, canonicalise: true);
-            }
-        }
-
-        // ensure nothing duplicated once more
-        // avoid inner directory provided by multiple source paths
-        return array_values(array_unique($files));
-    }
-
-    /**
-     * Selects configured PHP source files from an already discovered candidate set.
+     * Selects the analyses of the configured PHP source files from an already analysed candidate set.
      *
-     * @param list<string> $scopeFiles
+     * @param array<string, FileAnalysis> $fileAnalyses Keyed by the normalised, canonical file path.
      * @param list<string> $skipPaths
-     * @return list<string>
+     * @return array<string, FileAnalysis>
      */
-    public function filesFromScope(
+    public function fileAnalysesFromScope(
         string $basePath,
         Architecture $architecture,
-        array $scopeFiles,
+        array $fileAnalyses,
         array $skipPaths = [],
     ): array {
         $skipPathMatcher   = SkipPathMatcher::compile($basePath, $skipPaths);
@@ -90,15 +54,9 @@ final readonly class PhpFileFinder
             $directoryPrefixes[]                = $normalisedSourcePath . '/';
         }
 
-        $files = [];
+        $scopedFileAnalyses = [];
 
-        foreach ($scopeFiles as $scopeFile) {
-            $scopeFile = Path::normalise($scopeFile, canonicalise: true);
-
-            if (isset($files[$scopeFile])) {
-                continue;
-            }
-
+        foreach ($fileAnalyses as $scopeFile => $fileAnalysis) {
             if (! str_ends_with($scopeFile, '.php')) {
                 continue;
             }
@@ -108,19 +66,19 @@ final readonly class PhpFileFinder
             }
 
             if (isset($sourceFiles[$scopeFile])) {
-                $files[$scopeFile] = true;
+                $scopedFileAnalyses[$scopeFile] = $fileAnalysis;
                 continue;
             }
 
             foreach ($directoryPrefixes as $directoryPrefix) {
                 if (str_starts_with($scopeFile, $directoryPrefix)) {
-                    $files[$scopeFile] = true;
+                    $scopedFileAnalyses[$scopeFile] = $fileAnalysis;
                     continue 2;
                 }
             }
         }
 
-        return array_keys($files);
+        return $scopedFileAnalyses;
     }
 
     /**

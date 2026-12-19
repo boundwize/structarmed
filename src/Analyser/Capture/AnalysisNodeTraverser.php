@@ -15,12 +15,21 @@ use function is_array;
  * on a node, so the visitor loop and the handling of those return values
  * are left out.
  *
+ * Node-specific shortcuts are supplied by the visitor.
+ * Everything else follows PHP-Parser's child definitions and both callbacks.
+ *
  * @internal
+ *
+ * @phpstan-import-type TraversalShortcut from AnalysisNodeCollector
  */
 final readonly class AnalysisNodeTraverser
 {
+    /** @var array<class-string<Node>, TraversalShortcut> */
+    private array $traversalShortcuts;
+
     public function __construct(private AnalysisNodeVisitor $analysisNodeVisitor)
     {
+        $this->traversalShortcuts = $analysisNodeVisitor->getTraversalShortcuts();
     }
 
     /**
@@ -42,27 +51,60 @@ final readonly class AnalysisNodeTraverser
 
     private function traverseNode(Node $node): void
     {
-        if ($this->analysisNodeVisitor->enterNode($node) !== NodeVisitor::DONT_TRAVERSE_CHILDREN) {
-            foreach ($node->getSubNodeNames() as $subNodeName) {
-                $subNode = $node->$subNodeName;
+        $shortcut = $this->traversalShortcuts[$node::class] ?? null;
 
-                if ($subNode instanceof Node) {
-                    $this->traverseNode($subNode);
-                    continue;
-                }
+        if ($shortcut === false) {
+            return;
+        }
 
-                if (! is_array($subNode)) {
-                    continue;
-                }
+        if ($shortcut === true) {
+            $this->analysisNodeVisitor->enterShortcutNode($node);
+            return;
+        }
 
-                foreach ($subNode as $item) {
-                    if ($item instanceof Node) {
-                        $this->traverseNode($item);
+        if ($shortcut !== null) {
+            if (
+                ! $shortcut['enter']
+                || $this->analysisNodeVisitor->enterShortcutNode($node) !== NodeVisitor::DONT_TRAVERSE_CHILDREN
+            ) {
+                foreach ($shortcut['children'] as $property) {
+                    $child = $node->$property ?? null;
+
+                    if ($child instanceof Node) {
+                        $this->traverseNode($child);
                     }
                 }
             }
+
+            return;
+        }
+
+        if ($this->analysisNodeVisitor->enterNode($node) !== NodeVisitor::DONT_TRAVERSE_CHILDREN) {
+            $this->traverseChildren($node);
         }
 
         $this->analysisNodeVisitor->leaveNode($node);
+    }
+
+    private function traverseChildren(Node $node): void
+    {
+        foreach ($node->getSubNodeNames() as $subNodeName) {
+            $subNode = $node->$subNodeName;
+
+            if ($subNode instanceof Node) {
+                $this->traverseNode($subNode);
+                continue;
+            }
+
+            if (! is_array($subNode)) {
+                continue;
+            }
+
+            foreach ($subNode as $item) {
+                if ($item instanceof Node) {
+                    $this->traverseNode($item);
+                }
+            }
+        }
     }
 }

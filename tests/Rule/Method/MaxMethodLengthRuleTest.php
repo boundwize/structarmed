@@ -7,7 +7,6 @@ namespace Boundwize\StructArmed\Tests\Rule\Method;
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\MethodNode;
 use Boundwize\StructArmed\Rule\Rules\Method\MaxMethodLengthRule;
-use Boundwize\StructArmed\Rule\RuleViolation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -61,7 +60,7 @@ final class MaxMethodLengthRuleTest extends TestCase
         $maxMethodLengthRule = new MaxMethodLengthRule(layer: 'Controller', maxLines: 20);
         $classNode           = $this->makeNode(lineCount: 10);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $maxMethodLengthRule->evaluate($classNode));
+        $this->assertSame([], $maxMethodLengthRule->evaluateAll($classNode));
     }
 
     public function testPassesWhenMethodAtLimit(): void
@@ -69,7 +68,7 @@ final class MaxMethodLengthRuleTest extends TestCase
         $maxMethodLengthRule = new MaxMethodLengthRule(layer: 'Controller', maxLines: 20);
         $classNode           = $this->makeNode(lineCount: 20);
 
-        $this->assertNotInstanceOf(RuleViolation::class, $maxMethodLengthRule->evaluate($classNode));
+        $this->assertSame([], $maxMethodLengthRule->evaluateAll($classNode));
     }
 
     public function testViolatesWhenMethodOverLimit(): void
@@ -77,11 +76,11 @@ final class MaxMethodLengthRuleTest extends TestCase
         $maxMethodLengthRule = new MaxMethodLengthRule(layer: 'Controller', maxLines: 20);
         $classNode           = $this->makeNode(lineCount: 35);
 
-        $violation = $maxMethodLengthRule->evaluate($classNode);
+        $violations = $maxMethodLengthRule->evaluateAll($classNode);
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertStringContainsString('35', $violation->message);
-        $this->assertStringContainsString('20', $violation->message);
+        $this->assertCount(1, $violations);
+        $this->assertStringContainsString('35', $violations[0]->message);
+        $this->assertStringContainsString('20', $violations[0]->message);
     }
 
     public function testReportsAllMethodsOverLimit(): void

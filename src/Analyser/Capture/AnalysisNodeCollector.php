@@ -18,6 +18,7 @@ use Boundwize\StructArmed\Analyser\ConstantNode;
 use Boundwize\StructArmed\Analyser\EnumCaseNode;
 use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Analyser\MethodNode;
+use Boundwize\StructArmed\Analyser\PhpDoc\SimplePhpDocParser;
 use Boundwize\StructArmed\Analyser\PropertyNode;
 use Boundwize\StructArmed\LayerResolver\LayerResolverInterface;
 use Boundwize\StructArmed\Util\PhpParser\AnonymousClassParentheses;
@@ -31,17 +32,25 @@ use PhpParser\ConstExprEvaluationException;
 use PhpParser\ConstExprEvaluator;
 use PhpParser\Node;
 use PhpParser\Node\Arg;
+use PhpParser\Node\ArrayItem;
 use PhpParser\Node\Attribute;
 use PhpParser\Node\Expr;
+use PhpParser\Node\Expr\ArrayDimFetch;
 use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\Assign;
 use PhpParser\Node\Expr\AssignOp\Coalesce as AssignCoalesce;
 use PhpParser\Node\Expr\BinaryOp\BooleanAnd;
 use PhpParser\Node\Expr\BinaryOp\BooleanOr;
 use PhpParser\Node\Expr\BinaryOp\Coalesce;
 use PhpParser\Node\Expr\BinaryOp\Concat;
+use PhpParser\Node\Expr\BinaryOp\Identical;
 use PhpParser\Node\Expr\BinaryOp\LogicalAnd;
 use PhpParser\Node\Expr\BinaryOp\LogicalOr;
+use PhpParser\Node\Expr\BinaryOp\Minus;
+use PhpParser\Node\Expr\BinaryOp\NotIdentical;
 use PhpParser\Node\Expr\BinaryOp\Pipe;
+use PhpParser\Node\Expr\BinaryOp\Plus;
+use PhpParser\Node\Expr\BooleanNot;
 use PhpParser\Node\Expr\ClassConstFetch;
 use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\ConstFetch;
@@ -57,6 +66,7 @@ use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Expr\NullsafeMethodCall;
 use PhpParser\Node\Expr\NullsafePropertyFetch;
 use PhpParser\Node\Expr\Print_;
+use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\ShellExec;
 use PhpParser\Node\Expr\StaticCall;
 use PhpParser\Node\Expr\Ternary;
@@ -85,6 +95,7 @@ use PhpParser\Node\Stmt\Echo_;
 use PhpParser\Node\Stmt\ElseIf_;
 use PhpParser\Node\Stmt\Enum_;
 use PhpParser\Node\Stmt\EnumCase;
+use PhpParser\Node\Stmt\Expression;
 use PhpParser\Node\Stmt\For_;
 use PhpParser\Node\Stmt\Foreach_;
 use PhpParser\Node\Stmt\Function_;
@@ -93,12 +104,16 @@ use PhpParser\Node\Stmt\If_;
 use PhpParser\Node\Stmt\Interface_;
 use PhpParser\Node\Stmt\Namespace_;
 use PhpParser\Node\Stmt\Property;
+use PhpParser\Node\Stmt\Return_;
+use PhpParser\Node\Stmt\Switch_;
 use PhpParser\Node\Stmt\Trait_;
 use PhpParser\Node\Stmt\TraitUse;
+use PhpParser\Node\Stmt\TryCatch;
 use PhpParser\Node\Stmt\Unset_;
 use PhpParser\Node\Stmt\Use_;
 use PhpParser\Node\Stmt\While_;
 use PhpParser\Node\UnionType;
+use PhpParser\Node\VarLikeIdentifier;
 use PhpParser\NodeVisitor;
 use PhpParser\NodeVisitorAbstract;
 use PhpParser\Token;
@@ -127,6 +142,8 @@ use function strpos;
 use function strtolower;
 use function substr;
 
+use const T_ELSE;
+
 /**
  * Collects every analysis node from a file's AST: ClassNodes (with their
  * anonymous-class, file-reference, and instantiation side data), FunctionNodes,
@@ -137,9 +154,54 @@ use function substr;
  * the last visitor may return it: keep the collector last.
  *
  * @internal
+ *
+ * @phpstan-type TraversalShortcut bool|array{enter: bool, children: list<string>}
  */
 final class AnalysisNodeCollector extends NodeVisitorAbstract
 {
+    /**
+     * The traversal shortcuts: node classes with their single-node child
+     * properties in PHP-Parser order. Unlisted classes use the full traversal.
+     * A class may be listed only while all of this holds:
+     *
+     * - NameResolver::enterNode() does no work on it: a shortcut node is
+     *   entered through AnalysisNodeVisitor::enterShortcutNode(), which
+     *   calls the collector only.
+     * - Each listed property holds one node, a scalar or null, never a list
+     *   of nodes. Scalar/null values are ignored, including a plain
+     *   variable's string name.
+     * - A property left out never holds a node that has a handler here or
+     *   in the NameResolver.
+     *
+     * getTraversalShortcuts() derives callbacks from the collector's dispatch
+     * lists, so adding a handler does not require updating this table: a
+     * class with a leave handler falls back to the full traversal.
+     *
+     * @var array<class-string<Node>, list<string>>
+     */
+    private const TRAVERSAL_CHILDREN = [
+        Identifier::class        => [],
+        VarLikeIdentifier::class => [],
+        Name::class              => [],
+        FullyQualified::class    => [],
+        String_::class           => [],
+        Int_::class              => [],
+        Float_::class            => [],
+        Variable::class          => ['name'],
+        Arg::class               => ['value'],
+        ArrayItem::class         => ['key', 'value'],
+        Expression::class        => ['expr'],
+        Return_::class           => ['expr'],
+        Assign::class            => ['var', 'expr'],
+        PropertyFetch::class     => ['var', 'name'],
+        ArrayDimFetch::class     => ['var', 'dim'],
+        BooleanNot::class        => ['expr'],
+        Identical::class         => ['left', 'right'],
+        NotIdentical::class      => ['left', 'right'],
+        Plus::class              => ['left', 'right'],
+        Minus::class             => ['left', 'right'],
+    ];
+
     private const SUPERGLOBALS = [
         '_GET'     => true,
         '_POST'    => true,
@@ -212,29 +274,35 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     ];
 
     /**
-     * Node classes counted as cyclomatic-complexity branches. The parser only
-     * ever instantiates these exact classes, so a single ::class hash lookup
-     * replaces an instanceof chain on the per-node hot path.
+     * Nodes that only contribute metrics on enter: bit 1 counts a complexity
+     * branch, bit 2 opens a nesting level. Dispatch reads these flags straight
+     * from ENTER_NODES, before the scope and dependency handlers.
+     *
+     * `elseif`, `else`, `case`, `catch` and `finally` belong to their enclosing
+     * structure, so they open no nesting level of their own. `switch` and
+     * `try` open a level but their branches supply the complexity increments.
      */
-    private const COMPLEXITY_BRANCH_NODES = [
-        If_::class                   => true,
-        ElseIf_::class               => true,
-        For_::class                  => true,
-        Foreach_::class              => true,
-        While_::class                => true,
-        Do_::class                   => true,
-        Case_::class                 => true,
-        Catch_::class                => true,
-        Ternary::class               => true,
-        BooleanAnd::class            => true,
-        BooleanOr::class             => true,
-        LogicalAnd::class            => true,
-        LogicalOr::class             => true,
-        Coalesce::class              => true,
-        AssignCoalesce::class        => true,
-        NullsafeMethodCall::class    => true,
-        NullsafePropertyFetch::class => true,
-        MatchArm::class              => true,
+    private const CONTROL_FLOW_NODES = [
+        If_::class                   => 3,
+        ElseIf_::class               => 1,
+        For_::class                  => 3,
+        Foreach_::class              => 3,
+        While_::class                => 3,
+        Do_::class                   => 3,
+        Switch_::class               => 2,
+        TryCatch::class              => 2,
+        Case_::class                 => 1,
+        Catch_::class                => 1,
+        Ternary::class               => 1,
+        BooleanAnd::class            => 1,
+        BooleanOr::class             => 1,
+        LogicalAnd::class            => 1,
+        LogicalOr::class             => 1,
+        Coalesce::class              => 1,
+        AssignCoalesce::class        => 1,
+        NullsafeMethodCall::class    => 1,
+        NullsafePropertyFetch::class => 1,
+        MatchArm::class              => 1,
     ];
 
     /**
@@ -269,7 +337,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      * hash lookup lets the large majority of nodes (identifiers, arguments,
      * most scalars, assignments, ...) return before any instanceof check.
      */
-    private const ENTER_NODES = self::COMPLEXITY_BRANCH_NODES
+    private const ENTER_NODES = self::CONTROL_FLOW_NODES
         + self::LANGUAGE_CONSTRUCT_NODES
         + self::MEMBER_NODES
         + [
@@ -331,7 +399,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         New_::class    => true,
     ];
 
-    /** @var array<class-string<Node>, true|string> The node classes enterNode() acts on in this run */
+    /** @var array<class-string<Node>, true|int|string> The node classes enterNode() acts on in this run */
     private readonly array $enterNodes;
 
     /** @var array<class-string<Node>, true> The node classes leaveNode() acts on in this run */
@@ -385,6 +453,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
     private readonly ConstExprEvaluator $constExprEvaluator;
 
+    /** Only set when docblock dependencies are collected. */
+    private readonly ?SimplePhpDocParser $simplePhpDocParser;
+
     private NamespaceAnalysis $namespaceAnalysis;
 
     private FileReferenceAnalysis $fileReferenceAnalysis;
@@ -431,12 +502,17 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      *                                 that track class-like or function usage read them.
      *                                 Without it, the nodes and bookkeeping that only
      *                                 feed them are skipped, not just their result
+     * @param bool $withDocblockDependencies Whether the fully qualified class-like names in the
+     *                                       docblock types of class-likes and their members
+     *                                       count as dependencies, see
+     *                                       {@see collectDocblockDependencies()}
      */
     public function __construct(
         private readonly LayerResolverInterface $layerResolver,
         private readonly bool $withFileAnalysis = true,
         private readonly bool $withSignatures = false,
         private readonly bool $withFileReferences = true,
+        bool $withDocblockDependencies = false,
     ) {
         // The fallback reaches the collector weakly: a bound callable would tie
         // the collector and its evaluator into a cycle, which is never freed
@@ -446,6 +522,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $this->constExprEvaluator = new ConstExprEvaluator(
             static fn (Expr $expr): ?string => $collector->get()?->evaluateClassNameFetch($expr)
         );
+        $this->simplePhpDocParser = $withDocblockDependencies ? new SimplePhpDocParser() : null;
         $this->initGroupedAnalysis();
 
         $this->enterNodes = $withFileReferences
@@ -454,6 +531,28 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $this->leaveNodes = $withFileReferences
             ? self::LEAVE_NODES
             : array_diff_key(self::LEAVE_NODES, self::REFERENCE_ONLY_NODES);
+    }
+
+    /**
+     * A boolean describes a leaf: true enters it, false skips it entirely.
+     * Child-bearing nodes retain their entry flag and ordered child properties.
+     *
+     * @return array<class-string<Node>, TraversalShortcut>
+     */
+    public function getTraversalShortcuts(): array
+    {
+        $shortcuts = [];
+
+        // A leave handler requires the full callback lifecycle.
+        foreach (array_diff_key(self::TRAVERSAL_CHILDREN, $this->leaveNodes) as $nodeClass => $children) {
+            $enter = isset($this->enterNodes[$nodeClass]);
+
+            $shortcuts[$nodeClass] = $children === []
+                ? $enter
+                : ['enter' => $enter, 'children' => $children];
+        }
+
+        return $shortcuts;
     }
 
     /** @param array<Token> $tokens The file's token stream, for the facts its AST does not carry */
@@ -628,7 +727,31 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
     public function enterNode(Node $node): ?int
     {
-        if (! isset($this->enterNodes[$node::class])) {
+        $nodeAnalysis = $this->enterNodes[$node::class] ?? null;
+
+        if ($nodeAnalysis === null) {
+            return null;
+        }
+
+        // Control flow records only metrics: skip the scope/dependency dispatch
+        // below, including the statement checks for each loop and condition.
+        if (is_int($nodeAnalysis)) {
+            if (($nodeAnalysis & 2) !== 0) {
+                $this->collectNestingDepth($node);
+            }
+
+            if (($nodeAnalysis & 1) !== 0) {
+                foreach ($this->activeMethodAnalyses as $activeMethodAnalysis) {
+                    $activeMethodAnalysis->cyclomaticComplexity++;
+                }
+
+                $activeFunctionLikeCount = count($this->activeFunctionLikeAnalyses);
+
+                if ($activeFunctionLikeCount > 0) {
+                    $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1]->cyclomaticComplexity++;
+                }
+            }
+
             return null;
         }
 
@@ -667,6 +790,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
                     if ($node->type === Use_::TYPE_NORMAL) {
                         $this->namespaceAnalysis->classUses[$name] = true;
+
+                        if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
+                            $this->namespaceAnalysis->classAliases[$use->getAlias()->toLowerString()] = $name;
+                        }
                     }
                 }
 
@@ -687,6 +814,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
                     if ($type === Use_::TYPE_NORMAL) {
                         $this->namespaceAnalysis->classUses[$name] = true;
+
+                        if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
+                            $this->namespaceAnalysis->classAliases[$use->getAlias()->toLowerString()] = $name;
+                        }
                     }
                 }
 
@@ -702,11 +833,30 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             if ($node instanceof ClassLike) {
                 $this->startClassLikeAnalysis($node);
 
+                if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
+                    $this->collectDocblockDependencies($this->simplePhpDocParser, $node);
+                }
+
                 return null;
             }
 
             if ($node instanceof ClassMethod) {
-                $this->activeMethodAnalyses[] = new MethodAnalysis($node->name->toLowerString(), $node->isStatic());
+                $this->activeMethodAnalyses[] = new MethodAnalysis(
+                    $node->name->toLowerString(),
+                    $node->isStatic(),
+                    count($this->activeClassLikeAnalyses) + count($this->activeFunctionLikeAnalyses),
+                );
+
+                if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
+                    $this->collectDocblockDependencies($this->simplePhpDocParser, $node);
+
+                    // A promoted parameter documents the property it declares.
+                    foreach ($node->params as $param) {
+                        if ($param->isPromoted()) {
+                            $this->collectDocblockDependencies($this->simplePhpDocParser, $param);
+                        }
+                    }
+                }
 
                 return null;
             }
@@ -933,8 +1083,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     {
         $methodStaticFlags = [];
 
-        foreach ($classLike->getMethods() as $method) {
-            $methodStaticFlags[$method->name->toLowerString()] = $method->isStatic();
+        foreach ($classLike->stmts as $stmt) {
+            if ($stmt instanceof ClassMethod) {
+                $methodStaticFlags[$stmt->name->toLowerString()] = $stmt->isStatic();
+            }
         }
 
         $classLikeName = $classLike->name instanceof Identifier
@@ -983,6 +1135,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
         if (! $analysis instanceof ClassLikeAnalysis) {
             return;
+        }
+
+        if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
+            $this->collectDocblockDependencies($this->simplePhpDocParser, $stmt);
         }
 
         if ($stmt instanceof Property) {
@@ -1104,6 +1260,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             : $this->createEnumConstantEvaluator($constants);
 
         foreach ($enumCases as $enumCase) {
+            if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
+                $this->collectDocblockDependencies($this->simplePhpDocParser, $enumCase);
+            }
+
             $analysis->enumCases[] = new EnumCaseNode(
                 name:       (string) $enumCase->name,
                 line:       $enumCase->getStartLine(),
@@ -1180,6 +1340,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $functionLike instanceof Function_
                 ? $this->resolveFunctionDeclarationName($functionLike)
                 : $this->innermostActiveFunctionName(),
+            count($this->activeClassLikeAnalyses) + count($this->activeFunctionLikeAnalyses) + 1,
         );
 
         $this->activeFunctionLikeAnalyses[] = $functionLikeAnalysis;
@@ -1261,6 +1422,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             line:                 $classMethod->getStartLine(),
             isMagic:              $classMethod->isMagic(),
             overridableParameterNames: $this->resolveOverridableParameterNames($classMethod),
+            nestingDepth:         $methodAnalysis->nestingDepth ?? 0,
         );
 
         if ($this->withSignatures) {
@@ -1614,25 +1776,6 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             return;
         }
 
-        // Branch nodes (conditions, loops, boolean operators) are among the
-        // most frequent remaining node types, so they dispatch on one hash
-        // lookup before the rarer per-type checks below.
-        $nodeClass = $node::class;
-
-        if (isset(self::COMPLEXITY_BRANCH_NODES[$nodeClass])) {
-            foreach ($this->activeMethodAnalyses as $activeMethodAnalysis) {
-                $activeMethodAnalysis->cyclomaticComplexity++;
-            }
-
-            $activeFunctionLikeCount = count($this->activeFunctionLikeAnalyses);
-
-            if ($activeFunctionLikeCount > 0) {
-                $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1]->cyclomaticComplexity++;
-            }
-
-            return;
-        }
-
         // The backtick operator is identical to shell_exec(), so a ban on that
         // function covers it too.
         if ($node instanceof ShellExec) {
@@ -1686,11 +1829,85 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             return;
         }
 
-        $languageConstruct = self::LANGUAGE_CONSTRUCT_NODES[$nodeClass] ?? null;
+        $languageConstruct = self::LANGUAGE_CONSTRUCT_NODES[$node::class] ?? null;
 
         if ($languageConstruct !== null) {
             $this->addLanguageConstruct($languageConstruct);
         }
+    }
+
+    /**
+     * Records the nesting level a control structure opens in the body it is
+     * written in: a method, a named function, or an anonymous function. Nodes
+     * are entered in source order, so the structures that ended before this
+     * one starts are closed here instead of on leave, and the ones still open
+     * are the structures it is nested in.
+     */
+    private function collectNestingDepth(Node $node): void
+    {
+        $functionLikeCount = count($this->activeFunctionLikeAnalyses);
+        $scopeCount        = count($this->activeClassLikeAnalyses) + $functionLikeCount;
+        $bodyAnalysis      = $this->activeMethodAnalyses[count($this->activeMethodAnalyses) - 1] ?? null;
+
+        // An anonymous function or class written in the method has its own
+        // body, and so has a function-like outside any method.
+        if ($bodyAnalysis?->scopeCount !== $scopeCount) {
+            $bodyAnalysis = $this->activeFunctionLikeAnalyses[$functionLikeCount - 1] ?? null;
+
+            // Top-level code, or a property hook of a class declared in a function.
+            if ($bodyAnalysis?->scopeCount !== $scopeCount) {
+                return;
+            }
+        }
+
+        $start = $node->getStartFilePos();
+
+        while (
+            $bodyAnalysis->openStructureEnd !== null
+            && $bodyAnalysis->openStructureEnd < $start
+        ) {
+            $bodyAnalysis->openStructureEnd = array_pop($bodyAnalysis->openStructureEnds);
+        }
+
+        $end = $node->getEndFilePos();
+
+        // `else if` continues the `if` it follows, as `elseif` does. It ends
+        // where that `if` ends, which spares every other `if` the token check.
+        if (
+            $node instanceof If_
+            && $bodyAnalysis->openStructureEnd === $end
+            && $this->followsElse($node)
+        ) {
+            return;
+        }
+
+        if ($bodyAnalysis->openStructureEnd !== null) {
+            $bodyAnalysis->openStructureEnds[] = $bodyAnalysis->openStructureEnd;
+        }
+
+        $bodyAnalysis->openStructureEnd = $end;
+
+        $depth = count($bodyAnalysis->openStructureEnds) + 1;
+
+        if ($depth > $bodyAnalysis->nestingDepth) {
+            $bodyAnalysis->nestingDepth = $depth;
+        }
+    }
+
+    /**
+     * Whether the `if` is written as `else if`: nothing but whitespace and
+     * comments separates the two keywords. `else { if` and `else: if` nest.
+     */
+    private function followsElse(If_ $if): bool
+    {
+        $tokens   = $this->fileSyntaxAnalysis->tokens;
+        $position = $if->getStartTokenPos() - 1;
+
+        while (isset($tokens[$position]) && $tokens[$position]->isIgnorable()) {
+            $position--;
+        }
+
+        return isset($tokens[$position]) && $tokens[$position]->id === T_ELSE;
     }
 
     /**
@@ -2043,20 +2260,57 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         return str_starts_with($name, '\\') ? substr($name, 1) : $name;
     }
 
+    /**
+     * The class-like names in the types of the node's own docblock are
+     * dependencies of the active class-like scopes, like the names its code
+     * spells; a relative name resolves against the namespace and its imports.
+     * Only called for a class-like and its members, with the owning scope
+     * already active; the docblock is not kept.
+     */
+    private function collectDocblockDependencies(SimplePhpDocParser $simplePhpDocParser, Node $node): void
+    {
+        $docComment = $node->getDocComment();
+
+        if (! $docComment instanceof Doc) {
+            return;
+        }
+
+        $docblock = $docComment->getText();
+        /** @var ClassLikeAnalysis $classLikeAnalysis the owning scope is active */
+        $classLikeAnalysis = $this->activeClassLikeAnalyses[count($this->activeClassLikeAnalyses) - 1];
+
+        if ($node instanceof ClassLike) {
+            $classLikeAnalysis->docblockLocalTypes = $simplePhpDocParser->extractLocalTypes($docblock);
+        }
+
+        $classNames = $simplePhpDocParser->extractClassNames(
+            $docblock,
+            $this->namespaceAnalysis->name,
+            $this->namespaceAnalysis->classAliases,
+            $classLikeAnalysis->docblockLocalTypes,
+        );
+
+        foreach ($classNames as $className) {
+            $this->addDependency($className, true);
+        }
+    }
+
     private function addDependency(string $dependency, bool $isClassName): void
     {
+        // Existing entries need no write: this keeps shared dependency sets
+        // (including namespace imports) from being copied just to store true again.
         foreach ($this->activeClassLikeAnalyses as $activeClassLikeAnalysis) {
-            $activeClassLikeAnalysis->dependencies[$dependency] = true;
+            $activeClassLikeAnalysis->dependencies[$dependency] ??= true;
 
             if ($isClassName) {
-                $activeClassLikeAnalysis->classDependencies[$dependency] = true;
+                $activeClassLikeAnalysis->classDependencies[$dependency] ??= true;
             }
         }
 
         $activeFunctionLikeCount = count($this->activeFunctionLikeAnalyses);
 
         if ($activeFunctionLikeCount > 0) {
-            $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1]->dependencies[$dependency] = true;
+            $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1]->dependencies[$dependency] ??= true;
         }
     }
 
@@ -2209,6 +2463,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             isApi:              $isApi,
             isInternal:         $isInternal,
             signatures:         $analysis['signatures'],
+            attributes:         $this->collectAttributes($classLike),
         );
     }
 
@@ -2244,6 +2499,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             superglobals:          $analysis['superglobals'],
             languageConstructs:    $analysis['languageConstructs'],
             nonClassDependencies:  $analysis['nonClassDependencies'],
+            attributes: $this->collectAttributes($class),
         );
     }
 
@@ -2283,6 +2539,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 languageConstructs:   $languageConstructs,
                 layers:               $layers,
                 isConditional: ! isset($this->fileReferenceAnalysis->declaredFunctions[strtolower($functionName)]),
+                attributes: $this->collectAttributes($functionLike),
+                nestingDepth:         $functionLikeAnalysis->nestingDepth,
             );
 
             return;
@@ -2314,6 +2572,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             languageConstructs:    $languageConstructs,
             layers:                $layers,
             requiresObjectBinding: $functionLikeAnalysis->requiresObjectBinding,
+            attributes: $this->collectAttributes($functionLike),
+            nestingDepth:          $functionLikeAnalysis->nestingDepth,
         );
     }
 
@@ -2514,6 +2774,24 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         }
 
         return $interfaces;
+    }
+
+    /**
+     * The attributes on the declaration, with names resolved by the NameResolver.
+     *
+     * @return list<string>
+     */
+    private function collectAttributes(ClassLike|Function_|Closure|ArrowFunction $classLike): array
+    {
+        $attributes = [];
+
+        foreach ($classLike->attrGroups as $attrGroup) {
+            foreach ($attrGroup->attrs as $attr) {
+                $attributes[] = $attr->name->toString();
+            }
+        }
+
+        return $attributes;
     }
 
     /**

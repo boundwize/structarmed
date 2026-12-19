@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Boundwize\StructArmed\Tests\Analyser;
+namespace Boundwize\StructArmed\Tests\Analyser\Capture;
 
+use Boundwize\StructArmed\Analyser\Capture\FileAnalysisProvider;
 use Boundwize\StructArmed\Analyser\FileAnalysis;
-use Boundwize\StructArmed\Analyser\FileAnalysisProvider;
 use Boundwize\StructArmed\Util\InlineHtmlOpeningTagMatcher;
 use Boundwize\StructArmed\Util\Path;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -13,6 +13,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 use function array_column;
+use function array_keys;
 use function base64_encode;
 use function basename;
 use function dirname;
@@ -286,7 +287,7 @@ final class FileAnalysisProviderTest extends TestCase
         $fileAnalysis = $analyses->analyse($fooFile);
         $barAnalysis  = $analyses->analyse($barFile);
 
-        $this->assertSame([], (new FileAnalysisProvider())->scopeFiles());
+        $this->assertSame([], (new FileAnalysisProvider())->analyses());
 
         $fileAnalysisProvider = FileAnalysisProvider::forScope(
             [$fooFile => $fileAnalysis, $barFile => $barAnalysis],
@@ -294,7 +295,7 @@ final class FileAnalysisProviderTest extends TestCase
         );
         $scopeFiles           = [Path::normalise($barFile), Path::normalise($fooFile)];
 
-        $this->assertSame($scopeFiles, $fileAnalysisProvider->scopeFiles());
+        $this->assertSame($scopeFiles, array_keys($fileAnalysisProvider->analyses()));
     }
 
     /** @return iterable<string, array{string, bool, bool, int|null}> */
@@ -741,6 +742,20 @@ final class FileAnalysisProviderTest extends TestCase
             false,
             true,
         ];
+        // Invoked on the spot, the partial application does declare the constant.
+        yield 'invoked define() with placeholder' => ["define('X', ?)(1);", true, false];
+        yield 'invoked first-class callable define()' => ["define(...)('X', 1);", true, false];
+        yield 'piped define() with placeholder' => ["1 |> define('X', ?);", true, false];
+        yield 'guarded invoked define() with placeholder' => ["defined('X') || define('X', ?)(1);", true, false];
+        yield 'invoked define() with include argument' => ["define('X', ?)(include 'config.php');", true, true];
+        yield 'imported invoked define() in a namespace' => [
+            "namespace App;\nuse function Vendor\\define;\ndefine('X', ?)(1);",
+            false,
+            true,
+        ];
+        yield 'define() placeholder invoked into another placeholder' => ["define('X', ?)(?);", false, true];
+        yield 'piped define() without placeholder' => ["1 |> define('X', 2);", false, true];
+        yield 'invoked result of define()' => ["define('X', 1)();", false, true];
     }
 
     #[DataProvider('defineStatementProvider')]
@@ -755,20 +770,6 @@ final class FileAnalysisProviderTest extends TestCase
 
         $this->assertSame($declaresSymbols, $fileAnalysis->declaresSymbols);
         $this->assertSame($hasSideEffects, $fileAnalysis->hasSideEffects);
-    }
-
-    public function testForFilesCarriesFactsRecordedByAnalysisNodeTraversal(): void
-    {
-        $file = $this->source(<<<'PHP'
-            <?php
-
-            return TRUE;
-            PHP);
-
-        $fileAnalysisProvider = FileAnalysisProvider::forFiles([$file]);
-
-        $this->assertSame([Path::normalise($file)], $fileAnalysisProvider->scopeFiles());
-        $this->assertSame([[3, 'TRUE']], $fileAnalysisProvider->analyse($file)->nonCanonicalKeywordConstants);
     }
 
     private function source(string $contents): string

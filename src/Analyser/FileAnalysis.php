@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser;
 
-use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
+use function array_map;
+use function get_object_vars;
+use function is_array;
 
 final readonly class FileAnalysis
 {
-    use PropertyUnserializeTrait;
-
     /**
      * @param list<array{int, string}> $nonCanonicalKeywordConstants `true`, `false`, and `null`
      *                                                               fetches not spelled in lowercase,
@@ -36,5 +36,58 @@ final readonly class FileAnalysis
         public array $numericLiterals = [],
         public array $attributesWithEmptyParentheses = [],
     ) {
+    }
+
+    /**
+     * Worker results reach the coordinator through serialize(), and unserialize()
+     * builds every array as a hash table. With one tuple per numeric literal that
+     * is a table per literal, so they travel as one list per tuple position
+     * instead, which {@see __unserialize()} joins again. A file without numeric
+     * literals keeps its empty list.
+     *
+     * @return array<mixed>
+     */
+    public function __serialize(): array
+    {
+        $data = get_object_vars($this);
+
+        if ($this->numericLiterals === []) {
+            return $data;
+        }
+
+        $lines     = [];
+        $spellings = [];
+        $values    = [];
+
+        foreach ($this->numericLiterals as [$line, $spelling, $value]) {
+            $lines[]     = $line;
+            $spellings[] = $spelling;
+            $values[]    = $value;
+        }
+
+        $data['numericLiterals'] = [$lines, $spellings, $values];
+
+        return $data;
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @phpstan-param array{numericLiterals: array{list<int>, list<string>, list<int|float>}|array{}, ...} $data
+     */
+    public function __unserialize(array $data): void
+    {
+        // without a callback, array_map() builds one tuple from the values at each position
+        if ($data['numericLiterals'] !== []) {
+            $data['numericLiterals'] = array_map(null, ...$data['numericLiterals']);
+        }
+
+        foreach ($data as $property => $value) {
+            // the other lists are repacked; the joined tuples are packed already
+            if ($property !== 'numericLiterals' && is_array($value) && $value !== []) {
+                $value = [...$value];
+            }
+
+            $this->{$property} = $value;
+        }
     }
 }

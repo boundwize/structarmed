@@ -271,7 +271,8 @@ final readonly class AnalyseCommand
                 $basePath,
                 $configFile,
                 $scanPaths,
-                $files
+                $files,
+                $architecture->hasDocblockDependencies()
             );
             $cacheKey                = $analysisCacheMetadataFactory->key($metadata);
             $ruleViolationCollection = $analysisResultCache->load($cacheKey, $metadata);
@@ -362,7 +363,8 @@ final readonly class AnalyseCommand
                         $basePath,
                         $configFile,
                         $scanPaths,
-                        $files
+                        $files,
+                        $architecture->hasDocblockDependencies()
                     );
                     $analysisResultCache->store(
                         $analysisCacheMetadataFactory->key($metadata),

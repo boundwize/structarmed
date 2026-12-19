@@ -5,16 +5,22 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed;
 
 use Boundwize\StructArmed\Exception\RuleNotFoundException;
+use Boundwize\StructArmed\LayerMatcher\AnonymousClassLayerMatcherInterface;
+use Boundwize\StructArmed\LayerMatcher\AnonymousFunctionLayerMatcherInterface;
+use Boundwize\StructArmed\LayerMatcher\FunctionLayerMatcherInterface;
+use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
 use Boundwize\StructArmed\Preset\PresetInterface;
 use Boundwize\StructArmed\Rule\AnonymousClassRuleInterface;
 use Boundwize\StructArmed\Rule\AnonymousFunctionRuleInterface;
+use Boundwize\StructArmed\Rule\FileAnalysisRuleInterface;
 use Boundwize\StructArmed\Rule\FunctionRuleInterface;
+use Boundwize\StructArmed\Rule\MultipleProjectRuleViolationInterface;
+use Boundwize\StructArmed\Rule\MultipleRuleViolationInterface;
 use Boundwize\StructArmed\Rule\ProjectRuleInterface;
 use Boundwize\StructArmed\Rule\RuleInterface;
 use Boundwize\StructArmed\Util\SourceLayerName;
 use InvalidArgumentException;
 
-use function array_filter;
 use function array_key_exists;
 use function array_merge;
 use function array_unique;
@@ -47,6 +53,8 @@ use function sprintf;
  *
  *   ->skipRule(DddPreset::DOMAIN_NO_BASE_EXCEPTION)
  *   ->replaceRule(DddPreset::ENTITY_MUST_BE_FINAL, new MustBeFinalRule(...))
+ *
+ * @phpstan-type LayerMatcher LayerMatcherInterface|FunctionLayerMatcherInterface|AnonymousClassLayerMatcherInterface|AnonymousFunctionLayerMatcherInterface
  */
 final class Architecture
 {
@@ -57,8 +65,23 @@ final class Architecture
     private array $layerExcludePaths = [];
 
     /**
-     * @var array<string, RuleInterface|ProjectRuleInterface|FunctionRuleInterface|AnonymousFunctionRuleInterface
-     *      |AnonymousClassRuleInterface> key → rule
+     * Matchers that take matching nodes out of a path-based layer.
+     *
+     * @var array<string, LayerMatcher> name → matcher
+     */
+    private array $layerExcludeMatchers = [];
+
+    /**
+     * Matchers that take matching nodes out of a pattern-based layer.
+     *
+     * @var array<string, LayerMatcher> name → matcher
+     */
+    private array $layerPatternExcludeMatchers = [];
+
+    /**
+     * @var array<string, RuleInterface|MultipleRuleViolationInterface|ProjectRuleInterface
+     *      |MultipleProjectRuleViolationInterface|FileAnalysisRuleInterface|FunctionRuleInterface
+     *      |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface> key → rule
      */
     private array $rules = [];
 
@@ -88,6 +111,13 @@ final class Architecture
     private array $layerPatterns = [];
 
     /**
+     * Layers resolved by a node characteristic, such as an ancestor.
+     *
+     * @var array<string, LayerMatcher>
+     */
+    private array $layerMatchers = [];
+
+    /**
      * Allowed layer dependencies: layer name → list of layers it may depend on.
      * Any dependency that resolves to a layer NOT in the allowed list is a violation.
      * Layers absent from this map are not checked.
@@ -114,6 +144,8 @@ final class Architecture
     private ?string $cacheDirectory = null;
 
     private ?string $baseline = null;
+
+    private bool $hasDocblockDependencies = false;
 
     /** @var list<string> config files applied through import(), nested imports included */
     private array $importedFiles = [];
@@ -193,9 +225,18 @@ final class Architecture
      *                                              from the layer even when $path matches, e.g. a nested
      *                                              directory registered as its own layer. Not supported
      *                                              for the Source layer; use skip() there instead.
+     * @param LayerMatcher|null        $excludeMatcher Optional matcher; nodes it matches are excluded from
+     *                                                 the layer even when $path matches, e.g. classes
+     *                                                 marked with an attribute. Not supported for the
+     *                                                 Source layer.
      */
-    public function layer(string $name, string|array $path, string|array|null $excludePath = null): self
-    {
+    public function layer(
+        string $name,
+        string|array $path,
+        string|array|null $excludePath = null,
+        LayerMatcherInterface|FunctionLayerMatcherInterface|AnonymousClassLayerMatcherInterface|
+        AnonymousFunctionLayerMatcherInterface|null $excludeMatcher = null,
+    ): self {
         $excludePath = (array) $excludePath;
         if ($excludePath !== [] && SourceLayerName::matches($name)) {
             throw new InvalidArgumentException(
@@ -206,8 +247,18 @@ final class Architecture
             );
         }
 
+        if ($excludeMatcher !== null && SourceLayerName::matches($name)) {
+            throw new InvalidArgumentException(sprintf('Layer "%s" does not support excludeMatcher.', $name));
+        }
+
         $this->layers[$name]            = $path;
         $this->layerExcludePaths[$name] = $excludePath;
+
+        unset($this->layerExcludeMatchers[$name]);
+
+        if ($excludeMatcher !== null) {
+            $this->layerExcludeMatchers[$name] = $excludeMatcher;
+        }
 
         return $this;
     }
@@ -223,23 +274,50 @@ final class Architecture
      * @param string|array|null $excludePattern Optional regex; classes matching this are excluded
      *                                          from the layer even when $pattern matches.
      * @phpstan-param string|list<string|null>|null $excludePattern
+     * @param LayerMatcher|null $excludeMatcher Optional matcher; nodes it matches are excluded from
+     *                                          the layer even when $pattern matches.
      */
-    public function layerPattern(string $name, string|array $pattern, string|array|null $excludePattern = null): self
-    {
-        if (SourceLayerName::matches($name)) {
-            throw new InvalidArgumentException(
-                sprintf(
-                    'Layer name "%s" is reserved for the path-based Source layer registered via ->layer(). '
-                    . 'Use ->layer() to define source paths, or choose a different name for your layerPattern().',
-                    $name
-                )
-            );
-        }
+    public function layerPattern(
+        string $name,
+        string|array $pattern,
+        string|array|null $excludePattern = null,
+        LayerMatcherInterface|FunctionLayerMatcherInterface|AnonymousClassLayerMatcherInterface|
+        AnonymousFunctionLayerMatcherInterface|null $excludeMatcher = null,
+    ): self {
+        $this->assertNotSourceLayerName($name, 'layerPattern()');
 
         $this->layerPatterns[$name] = [
             'pattern'        => $pattern,
             'excludePattern' => $excludePattern,
         ];
+
+        unset($this->layerPatternExcludeMatchers[$name]);
+
+        if ($excludeMatcher !== null) {
+            $this->layerPatternExcludeMatchers[$name] = $excludeMatcher;
+        }
+
+        return $this;
+    }
+
+    /**
+     * Define a layer by what a node is rather than where it lives, such as
+     * every class extending a base class:
+     *
+     *   ->layerMatcher('Model', new AncestorMatcher(Model::class))
+     *
+     * A node matched here keeps its path-based and pattern-based layers. The
+     * matched layer becomes its primary layer; when several matchers match,
+     * the one registered first does.
+     */
+    public function layerMatcher(
+        string $name,
+        LayerMatcherInterface|FunctionLayerMatcherInterface|AnonymousClassLayerMatcherInterface|
+        AnonymousFunctionLayerMatcherInterface $layerMatcher,
+    ): self {
+        $this->assertNotSourceLayerName($name, 'layerMatcher()');
+
+        $this->layerMatchers[$name] = $layerMatcher;
 
         return $this;
     }
@@ -369,6 +447,22 @@ final class Architecture
     }
 
     /**
+     * Count the class-like names in docblock types
+     * (`@param list<\App\Entity\User> $users`) as dependencies of the
+     * class-like declaring them. Off by default; the last call wins.
+     *
+     * Only the docblocks of class-likes and their members are read. A name
+     * without a leading `\` is resolved like one in code: through the imports
+     * (`ORM\Entity`), otherwise against the current namespace.
+     */
+    public function withDocblockDependencies(bool $enabled = true): self
+    {
+        $this->hasDocblockDependencies = $enabled;
+
+        return $this;
+    }
+
+    /**
      * Preset management
      */
     public function withPreset(PresetInterface $preset): self
@@ -437,8 +531,9 @@ final class Architecture
      */
     public function rule(
         string $key,
-        RuleInterface|ProjectRuleInterface|FunctionRuleInterface
-        |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface $rule,
+        RuleInterface|MultipleRuleViolationInterface|ProjectRuleInterface|MultipleProjectRuleViolationInterface
+        |FileAnalysisRuleInterface|FunctionRuleInterface|AnonymousFunctionRuleInterface
+        |AnonymousClassRuleInterface $rule,
     ): self {
         $this->rules[$key] = $rule;
         $this->resolvePendingRuleSkip($key);
@@ -455,8 +550,9 @@ final class Architecture
      */
     public function replaceRule(
         string $key,
-        RuleInterface|ProjectRuleInterface|FunctionRuleInterface
-        |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface $rule,
+        RuleInterface|MultipleRuleViolationInterface|ProjectRuleInterface|MultipleProjectRuleViolationInterface
+        |FileAnalysisRuleInterface|FunctionRuleInterface|AnonymousFunctionRuleInterface
+        |AnonymousClassRuleInterface $rule,
     ): self {
         if (! isset($this->rules[$key])) {
             throw new RuleNotFoundException(sprintf(
@@ -487,6 +583,18 @@ final class Architecture
         return $this->layerExcludePaths;
     }
 
+    /** @return array<string, LayerMatcher> */
+    public function getLayerExcludeMatchers(): array
+    {
+        return $this->layerExcludeMatchers;
+    }
+
+    /** @return array<string, LayerMatcher> */
+    public function getLayerPatternExcludeMatchers(): array
+    {
+        return $this->layerPatternExcludeMatchers;
+    }
+
     /**
      * @return array<string, array{
      *     pattern: string|list<string>,
@@ -496,6 +604,12 @@ final class Architecture
     public function getLayerPatterns(): array
     {
         return $this->layerPatterns;
+    }
+
+    /** @return array<string, LayerMatcher> */
+    public function getLayerMatchers(): array
+    {
+        return $this->layerMatchers;
     }
 
     /**
@@ -523,8 +637,9 @@ final class Architecture
     }
 
     /**
-     * @return array<string, RuleInterface|ProjectRuleInterface|FunctionRuleInterface|AnonymousFunctionRuleInterface
-     *     |AnonymousClassRuleInterface>
+     * @return array<string, RuleInterface|MultipleRuleViolationInterface|ProjectRuleInterface
+     *     |MultipleProjectRuleViolationInterface|FileAnalysisRuleInterface|FunctionRuleInterface
+     *     |AnonymousFunctionRuleInterface|AnonymousClassRuleInterface>
      */
     public function getRules(): array
     {
@@ -534,13 +649,7 @@ final class Architecture
     /** @return list<string> */
     public function getSkipPaths(): array
     {
-        return array_merge(
-            $this->skipPaths,
-            array_filter(
-                $this->pendingSkips,
-                fn(string $skip): bool => ! isset($this->rules[$skip])
-            )
-        );
+        return array_merge($this->skipPaths, $this->pendingSkips);
     }
 
     /** @return array<string, list<string>> */
@@ -560,6 +669,11 @@ final class Architecture
         return $this->cacheDirectory;
     }
 
+    public function hasDocblockDependencies(): bool
+    {
+        return $this->hasDocblockDependencies;
+    }
+
     public function getBaseline(): ?string
     {
         return $this->baseline;
@@ -569,6 +683,20 @@ final class Architecture
     public function getImportedFiles(): array
     {
         return $this->importedFiles;
+    }
+
+    private function assertNotSourceLayerName(string $name, string $method): void
+    {
+        if (SourceLayerName::matches($name)) {
+            throw new InvalidArgumentException(
+                sprintf(
+                    'Layer name "%s" is reserved for the path-based Source layer registered via ->layer(). '
+                    . 'Use ->layer() to define source paths, or choose a different name for your %s.',
+                    $name,
+                    $method
+                )
+            );
+        }
     }
 
     private function registerPendingSkip(string $skip): void

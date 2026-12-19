@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser;
 
+use Boundwize\StructArmed\Analyser\NodeConcern\AttributeQueryTrait;
+use Boundwize\StructArmed\Analyser\NodeConcern\LayerAssignmentTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\NodeQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\ScopeTrait;
@@ -22,12 +24,14 @@ use function array_filter;
  */
 final class AnonymousFunctionNode
 {
+    use AttributeQueryTrait;
+    use LayerAssignmentTrait;
     use NodeQueryTrait;
     use PropertyUnserializeTrait;
     use ScopeTrait;
 
     /** @var list<string> */
-    public readonly array $layers;
+    public array $layers;
 
     /**
      * @param string|null  $enclosingClassName    Innermost named class-like this anonymous function is declared in
@@ -41,11 +45,16 @@ final class AnonymousFunctionNode
      * @param list<string> $layers                Layer names this anonymous function belongs to; defaults to [$layer]
      * @param bool         $requiresObjectBinding Whether this anonymous function is directly bound to an object;
      *                                            such an anonymous function cannot be declared static
+     * @param list<string> $attributes Fully-qualified attribute names on this declaration
+     * @param int          $nestingDepth          Deepest level of control structures (`if`, loops, `switch`,
+     *                                            `try`) nested in the body; 0 without any, as for every
+     *                                            arrow function. An anonymous function or class written
+     *                                            in the body is not counted.
      */
     public function __construct(
         public readonly string $file,
         public readonly int $line,
-        public readonly ?string $layer,
+        public ?string $layer,
         public readonly bool $isArrowFunction = false,
         public readonly bool $isStatic = false,
         public readonly ?string $enclosingClassName = null,
@@ -61,6 +70,8 @@ final class AnonymousFunctionNode
         public readonly array $languageConstructs = [],
         array $layers = [],
         public readonly bool $requiresObjectBinding = false,
+        public readonly array $attributes = [],
+        public readonly int $nestingDepth = 0,
     ) {
         $this->layers = $layers ?: array_filter([$this->layer]);
     }

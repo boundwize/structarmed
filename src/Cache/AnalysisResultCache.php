@@ -67,7 +67,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 29;
+    public const FORMAT_VERSION = 33;
 
     private readonly string $cacheDirectory;
 
@@ -333,8 +333,15 @@ final class AnalysisResultCache
         bool $withFileAnalysis = false,
         bool $withSignatures = false,
         bool $withFileReferences = true,
+        bool $withDocblockDependencies = false,
     ): ?array {
         $payload = $this->analysisNodePayload($file, $namespace);
+
+        // Docblock dependencies are merged into the dependency lists, so a
+        // payload only serves the mode it was built in.
+        if ($payload !== null && ($payload['withDocblockDependencies'] ?? false) !== $withDocblockDependencies) {
+            return null;
+        }
 
         // An empty signature list cannot tell "none declared" from "not
         // collected", so the payload records that it was collected.
@@ -456,6 +463,7 @@ final class AnalysisResultCache
         array $anonymousFunctionNodes = [],
         bool $withSignatures = false,
         bool $withFileReferences = true,
+        bool $withDocblockDependencies = false,
     ): void {
         $this->ensureCacheInitialised();
 
@@ -472,6 +480,10 @@ final class AnalysisResultCache
 
         if (! $withFileReferences) {
             $payload['withoutFileReferences'] = true;
+        }
+
+        if ($withDocblockDependencies) {
+            $payload['withDocblockDependencies'] = true;
         }
 
         // Most files have none of these; leave their keys out entirely.
@@ -595,6 +607,7 @@ final class AnalysisResultCache
             'layer'                 => $anonymousClassNode->layer,
             'enclosingClassName'    => $anonymousClassNode->enclosingClassName,
             'enclosingFunctionName' => $anonymousClassNode->enclosingFunctionName,
+            'attributes'            => $anonymousClassNode->attributes,
             'hasEmptyParentheses'   => $anonymousClassNode->hasEmptyParentheses,
             'isReadonly'            => $anonymousClassNode->isReadonly,
         ];
@@ -649,6 +662,7 @@ final class AnalysisResultCache
             $layer                 = $rawNode['layer'] ?? null;
             $enclosingClassName    = $rawNode['enclosingClassName'] ?? null;
             $enclosingFunctionName = $rawNode['enclosingFunctionName'] ?? null;
+            $attributes            = $rawNode['attributes'] ?? [];
             $hasEmptyParentheses   = $rawNode['hasEmptyParentheses'] ?? false;
             $layers                = $rawNode['layers'] ?? [];
             $isReadonly            = $rawNode['isReadonly'] ?? false;
@@ -657,6 +671,10 @@ final class AnalysisResultCache
             $functionCalls         = $rawNode['functionCalls'] ?? [];
             $superglobals          = $rawNode['superglobals'] ?? [];
             $languageConstructs    = $rawNode['languageConstructs'] ?? [];
+
+            if (! $this->isStringArray($attributes)) {
+                return null;
+            }
 
             if (
                 ! is_string($file)
@@ -712,6 +730,7 @@ final class AnalysisResultCache
                 superglobals:          array_values($superglobals),
                 languageConstructs:    array_values($languageConstructs),
                 nonClassDependencies:  array_values($nonClassDependencies),
+                attributes: array_values($attributes),
             );
         }
 
@@ -725,6 +744,7 @@ final class AnalysisResultCache
     {
         return [
             'functionName'  => $functionNode->functionName,
+            'attributes'    => $functionNode->attributes,
             'isConditional' => $functionNode->isConditional,
         ] + $this->functionLikeBodyToArray(
             $functionNode->line,
@@ -738,14 +758,16 @@ final class AnalysisResultCache
             $functionNode->superglobals,
             $functionNode->languageConstructs,
             $functionNode->layers,
+            $functionNode->nestingDepth,
         );
     }
 
     /**
      * The fields FunctionNode and AnonymousFunctionNode share. The file is
      * not stored: the payload belongs to one file, known when loading. Empty
-     * lists — the common case for a closure — are left out and default on
-     * load, which keeps the many small function-like entries small.
+     * lists and a nesting depth of 0 — the common case for a closure — are
+     * left out and default on load, which keeps the many small function-like
+     * entries small.
      *
      * @param list<string> $dependencies
      * @param string[]     $functionCalls
@@ -766,6 +788,7 @@ final class AnalysisResultCache
         array $superglobals,
         array $languageConstructs,
         array $layers,
+        int $nestingDepth,
     ): array {
         $body = [
             'line'                 => $line,
@@ -788,6 +811,10 @@ final class AnalysisResultCache
             if ($list !== []) {
                 $body[$key] = array_values($list);
             }
+        }
+
+        if ($nestingDepth !== 0) {
+            $body['nestingDepth'] = $nestingDepth;
         }
 
         return $body;
@@ -813,8 +840,13 @@ final class AnalysisResultCache
             }
 
             $functionName  = $rawNode['functionName'] ?? null;
+            $attributes    = $rawNode['attributes'] ?? [];
             $isConditional = $rawNode['isConditional'] ?? null;
             $body          = $this->functionLikeBodyFromArray($rawNode, $file);
+
+            if (! $this->isStringArray($attributes)) {
+                return null;
+            }
 
             if (! is_string($functionName) || ! is_bool($isConditional) || $body === null) {
                 return null;
@@ -835,6 +867,8 @@ final class AnalysisResultCache
                 languageConstructs:   $body['languageConstructs'],
                 layers:               $body['layers'],
                 isConditional:        $isConditional,
+                attributes: array_values($attributes),
+                nestingDepth:         $body['nestingDepth'],
             );
         }
 
@@ -852,6 +886,7 @@ final class AnalysisResultCache
             'enclosingClassName'    => $anonymousFunctionNode->enclosingClassName,
             'enclosingFunctionName' => $anonymousFunctionNode->enclosingFunctionName,
             'usesThis'              => $anonymousFunctionNode->usesThis,
+            'attributes'            => $anonymousFunctionNode->attributes,
             'requiresObjectBinding' => $anonymousFunctionNode->requiresObjectBinding,
         ] + $this->functionLikeBodyToArray(
             $anonymousFunctionNode->line,
@@ -865,6 +900,7 @@ final class AnalysisResultCache
             $anonymousFunctionNode->superglobals,
             $anonymousFunctionNode->languageConstructs,
             $anonymousFunctionNode->layers,
+            $anonymousFunctionNode->nestingDepth,
         );
     }
 
@@ -892,8 +928,13 @@ final class AnalysisResultCache
             $enclosingClassName    = $rawNode['enclosingClassName'] ?? null;
             $enclosingFunctionName = $rawNode['enclosingFunctionName'] ?? null;
             $usesThis              = $rawNode['usesThis'] ?? null;
+            $attributes            = $rawNode['attributes'] ?? [];
             $requiresObjectBinding = $rawNode['requiresObjectBinding'] ?? null;
             $body                  = $this->functionLikeBodyFromArray($rawNode, $file);
+
+            if (! $this->isStringArray($attributes)) {
+                return null;
+            }
 
             if (
                 ! is_bool($isArrowFunction)
@@ -926,6 +967,8 @@ final class AnalysisResultCache
                 languageConstructs:    $body['languageConstructs'],
                 layers:                $body['layers'],
                 requiresObjectBinding: $requiresObjectBinding,
+                attributes: array_values($attributes),
+                nestingDepth:          $body['nestingDepth'],
             );
         }
 
@@ -948,7 +991,8 @@ final class AnalysisResultCache
      *     functionCalls: list<string>,
      *     superglobals: list<string>,
      *     languageConstructs: list<string>,
-     *     layers: list<string>
+     *     layers: list<string>,
+     *     nestingDepth: int
      * }|null
      */
     private function functionLikeBodyFromArray(array $node, string $file): ?array
@@ -964,6 +1008,7 @@ final class AnalysisResultCache
         $superglobals         = $node['superglobals'] ?? [];
         $languageConstructs   = $node['languageConstructs'] ?? [];
         $layers               = $node['layers'] ?? [];
+        $nestingDepth         = $node['nestingDepth'] ?? 0;
 
         if (
             ! is_int($line)
@@ -977,6 +1022,7 @@ final class AnalysisResultCache
             || ! $this->isStringArray($superglobals)
             || ! $this->isStringArray($languageConstructs)
             || ! $this->isStringArray($layers)
+            || ! is_int($nestingDepth)
         ) {
             return null;
         }
@@ -994,6 +1040,7 @@ final class AnalysisResultCache
             'superglobals'         => array_values($superglobals),
             'languageConstructs'   => array_values($languageConstructs),
             'layers'               => array_values($layers),
+            'nestingDepth'         => $nestingDepth,
         ];
     }
 
@@ -1046,6 +1093,7 @@ final class AnalysisResultCache
             'superglobals'         => array_values($classNode->superglobals),
             'languageConstructs'   => array_values($classNode->languageConstructs),
             'layers'               => $classNode->layers,
+            'attributes'           => $classNode->attributes,
         ];
 
         foreach ($lists as $key => $list) {
@@ -1087,6 +1135,7 @@ final class AnalysisResultCache
         $superglobals         = $node['superglobals'] ?? [];
         $languageConstructs   = $node['languageConstructs'] ?? [];
         $layers               = $node['layers'] ?? [];
+        $attributes           = $node['attributes'] ?? [];
 
         if (
             ! is_string($className)
@@ -1113,6 +1162,7 @@ final class AnalysisResultCache
             || ! $this->isStringArray($superglobals)
             || ! $this->isStringArray($languageConstructs)
             || ! $this->isStringArray($layers)
+            || ! $this->isStringArray($attributes)
         ) {
             return null;
         }
@@ -1170,6 +1220,7 @@ final class AnalysisResultCache
             isApi:              $isApi,
             isInternal:         $isInternal,
             signatures:         $signatures,
+            attributes:         array_values($attributes),
         );
     }
 
@@ -1210,7 +1261,7 @@ final class AnalysisResultCache
      * FORMAT_VERSION, or a same-length reorder would load silently with
      * the wrong values.
      *
-     * @return array{string, string, bool, bool, int, int, int, bool, int, bool, list<string>}
+     * @return array{string, string, bool, bool, int, int, int, bool, int, bool, list<string>, int}
      */
     private function methodNodeToArray(MethodNode $methodNode): array
     {
@@ -1226,6 +1277,7 @@ final class AnalysisResultCache
             $methodNode->line,
             $methodNode->isMagic,
             $methodNode->overridableParameterNames,
+            $methodNode->nestingDepth,
         ];
     }
 
@@ -1313,7 +1365,7 @@ final class AnalysisResultCache
      */
     private function methodNodeFromArray(array $method): ?MethodNode
     {
-        if (count($method) !== 11 || ! array_is_list($method)) {
+        if (count($method) !== 12 || ! array_is_list($method)) {
             return null;
         }
 
@@ -1329,6 +1381,7 @@ final class AnalysisResultCache
             $line,
             $isMagic,
             $overridableParameterNames,
+            $nestingDepth,
         ] = $method;
 
         if (
@@ -1343,6 +1396,7 @@ final class AnalysisResultCache
             || ! is_int($line)
             || ! is_bool($isMagic)
             || ! $this->isStringArray($overridableParameterNames)
+            || ! is_int($nestingDepth)
         ) {
             return null;
         }
@@ -1359,6 +1413,7 @@ final class AnalysisResultCache
             line:                  $line,
             isMagic:               $isMagic,
             overridableParameterNames: array_values($overridableParameterNames),
+            nestingDepth:          $nestingDepth,
         );
     }
 

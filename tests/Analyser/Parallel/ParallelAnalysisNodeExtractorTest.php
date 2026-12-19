@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Tests\Analyser\Parallel;
 
 use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\Analyser\Extract\AnalysisNodeExtractor;
 use Boundwize\StructArmed\Analyser\Parallel\ParallelAnalysisNodeExtractor;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\FileHashProvider;
@@ -340,6 +341,47 @@ PHP);
                 ['App\Handler', 'Fragment', '!Fragment'],
                 $extractionResult->fileReferences[$callablesFile]
             );
+        }
+    }
+
+    public function testFileReferencesAndInstantiationsOfWorkersMatchSequentialExtraction(): void
+    {
+        $dir   = $this->makeTemporaryDirectory('structarmed-parallel-test');
+        $files = [];
+
+        foreach (['first', 'second', 'third'] as $name) {
+            $files[] = $file = $dir . '/' . $name . '.php';
+
+            file_put_contents($file, sprintf(<<<'PHP'
+<?php
+
+namespace App;
+
+$%1$s = new %1$sService(new Shared());
+$copy = new Shared();
+
+%1$s_helper(Registry::class, Shared::class);
+
+PHP, $name));
+        }
+
+        $sequential = (new AnalysisNodeExtractor())->extract($files);
+        $parallel   = (new ParallelAnalysisNodeExtractor(
+            basePath: $dir,
+            layers: [],
+            layerPatterns: [],
+            workerCount: 3,
+        ))->extract($files);
+
+        $this->assertCount(3, $parallel->fileReferences);
+        $this->assertCount(3, $parallel->fileInstantiations);
+
+        // Workers finish in any order, so each file's own list is compared, in its order.
+        foreach ($files as $file) {
+            $this->assertNotSame([], $sequential->fileReferences[$file]);
+            $this->assertSame($sequential->fileReferences[$file], $parallel->fileReferences[$file]);
+            $this->assertNotSame([], $sequential->fileInstantiations[$file]);
+            $this->assertSame($sequential->fileInstantiations[$file], $parallel->fileInstantiations[$file]);
         }
     }
 

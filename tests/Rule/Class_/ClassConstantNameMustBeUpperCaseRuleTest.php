@@ -24,14 +24,16 @@ final class ClassConstantNameMustBeUpperCaseRuleTest extends TestCase
         $this->assertFalse($classConstantNameMustBeUpperCaseRule->appliesTo($this->makeNode([], 'Other')));
     }
 
-    public function testEvaluateReturnsFirstViolation(): void
+    public function testEvaluateAllReturnsEveryViolation(): void
     {
         $classConstantNameMustBeUpperCaseRule = new ClassConstantNameMustBeUpperCaseRule('Source');
 
-        $violation = $classConstantNameMustBeUpperCaseRule->evaluate($this->makeNode([new ConstantNode('badName')]));
+        $violations = $classConstantNameMustBeUpperCaseRule->evaluateAll(
+            $this->makeNode([new ConstantNode('badName')])
+        );
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertSame(1, $violation->line);
+        $this->assertCount(1, $violations);
+        $this->assertSame(1, $violations[0]->line);
     }
 
     public function testPassesUpperCaseConstants(): void
@@ -67,17 +69,17 @@ final class ClassConstantNameMustBeUpperCaseRuleTest extends TestCase
     ): void {
         $classConstantNameMustBeUpperCaseRule = new ClassConstantNameMustBeUpperCaseRule('Source');
 
-        $violation = $classConstantNameMustBeUpperCaseRule->evaluate($this->makeNode(
+        $violations = $classConstantNameMustBeUpperCaseRule->evaluateAll($this->makeNode(
             [new ConstantNode('dateApproved')],
             isInterface: $isInterface,
             isTrait: $isTrait,
         ));
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
+        $this->assertCount(1, $violations);
         $this->assertSame(
             $expectedKind . ' constant [App\\Order::dateApproved] must be declared in upper case '
             . 'with underscore separators',
-            $violation->message
+            $violations[0]->message
         );
     }
 

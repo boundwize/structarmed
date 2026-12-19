@@ -10,7 +10,7 @@ namespace Boundwize\StructArmed\Analyser\Capture\CollectorState;
  *
  * @internal
  */
-final class MethodAnalysis
+final class MethodAnalysis extends AbstractNestingAwareAnalysis
 {
     public int $cyclomaticComplexity = 1;
 
@@ -18,6 +18,8 @@ final class MethodAnalysis
         /** Lowercased method name. */
         public readonly string $name,
         public readonly bool $isStatic,
+        /** Class-like and function-like scopes active when the method was entered. */
+        public readonly int $scopeCount,
     ) {
     }
 }

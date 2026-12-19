@@ -54,10 +54,6 @@ final class EnumCaseValueMustNotHaveSurroundingWhitespaceRuleTest extends TestCa
         $classNode = $this->makeNode([$enumCaseNode]);
 
         $this->assertSame([], $enumCaseValueMustNotHaveSurroundingWhitespaceRule->evaluateAll($classNode));
-        $this->assertNotInstanceOf(
-            RuleViolation::class,
-            $enumCaseValueMustNotHaveSurroundingWhitespaceRule->evaluate($classNode)
-        );
     }
 
     /** @return iterable<string, array{EnumCaseNode}> */
@@ -80,10 +76,12 @@ final class EnumCaseValueMustNotHaveSurroundingWhitespaceRuleTest extends TestCa
 
         $classNode = $this->makeNode([new EnumCaseNode(name: 'Pending', line: 5, value: $value)]);
 
-        $this->assertCount(1, $enumCaseValueMustNotHaveSurroundingWhitespaceRule->evaluateAll($classNode));
+        $violations = $enumCaseValueMustNotHaveSurroundingWhitespaceRule->evaluateAll($classNode);
+
+        $this->assertCount(1, $violations);
         $this->assertSame(
             'Enum case [App\Status::Pending] must not have surrounding whitespace in its backing value',
-            $enumCaseValueMustNotHaveSurroundingWhitespaceRule->evaluate($classNode)?->message
+            $violations[0]->message
         );
     }
 
@@ -139,7 +137,6 @@ final class EnumCaseValueMustNotHaveSurroundingWhitespaceRuleTest extends TestCa
         $this->assertSame('/fake.php', $violations[0]->file);
         $this->assertSame('App\Status', $violations[0]->className);
         $this->assertSame('Source', $violations[0]->layer);
-        $this->assertEquals($violations[0], $enumCaseValueMustNotHaveSurroundingWhitespaceRule->evaluate($classNode));
     }
 
     public function testAnalyseReportsSurroundingWhitespaceInBackingValuesOfStringBackedEnums(): void

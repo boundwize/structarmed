@@ -79,6 +79,117 @@ Use `replaceRule()` to swap a preset rule's configuration:
 
 `replaceRule()` throws `RuleNotFoundException` if the target key does not exist, so typos are caught immediately.
 
+## Docblock Dependencies
+
+By default, a class name that appears only in a docblock is not a dependency. `withDocblockDependencies()` makes StructArmed also read the class-like names in docblock types:
+
+```php
+return Architecture::define()
+    ->withDocblockDependencies()
+    ->layer('Application', 'src/Application/')
+    ->layer('Infrastructure', 'src/Infrastructure/')
+    ->ruleset([
+        'Application' => [],
+    ]);
+```
+
+```php
+namespace App\Application;
+
+final class ListUsers
+{
+    /** @return list<\App\Infrastructure\UserRecord> */
+    public function __invoke(): array
+    {
+        return [];
+    }
+}
+```
+
+With the option, `ListUsers` depends on `App\Infrastructure\UserRecord` and breaks the ruleset. The name is an ordinary dependency: rulesets, dependency rules, skips, and baselines treat it like one written in code, and the violation is reported on the class as usual.
+
+The option is off by default. `withDocblockDependencies(false)` turns it off again, and the last call wins, also across [imported config files](#importing-config-files).
+
+**A name without a leading backslash is resolved like a class name in code**: through the `use` statement its first segment is the alias of, otherwise against the current namespace.
+
+```php
+namespace App\Application;
+
+use App\Infrastructure\UserRecord;
+use Doctrine\ORM\Mapping as ORM;
+
+/**
+ * @var UserRecord       App\Infrastructure\UserRecord
+ * @var ORM\Entity       Doctrine\ORM\Mapping\Entity
+ * @var Query            App\Application\Query
+ * @var Query\Filter     App\Application\Query\Filter
+ * @var \App\Query       App\Query
+ */
+```
+
+In a file without a namespace, `Query` is the global class `Query`.
+
+Type keywords (`int`, `list`, `class-string`, `self`, ...) are not names, and neither are the templates and type aliases declared by `@template`, `@phpstan-type`, `@phpstan-import-type`, and their `@psalm-` and variance forms in the same docblock or in the docblock of the class-like. The name is not checked for existence: a docblock that starts a description where a type belongs (`@return The user`) makes `The` a dependency in the current namespace.
+
+**Nine type keywords are also valid class names in PHP**: `integer`, `boolean`, `double`, `resource`, `noreturn`, `scalar`, `number`, `numeric`, and `not`. The spelling decides how the word is read: all lowercase is the type keyword, and anything with an uppercase letter is a class name, resolved like any other name.
+
+```php
+namespace App\Application;
+
+/**
+ * @var resource         the PHP type, not a dependency
+ * @var integer          the PHP type, not a dependency
+ * @var Resource         App\Application\Resource
+ * @var list<Number>     App\Application\Number
+ */
+```
+
+An imported class name takes precedence over the lowercase type keyword.
+
+`min` and `max` are read as bounds only directly inside an integer range (`int<min, max>`). Anywhere else they are class names, in any spelling: `@return Max` and `list<max>` both name a class.
+
+**Where docblocks are read**
+
+| Docblock of | Read |
+|---|---|
+| A class, interface, trait, or enum | Yes |
+| A method, property, class constant, enum case, or trait `use` | Yes |
+| A promoted constructor parameter | Yes |
+| The members of an anonymous class | Yes |
+| A named function, closure, or arrow function | No |
+| A statement inside a method or function body, such as an inline `@var` | No |
+| A file-level or other top-level docblock | No |
+
+**Which annotations are read**
+
+`@param`, `@return`, `@var`, `@property`, `@property-read`, `@property-write`, `@mixin`, `@throws`, `@extends`, `@implements`, `@use`, their `@template-extends`, `@template-implements`, and `@template-use` aliases, and these tool-specific forms:
+
+- `@phpstan-param`, `@phpstan-return`, `@phpstan-var`, `@phpstan-property`, `@phpstan-property-read`, `@phpstan-property-write`, `@phpstan-throws`, `@phpstan-extends`, `@phpstan-implements`, `@phpstan-use`
+- `@psalm-param`, `@psalm-return`, `@psalm-var`, `@psalm-property`, `@psalm-property-read`, `@psalm-property-write`
+
+Template and type-alias declarations are read to exclude their declared names from dependencies. Their bounds, definitions, and import sources do not contribute dependencies. Every other annotation is ignored, including `@see`, `@deprecated`, and `@method`. An annotation counts only when it starts a docblock line, so one quoted in a sentence, or an inline `{@see \App\User}`, is not read.
+
+**Which types are read**
+
+Names are found in nullable, array, union, intersection, parenthesized, generic, `class-string`, array-shape, object-shape, callable, and conditional types, and in class-constant references (`\App\Status::ACTIVE`), on one line or several. Only the type is read, never the description after it:
+
+```php
+/**
+ * @param \App\Entity\User $user Replaces \App\Legacy\User
+ * @return array{'\App\Key': \App\Entity\User}|'\App\Literal'
+ */
+```
+
+Both annotations yield `App\Entity\User` only: the description, the shape key, and the string literal are not types.
+
+This dependency scanner resolves class names against the namespace and `use` imports. It does not expand templates or type aliases, or validate types. An annotation it cannot read safely, such as one with an unclosed `<` or `{`, is skipped as a whole, without a warning, and the annotations after it are still read.
+
+**What a docblock dependency is not**
+
+It is a dependency and a reference, nothing more. `@extends`, `@implements`, and `@use` do not make the class extend, implement, or use anything, a documented type is not a native type, and a name in a docblock never counts as an instantiation. A referenced interface or trait does count as used for [YAGNI](../presets/) rules, as a native type hint would.
+
+Reading docblocks adds a little work to each parsed file. Unchanged files can reuse cached parsing results, although cache validation still reads their contents to compute hashes. Changing the option causes those files to be parsed again.
+
 ## Importing Config Files
 
 Use `import()` to split a large config into per-module files:
@@ -106,7 +217,7 @@ return static function (Architecture $architecture): void {
 };
 ```
 
-Paths in imported files are still resolved from the project root. Imported files can import other files. Changing any imported file invalidates the analysis cache, just like changing the main config.
+Layer paths configured in imported files are still resolved from the project root. Imported files can import other files. Changing any imported file invalidates the analysis cache, just like changing the main config.
 
 A file that returns a callable can also be used as the main config, for example with `--config`. It is then applied to a fresh `Architecture::define()`:
 

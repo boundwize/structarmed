@@ -16,7 +16,7 @@ Short answers to recurring questions that the other pages do not cover.
 
 **Everything is a layer**
 
-A layer is a named collection of code. The same class or function can belong to several layers. `Source` is a layer too, and it always exists: unless you give it paths, it covers the PSR-4 paths of `composer.json`.
+A layer is a named collection of code, [defined](../layers-and-rulesets/) by path (`layer()`), by name (`layerPattern()`), or by a declaration matcher (`layerMatcher()`). The same class or function can belong to several of them. `Source` is a layer too, and it always exists: unless you give it paths, it covers the PSR-4 paths of `composer.json`.
 
 So the scope of a rule is only a choice of layer name:
 
@@ -42,6 +42,52 @@ Layers can overlap, so rules stack. Register the broad rule on `Source` and the 
 ->rule('source.must_be_final', new MustBeFinalRule(layer: 'Source'))
 ->rule('domain.max_dependency_count', new MaxDependencyCountRule(layer: 'Domain', maxCount: 3))
 ```
+
+
+**Catch a dependency that is only named in a docblock**
+
+A fully qualified class name used only as a docblock type is invisible to rulesets by default:
+
+```php
+namespace App\Modules\Membership\Events;
+
+use Illuminate\Database\Eloquent\Collection;
+
+final readonly class MembershipCancelled
+{
+    /**
+     * @param Collection<
+     *     int,
+     *     \App\Modules\LocalGroup\Models\LocalGroup
+     * > $localGroups
+     */
+    public function __construct(
+        public Collection $localGroups,
+    ) {}
+}
+```
+
+Turn on [docblock dependencies](../configuration/#docblock-dependencies) to make `App\Modules\LocalGroup\Models\LocalGroup` a dependency of `MembershipCancelled`, even though it only appears as a generic type argument:
+
+```php
+return Architecture::define()
+    ->withDocblockDependencies()
+    ->layer('Membership', 'app/Modules/Membership/')
+    ->layer('LocalGroup', 'app/Modules/LocalGroup/')
+    ->ruleset([
+        'Membership' => [],
+    ]);
+```
+
+When the class itself is imported, its `use` statement already supplies the dependency, even with the option off:
+
+```php
+use App\Modules\LocalGroup\Models\LocalGroup;
+
+/** @param Collection<int, LocalGroup> $localGroups */
+```
+
+The option also reads relative names. With `use App\Modules\LocalGroup\Models as Models`, a docblock type of `Models\LocalGroup` adds `App\Modules\LocalGroup\Models\LocalGroup` as a dependency. Without a matching import, a relative name resolves against the current namespace.
 
 </div>
 

@@ -11,6 +11,7 @@ use Boundwize\StructArmed\Rule\Fixer\PhpParser\AbstractPhpParserFixableRule;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\PhpParserFixerProcessor;
 use Boundwize\StructArmed\Rule\Fixer\PhpParser\Scalar\AddNumericLiteralSeparatorsVisitor;
 use Boundwize\StructArmed\Rule\Rules\File\LargeNumericLiteralMustUseSeparatorRule;
+use Boundwize\StructArmed\Tests\Support\FileAnalysisRuleEvaluationTrait;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
 use Boundwize\StructArmed\Util\Path;
 use PhpParser\Node;
@@ -32,6 +33,8 @@ use function realpath;
 #[CoversClass(PhpParserFixerProcessor::class)]
 final class LargeNumericLiteralMustUseSeparatorRuleTest extends TestCase
 {
+    use FileAnalysisRuleEvaluationTrait;
+
     use TemporaryDirectoryCleanupTrait;
 
     public function testFixesMultipleLiteralsWithoutChangingSurroundingCode(): void
@@ -47,7 +50,8 @@ PHP);
         $largeNumericLiteralMustUseSeparatorRule = new LargeNumericLiteralMustUseSeparatorRule(
             sourcePaths: ['src/'],
         );
-        $violations                              = $largeNumericLiteralMustUseSeparatorRule->evaluateProjectAll(
+        $violations                              = $this->evaluateFileRule(
+            $largeNumericLiteralMustUseSeparatorRule,
             $basePath,
             Architecture::define(),
         );
@@ -68,7 +72,7 @@ $float = 1_000_500.001;
 PHP, file_get_contents($basePath . '/src/Foo.php'));
         $this->assertSame(
             [],
-            $largeNumericLiteralMustUseSeparatorRule->evaluateProjectAll($basePath, Architecture::define()),
+            $this->evaluateFileRule($largeNumericLiteralMustUseSeparatorRule, $basePath, Architecture::define()),
         );
     }
 
@@ -78,7 +82,8 @@ PHP, file_get_contents($basePath . '/src/Foo.php'));
         $largeNumericLiteralMustUseSeparatorRule = new LargeNumericLiteralMustUseSeparatorRule(
             sourcePaths: ['src/'],
         );
-        $violations                              = $largeNumericLiteralMustUseSeparatorRule->evaluateProjectAll(
+        $violations                              = $this->evaluateFileRule(
+            $largeNumericLiteralMustUseSeparatorRule,
             $basePath,
             Architecture::define(),
         );
@@ -86,7 +91,7 @@ PHP, file_get_contents($basePath . '/src/Foo.php'));
         $this->assertCount(2, $violations);
         $this->assertEquals(
             $violations[0],
-            $largeNumericLiteralMustUseSeparatorRule->evaluateProject($basePath, Architecture::define()),
+            $this->firstFileRuleViolation($largeNumericLiteralMustUseSeparatorRule, $basePath, Architecture::define()),
         );
         $this->assertTrue($largeNumericLiteralMustUseSeparatorRule->fix($violations[1]));
         $this->assertSame(

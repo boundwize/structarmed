@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser;
 
+use Boundwize\StructArmed\Analyser\NodeConcern\AttributeQueryTrait;
+use Boundwize\StructArmed\Analyser\NodeConcern\LayerAssignmentTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\MemberQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\NodeQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
@@ -36,6 +38,8 @@ use function array_filter;
  */
 final class AnonymousClassNode
 {
+    use AttributeQueryTrait;
+    use LayerAssignmentTrait;
     use MemberQueryTrait;
     use NodeQueryTrait;
     use PropertyUnserializeTrait;
@@ -43,7 +47,7 @@ final class AnonymousClassNode
     use ScopeTrait;
 
     /** @var list<string> */
-    public readonly array $layers;
+    public array $layers;
 
     /**
      * @param string[]       $implements            Interface names this anonymous class implements
@@ -63,6 +67,7 @@ final class AnonymousClassNode
      * @param string[]       $functionCalls         Functions called within this anonymous class
      * @param string[]       $superglobals          Superglobals accessed ($_GET, $_POST, etc.)
      * @param string[]       $languageConstructs    Language constructs used (exit, die, etc.)
+     * @param list<string> $attributes Fully-qualified attribute names on this declaration
      */
     public function __construct(
         public readonly string $file,
@@ -70,7 +75,7 @@ final class AnonymousClassNode
         public readonly ?string $extends,
         public readonly array $implements = [],
         public readonly array $traits = [],
-        public readonly ?string $layer = null,
+        public ?string $layer = null,
         public readonly ?string $enclosingClassName = null,
         public readonly ?string $enclosingFunctionName = null,
         public readonly bool $hasEmptyParentheses = false,
@@ -86,6 +91,7 @@ final class AnonymousClassNode
         public readonly array $superglobals = [],
         public readonly array $languageConstructs = [],
         public readonly array $nonClassDependencies = [],
+        public readonly array $attributes = [],
     ) {
         $this->layers = $layers ?: array_filter([$this->layer]);
     }

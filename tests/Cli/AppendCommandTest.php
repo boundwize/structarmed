@@ -206,7 +206,8 @@ final class AppendCommandTest extends TestCase
                     ->withPreset(Preset::CODEQUALITY())
                     ->withPreset(Preset::STABILITY())
                     ->withPreset(Preset::ENUM())
-                    ->withPreset(Preset::SOLID());
+                    ->withPreset(Preset::SOLID())
+                    ->withPreset(Preset::KISS());
 
                 PHP,
                 $appended
@@ -766,8 +767,8 @@ final class AppendCommandTest extends TestCase
                 ;
 
                 PHP,
-            'Appended Preset::CODEQUALITY(), Preset::STABILITY(), Preset::ENUM(), Preset::SOLID() '
-            . 'to structarmed.dist.php' . "\n",
+            'Appended Preset::CODEQUALITY(), Preset::STABILITY(), Preset::ENUM(), Preset::SOLID(), '
+            . 'Preset::KISS() to structarmed.dist.php' . "\n",
             <<<'PHP'
                 <?php
 
@@ -792,6 +793,7 @@ final class AppendCommandTest extends TestCase
                     ->withPreset(Preset::STABILITY())
                     ->withPreset(Preset::ENUM())
                     ->withPreset(Preset::SOLID())
+                    ->withPreset(Preset::KISS())
                 ;
 
                 PHP,
@@ -1289,7 +1291,7 @@ final class AppendCommandTest extends TestCase
                     ->withPreset(p::codequality());
 
                 PHP,
-            "Appended P::STABILITY(), P::ENUM(), P::SOLID() to structarmed.php\n",
+            "Appended P::STABILITY(), P::ENUM(), P::SOLID(), P::KISS() to structarmed.php\n",
             <<<'PHP'
                 <?php
 
@@ -1302,7 +1304,8 @@ final class AppendCommandTest extends TestCase
                     ->withPreset(p::codequality())
                     ->withPreset(P::STABILITY())
                     ->withPreset(P::ENUM())
-                    ->withPreset(P::SOLID());
+                    ->withPreset(P::SOLID())
+                    ->withPreset(P::KISS());
 
                 PHP,
         ];
@@ -1427,7 +1430,8 @@ final class AppendCommandTest extends TestCase
                 };
 
                 PHP,
-            "Appended Preset::STABILITY(), Preset::ENUM(), Preset::SOLID() to structarmed.dist.php\n",
+            'Appended Preset::STABILITY(), Preset::ENUM(), Preset::SOLID(), Preset::KISS() '
+            . 'to structarmed.dist.php' . "\n",
             <<<'PHP'
                 <?php
 
@@ -1453,6 +1457,7 @@ final class AppendCommandTest extends TestCase
                         ->withPreset(Preset::STABILITY())
                         ->withPreset(Preset::ENUM())
                         ->withPreset(Preset::SOLID())
+                        ->withPreset(Preset::KISS())
                     ;
                 };
 
@@ -1573,7 +1578,7 @@ final class AppendCommandTest extends TestCase
                 PHP,
             'Appended Preset::PSR4(), Preset::PSR1(), Preset::PSR12(), Preset::PER(), Preset::PSR15(), '
             . 'Preset::DDD(), Preset::MVC(), Preset::YAGNI(), Preset::CODEQUALITY(), Preset::STABILITY(), '
-            . 'Preset::ENUM(), Preset::SOLID() to structarmed.php' . "\n",
+            . 'Preset::ENUM(), Preset::SOLID(), Preset::KISS() to structarmed.php' . "\n",
             <<<'PHP'
                 <?php
 
@@ -1592,7 +1597,8 @@ final class AppendCommandTest extends TestCase
                         ->withPreset(Preset::CODEQUALITY())
                         ->withPreset(Preset::STABILITY())
                         ->withPreset(Preset::ENUM())
-                        ->withPreset(Preset::SOLID());
+                        ->withPreset(Preset::SOLID())
+                        ->withPreset(Preset::KISS());
                 };
 
                 PHP,

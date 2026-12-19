@@ -61,15 +61,15 @@ final class MustDeclareMethodVisibilityRuleTest extends TestCase
         $this->assertSame('save', $violations[0]->methodName);
     }
 
-    public function testEvaluateReturnsFirstViolation(): void
+    public function testEvaluateAllReturnsEveryViolation(): void
     {
         $mustDeclareMethodVisibilityRule = new MustDeclareMethodVisibilityRule('Source');
 
-        $violation = $mustDeclareMethodVisibilityRule->evaluate($this->makeNode([
+        $violations = $mustDeclareMethodVisibilityRule->evaluateAll($this->makeNode([
             new MethodNode('save', 'public', true, false, 0, 1, 3, hasExplicitVisibility: false),
         ]));
 
-        $this->assertInstanceOf(RuleViolation::class, $violation);
+        $this->assertCount(1, $violations);
     }
 
     public function testFixAddsPublicVisibilityToImplicitMethod(): void
