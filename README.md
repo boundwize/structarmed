@@ -32,7 +32,7 @@ StructArmed is ultra-fast, even on large codebases.
 
 ## Overview
 
-StructArmed turns architecture decisions into executable checks. It's already used by projects such as [CakePHP](https://github.com/cakephp/cakephp/blob/5.4.4/structarmed.php), [CodeIgniter4](https://github.com/codeigniter4/CodeIgniter4/blob/v4.7.6/structarmed.php), [Spiral](https://github.com/spiral/framework/blob/3.18.2/structarmed.php), [Mezzio](https://github.com/mezzio/mezzio/blob/3.29.0/structarmed.php), [Testo](https://github.com/php-testo/testo/blob/0.10.56/tools/structarmed/structarmed.php), and [Mockery](https://github.com/mockery/mockery/blob/1.6.x/structarmed.php).
+StructArmed turns architecture decisions into executable checks. It's already used by projects such as [CakePHP](https://github.com/cakephp/cakephp/blob/5.4.4/structarmed.php), [CodeIgniter4](https://github.com/codeigniter4/CodeIgniter4/blob/v4.7.6/structarmed.php), [Spiral](https://github.com/spiral/framework/blob/3.18.2/structarmed.php), [Mezzio](https://github.com/mezzio/mezzio/blob/3.29.0/structarmed.php), [Testo](https://github.com/php-testo/testo/blob/0.10.56/tools/structarmed/structarmed.php), [Mockery](https://github.com/mockery/mockery/blob/1.6.x/structarmed.php), and [Psalm](https://github.com/vimeo/psalm/blob/7.45.0/structarmed.php).
 
 Start with presets for PSR, MVC, DDD, SOLID-inspired design checks, or KISS method limits, then tune or extend the rules in native PHP.
 
