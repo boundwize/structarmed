@@ -42,6 +42,11 @@ final readonly class SimplePhpDocParser
     /**
      * The annotations whose value starts with a type. Anything else, including
      * every other `@phpstan-*` and `@psalm-*` annotation, is not read.
+     *
+     * `@used-by` is left out on purpose: it names the element that uses the
+     * documented one, so the dependency runs from that element to this one.
+     * Reading it here would reverse the direction, and report a class-like
+     * for a dependency it does not have.
      */
     private const TYPE_TAGS = [
         'param'                  => true,
@@ -490,6 +495,13 @@ final readonly class SimplePhpDocParser
                 } elseif ($char !== ':' || ! $signature || $docblock[$position - 1] !== ')') {
                     break;
                 }
+            }
+
+            // A line comment can describe a field inside a multiline shape.
+            if ($char === '/' && $depth > 0 && $closers[$depth - 1] === '}' && ($docblock[$next + 1] ?? '') === '/') {
+                $position = $next + strcspn($docblock, "\r\n", $next, $limit - $next);
+
+                continue;
             }
 
             $operandEnd = $position;
