@@ -497,13 +497,6 @@ final readonly class SimplePhpDocParser
                 }
             }
 
-            // A line comment can describe a field inside a multiline shape.
-            if ($char === '/' && $depth > 0 && $closers[$depth - 1] === '}' && ($docblock[$next + 1] ?? '') === '/') {
-                $position = $next + strcspn($docblock, "\r\n", $next, $limit - $next);
-
-                continue;
-            }
-
             $operandEnd = $position;
             $position   = $next;
 
@@ -639,6 +632,16 @@ final readonly class SimplePhpDocParser
                     $position++;
 
                     continue 2;
+
+                case '/':
+                    // A line comment can describe a field inside a multiline shape.
+                    if ($depth > 0 && $closers[$depth - 1] === '}' && ($docblock[$position + 1] ?? '') === '/') {
+                        $position += strcspn($docblock, "\r\n", $position, $limit - $position);
+
+                        continue 2;
+                    }
+
+                    break;
             }
 
             $keyCandidate = null;
