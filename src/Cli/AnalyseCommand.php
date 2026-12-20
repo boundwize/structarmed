@@ -534,8 +534,11 @@ final readonly class AnalyseCommand
 
             if (isset(self::VALUE_OPTIONS[$option])) {
                 // A bare --generate-baseline regenerates the configured baseline,
-                // so the option that follows it is not read as its value.
-                $value ??= $option === '--generate-baseline' && str_starts_with($arguments[$index + 1] ?? '', '--')
+                // so the option that follows it, `-d` and `-d=path` included, is not read as its value.
+                // Any other single-dash argument is a baseline path, e.g. `-draft.php`.
+                $next         = $arguments[$index + 1] ?? '';
+                $isNextOption = $next === '-d' || str_starts_with($next, '-d=') || str_starts_with($next, '--');
+                $value      ??= $option === '--generate-baseline' && $isNextOption
                     ? ''
                     : $arguments[++$index] ?? '';
 
