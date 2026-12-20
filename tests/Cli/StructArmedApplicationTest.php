@@ -2601,8 +2601,19 @@ PHP);
         }
     }
 
-    public function testAnalyseCommandRegeneratesConfiguredBaselineWithoutOptionValueBeforeShortOption(): void
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function provideShortBasePathOptionForms(): iterable
     {
+        yield '-d path' => [false];
+        yield '-d=path' => [true];
+    }
+
+    #[DataProvider('provideShortBasePathOptionForms')]
+    public function testAnalyseCommandRegeneratesConfiguredBaselineWithoutOptionValueBeforeShortOption(
+        bool $isJoinedWithEquals
+    ): void {
         $basePath = $this->createProjectDirectoryWithViolation();
 
         file_put_contents($basePath . '/structarmed.php', <<<'PHP'
@@ -2627,8 +2638,7 @@ PHP);
                     '--no-progress',
                     // Followed by the short base path option, which is not read as the baseline path.
                     '--generate-baseline',
-                    '-d',
-                    $basePath,
+                    ...($isJoinedWithEquals ? ['-d=' . $basePath] : ['-d', $basePath]),
                 ],
                 $basePath
             );
