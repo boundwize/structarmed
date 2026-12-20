@@ -2638,7 +2638,7 @@ PHP);
                     '--no-progress',
                     // Followed by the short base path option, which is not read as the baseline path.
                     '--generate-baseline',
-                    ...($isJoinedWithEquals ? ['-d=' . $basePath] : ['-d', $basePath]),
+                    ...$isJoinedWithEquals ? ['-d=' . $basePath] : ['-d', $basePath],
                 ],
                 $basePath
             );
