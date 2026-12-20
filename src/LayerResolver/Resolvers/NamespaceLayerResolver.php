@@ -62,7 +62,7 @@ final readonly class NamespaceLayerResolver implements LayerResolverInterface
                 if (str_starts_with($pathWithSlash, $layerPath)) {
                     if (! $exclusionsChecked) {
                         if ($this->isExcluded($layerName, $pathWithSlash)) {
-                            break;
+                            continue 2;
                         }
 
                         $exclusionsChecked = true;
@@ -103,7 +103,7 @@ final readonly class NamespaceLayerResolver implements LayerResolverInterface
                         $matched[] = $layerName;
                     }
 
-                    break;
+                    continue 2;
                 }
             }
         }
