@@ -1800,7 +1800,7 @@ final readonly class Analyser
             foreach ($layerMatchers[$layer] ?? [] as $layerMatcher) {
                 if ($layerMatcher->matches($node)) {
                     $matchedLayers[] = $layer;
-                    break;
+                    continue 2;
                 }
             }
         }
