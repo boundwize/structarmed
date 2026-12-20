@@ -540,7 +540,7 @@ final readonly class SimplePhpDocParser
                     $closers[$depth] = self::CLOSERS[$char];
                     $depth++;
 
-                    if ($char === '<' && $position === $callableEnd) {
+                    if ($char === '<' && $operandEnd === $callableEnd) {
                         // A callable within a templated one is not followed:
                         // the scopes of their templates would nest.
                         if ($templateScope !== -1) {
