@@ -113,7 +113,7 @@ final class ArchitectureTest extends TestCase
             ->layer('Billing', 'src/Billing/', excludeMatcher: $attributeMatcher);
 
         $this->assertSame(
-            ['Course' => $attributeMatcher, 'Billing' => $attributeMatcher],
+            ['Course' => [$attributeMatcher], 'Billing' => [$attributeMatcher]],
             $architecture->getLayerExcludeMatchers()
         );
         $this->assertSame(['src/Course/Legacy/'], $architecture->getLayerExcludePaths()['Course']);
@@ -122,8 +122,33 @@ final class ArchitectureTest extends TestCase
         // redefining the layer without one clears it
         $architecture->layer('Course', 'src/Course/');
 
-        $this->assertSame(['Billing' => $attributeMatcher], $architecture->getLayerExcludeMatchers());
+        $this->assertSame(['Billing' => [$attributeMatcher]], $architecture->getLayerExcludeMatchers());
         $this->assertSame([], $architecture->getLayerPatternExcludeMatchers());
+    }
+
+    public function testLayerAndLayerPatternRegistrationAcceptMultipleExcludeMatchers(): void
+    {
+        $attributeMatcher = new AttributeMatcher('Acme\Exported');
+        $ancestorMatcher  = new AncestorMatcher('Acme\Contracts\Api');
+        $architecture     = Architecture::define()
+            ->layer('Course', 'src/Course/', excludeMatcher: ['a' => $attributeMatcher, 'b' => $ancestorMatcher])
+            ->layer('Billing', 'src/Billing/', excludeMatcher: [])
+            ->layerPattern('Api', '/Api$/', excludeMatcher: [$ancestorMatcher, $attributeMatcher])
+            ->layerPattern('Dto', '/Dto$/', excludeMatcher: []);
+
+        $this->assertSame(
+            ['Course' => [$attributeMatcher, $ancestorMatcher]],
+            $architecture->getLayerExcludeMatchers()
+        );
+        $this->assertSame(
+            ['Api' => [$ancestorMatcher, $attributeMatcher]],
+            $architecture->getLayerPatternExcludeMatchers()
+        );
+
+        // an empty list is the same as no matcher, also for the Source layer
+        $architecture->layer('Source', 'src/', excludeMatcher: []);
+
+        $this->assertSame('src/', $architecture->getLayers()['Source']);
     }
 
     public function testLayerPatternRegistrationAcceptsExcludeMatcher(): void
@@ -134,7 +159,7 @@ final class ArchitectureTest extends TestCase
             ->layerPattern('Dto', '/Dto$/', '/Legacy/', $attributeMatcher);
 
         $this->assertSame(
-            ['Api' => $attributeMatcher, 'Dto' => $attributeMatcher],
+            ['Api' => [$attributeMatcher], 'Dto' => [$attributeMatcher]],
             $architecture->getLayerPatternExcludeMatchers()
         );
         $this->assertSame('/Legacy/', $architecture->getLayerPatterns()['Dto']['excludePattern']);
@@ -143,7 +168,7 @@ final class ArchitectureTest extends TestCase
         // redefining the layer without one clears it
         $architecture->layerPattern('Api', '/Api$/');
 
-        $this->assertSame(['Dto' => $attributeMatcher], $architecture->getLayerPatternExcludeMatchers());
+        $this->assertSame(['Dto' => [$attributeMatcher]], $architecture->getLayerPatternExcludeMatchers());
     }
 
     #[DataProvider('provideReservedSourceLayerNames')]

@@ -25,6 +25,7 @@ use function array_key_exists;
 use function array_merge;
 use function array_unique;
 use function array_values;
+use function is_array;
 use function is_callable;
 use function is_file;
 use function is_int;
@@ -67,14 +68,14 @@ final class Architecture
     /**
      * Matchers that take matching nodes out of a path-based layer.
      *
-     * @var array<string, LayerMatcher> name → matcher
+     * @var array<string, list<LayerMatcher>> name → matchers
      */
     private array $layerExcludeMatchers = [];
 
     /**
      * Matchers that take matching nodes out of a pattern-based layer.
      *
-     * @var array<string, LayerMatcher> name → matcher
+     * @var array<string, list<LayerMatcher>> name → matchers
      */
     private array $layerPatternExcludeMatchers = [];
 
@@ -225,8 +226,9 @@ final class Architecture
      *                                              from the layer even when $path matches, e.g. a nested
      *                                              directory registered as its own layer. Not supported
      *                                              for the Source layer; use skip() there instead.
-     * @param LayerMatcher|null        $excludeMatcher Optional matcher; nodes it matches are excluded from
-     *                                                 the layer even when $path matches, e.g. classes
+     * @param LayerMatcher|array<LayerMatcher>|null $excludeMatcher Optional matcher, or list of matchers;
+     *                                                 nodes any of them matches are excluded from the
+     *                                                 layer even when $path matches, e.g. classes
      *                                                 marked with an attribute. Not supported for the
      *                                                 Source layer.
      */
@@ -235,7 +237,7 @@ final class Architecture
         string|array $path,
         string|array|null $excludePath = null,
         LayerMatcherInterface|FunctionLayerMatcherInterface|AnonymousClassLayerMatcherInterface|
-        AnonymousFunctionLayerMatcherInterface|null $excludeMatcher = null,
+        AnonymousFunctionLayerMatcherInterface|array|null $excludeMatcher = null,
     ): self {
         $excludePath = (array) $excludePath;
         if ($excludePath !== [] && SourceLayerName::matches($name)) {
@@ -247,7 +249,8 @@ final class Architecture
             );
         }
 
-        if ($excludeMatcher !== null && SourceLayerName::matches($name)) {
+        $excludeMatchers = $this->normaliseExcludeMatchers($excludeMatcher);
+        if ($excludeMatchers !== [] && SourceLayerName::matches($name)) {
             throw new InvalidArgumentException(sprintf('Layer "%s" does not support excludeMatcher.', $name));
         }
 
@@ -256,8 +259,8 @@ final class Architecture
 
         unset($this->layerExcludeMatchers[$name]);
 
-        if ($excludeMatcher !== null) {
-            $this->layerExcludeMatchers[$name] = $excludeMatcher;
+        if ($excludeMatchers !== []) {
+            $this->layerExcludeMatchers[$name] = $excludeMatchers;
         }
 
         return $this;
@@ -274,7 +277,8 @@ final class Architecture
      * @param string|array|null $excludePattern Optional regex; classes matching this are excluded
      *                                          from the layer even when $pattern matches.
      * @phpstan-param string|list<string|null>|null $excludePattern
-     * @param LayerMatcher|null $excludeMatcher Optional matcher; nodes it matches are excluded from
+     * @param LayerMatcher|array<LayerMatcher>|null $excludeMatcher Optional matcher, or list of matchers;
+     *                                          nodes any of them matches are excluded from
      *                                          the layer even when $pattern matches.
      */
     public function layerPattern(
@@ -282,7 +286,7 @@ final class Architecture
         string|array $pattern,
         string|array|null $excludePattern = null,
         LayerMatcherInterface|FunctionLayerMatcherInterface|AnonymousClassLayerMatcherInterface|
-        AnonymousFunctionLayerMatcherInterface|null $excludeMatcher = null,
+        AnonymousFunctionLayerMatcherInterface|array|null $excludeMatcher = null,
     ): self {
         $this->assertNotSourceLayerName($name, 'layerPattern()');
 
@@ -293,11 +297,27 @@ final class Architecture
 
         unset($this->layerPatternExcludeMatchers[$name]);
 
-        if ($excludeMatcher !== null) {
-            $this->layerPatternExcludeMatchers[$name] = $excludeMatcher;
+        $excludeMatchers = $this->normaliseExcludeMatchers($excludeMatcher);
+        if ($excludeMatchers !== []) {
+            $this->layerPatternExcludeMatchers[$name] = $excludeMatchers;
         }
 
         return $this;
+    }
+
+    /**
+     * @param LayerMatcher|array<LayerMatcher>|null $excludeMatcher
+     * @return list<LayerMatcher>
+     */
+    private function normaliseExcludeMatchers(
+        LayerMatcherInterface|FunctionLayerMatcherInterface|AnonymousClassLayerMatcherInterface|
+        AnonymousFunctionLayerMatcherInterface|array|null $excludeMatcher,
+    ): array {
+        return match (true) {
+            $excludeMatcher === null  => [],
+            is_array($excludeMatcher) => array_values($excludeMatcher),
+            default                   => [$excludeMatcher],
+        };
     }
 
     /**
@@ -583,13 +603,13 @@ final class Architecture
         return $this->layerExcludePaths;
     }
 
-    /** @return array<string, LayerMatcher> */
+    /** @return array<string, list<LayerMatcher>> */
     public function getLayerExcludeMatchers(): array
     {
         return $this->layerExcludeMatchers;
     }
 
-    /** @return array<string, LayerMatcher> */
+    /** @return array<string, list<LayerMatcher>> */
     public function getLayerPatternExcludeMatchers(): array
     {
         return $this->layerPatternExcludeMatchers;

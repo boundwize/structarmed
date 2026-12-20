@@ -102,6 +102,49 @@ final class AnalyserLayerExcludeMatcherTest extends TestCase
         );
     }
 
+    public function testNodeMatchedByAnyOfSeveralExcludeMatchersLeavesTheLayer(): void
+    {
+        $basePath        = $this->makeCourseProject();
+        $excludeMatchers = [
+            // matches nothing, so the next matcher is still asked
+            new AttributeMatcher('Acme\Support\Other'),
+            new AttributeMatcher(self::EXPORTED),
+            $this->makeNameSuffixMatcher('\Lesson'),
+        ];
+
+        $this->assertSame(
+            array_replace(self::EXPECTED_COURSE_LAYERS, ['Acme\Modules\Course\Lesson' => '|']),
+            $this->layersByName(
+                Architecture::define()
+                    ->layerMatcher('Exports', new AttributeMatcher(self::EXPORTED))
+                    ->layer('Course', 'app/Modules/Course/', excludeMatcher: $excludeMatchers)
+                    ->layer('Billing', 'app/Modules/Billing/')
+                    ->rule(self::LAYERS_RULE, $this->makeLayersRule()),
+                new Analyser($basePath),
+                AnalyserOptions::sequential()
+            )
+        );
+
+        $this->assertSame(
+            array_replace(self::EXPECTED_COURSE_LAYERS, [
+                'Acme\Modules\Course\Course'            => 'Named|Named',
+                'Acme\Modules\Course\CourseApi'         => 'Exports|Exports,Course',
+                'Acme\Modules\Course\InternalCourseApi' => 'Named|Named,Course',
+                'Acme\Modules\Course\Lesson'            => 'Course|Course',
+            ]),
+            $this->layersByName(
+                Architecture::define()
+                    ->layerMatcher('Exports', new AttributeMatcher(self::EXPORTED))
+                    ->layer('Course', 'app/Modules/Course/', excludeMatcher: [$this->makeNameSuffixMatcher('\Course')])
+                    ->layer('Billing', 'app/Modules/Billing/')
+                    ->layerPattern('Named', '/^Acme\\\\Modules\\\\Course\\\\/', excludeMatcher: $excludeMatchers)
+                    ->rule(self::LAYERS_RULE, $this->makeLayersRule()),
+                new Analyser($basePath),
+                AnalyserOptions::sequential()
+            )
+        );
+    }
+
     public function testExcludedMembershipIsNotVisibleToTheRulesetAndLayerAwareRules(): void
     {
         $basePath = $this->makeCourseProject();
