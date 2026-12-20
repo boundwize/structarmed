@@ -2648,6 +2648,48 @@ PHP);
         }
     }
 
+    public function testAnalyseCommandGeneratesBaselineWithSeparateOptionValueStartingWithDash(): void
+    {
+        $basePath = $this->createProjectDirectoryWithViolation();
+
+        file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Rule\Rules\Class_\MustBeFinalRule;
+
+return Architecture::define()
+    ->layer('Source', 'src/')
+    ->rule('source.must_be_final', new MustBeFinalRule('Source'))
+    ->baseline('structarmed-baseline.php');
+PHP);
+
+        try {
+            [$exitCode, $output] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyse',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--no-progress',
+                    // A single-dash value that is not the `-d` option stays the baseline path.
+                    '--generate-baseline',
+                    '-draft.php',
+                ],
+                $basePath
+            );
+
+            $this->assertSame(0, $exitCode, $output);
+            $this->assertStringContainsString('Generated baseline [-draft.php] with 1 violation.', $output);
+            $this->assertFileExists($basePath . '/-draft.php');
+            $this->assertFileDoesNotExist($basePath . '/structarmed-baseline.php');
+        } finally {
+            @unlink($basePath . '/-draft.php');
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
     public function testAnalyseCommandFailsToGenerateBaselineWithoutOptionValueAndConfiguredBaseline(): void
     {
         $basePath = $this->createProjectDirectoryWithViolation();
