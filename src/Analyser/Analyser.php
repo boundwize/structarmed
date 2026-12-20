@@ -1706,8 +1706,8 @@ final readonly class Analyser
      * and a layer of the same name defined the other way still counts.
      *
      * @param LayerMatcherNodeGroups $nodeGroups
-     * @param array<string, LayerMatcher> $layerExcludeMatchers
-     * @param array<string, LayerMatcher> $layerPatternExcludeMatchers
+     * @param array<string, list<LayerMatcher>> $layerExcludeMatchers
+     * @param array<string, list<LayerMatcher>> $layerPatternExcludeMatchers
      * @param array<string, string|list<string>> $layers
      * @param array<string, array<string, mixed>> $layerPatterns
      * @phpstan-param array<string, array{
@@ -1729,8 +1729,8 @@ final readonly class Analyser
         $excludedPatternLayers = [];
 
         foreach ($nodeGroups as [$nodes, $matcherInterface]) {
-            $pathMatchers    = $this->matchersForNodeKind($layerExcludeMatchers, $matcherInterface);
-            $patternMatchers = $this->matchersForNodeKind($layerPatternExcludeMatchers, $matcherInterface);
+            $pathMatchers    = $this->excludeMatchersForNodeKind($layerExcludeMatchers, $matcherInterface);
+            $patternMatchers = $this->excludeMatchersForNodeKind($layerPatternExcludeMatchers, $matcherInterface);
 
             if ($pathMatchers === [] && $patternMatchers === []) {
                 continue;
@@ -1783,10 +1783,11 @@ final readonly class Analyser
     }
 
     /**
-     * The layers of the node whose matcher matches it. A node is in far fewer
-     * layers than there are matchers, so the node's layers drive the lookup.
+     * The layers of the node where one of the layer's matchers matches it. A
+     * node is in far fewer layers than there are matchers, so the node's
+     * layers drive the lookup.
      *
-     * @param array<string, LayerMatcher> $layerMatchers
+     * @param array<string, list<LayerMatcher>> $layerMatchers
      * @return list<string>
      */
     private function matchedLayers(
@@ -1796,12 +1797,35 @@ final readonly class Analyser
         $matchedLayers = [];
 
         foreach ($node->layers as $layer) {
-            if (isset($layerMatchers[$layer]) && $layerMatchers[$layer]->matches($node)) {
-                $matchedLayers[] = $layer;
+            foreach ($layerMatchers[$layer] ?? [] as $layerMatcher) {
+                if ($layerMatcher->matches($node)) {
+                    $matchedLayers[] = $layer;
+                    break;
+                }
             }
         }
 
         return $matchedLayers;
+    }
+
+    /**
+     * @param array<string, list<LayerMatcher>> $layerMatchers
+     * @param class-string<LayerMatcher> $matcherInterface
+     * @return array<string, list<LayerMatcher>>
+     */
+    private function excludeMatchersForNodeKind(array $layerMatchers, string $matcherInterface): array
+    {
+        $supportedMatchers = [];
+
+        foreach ($layerMatchers as $layerName => $layerNameMatchers) {
+            foreach ($layerNameMatchers as $layerNameMatcher) {
+                if ($layerNameMatcher instanceof $matcherInterface) {
+                    $supportedMatchers[$layerName][] = $layerNameMatcher;
+                }
+            }
+        }
+
+        return $supportedMatchers;
     }
 
     /**

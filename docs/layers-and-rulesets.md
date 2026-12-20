@@ -110,7 +110,16 @@ Only the membership of that one `layer()` is removed. The class or function keep
 )
 ```
 
-[`layerPattern()`](#excluding-from-layer-patterns) accepts `excludeMatcher` the same way, and removes the pattern-based membership.
+To exclude by more than one matcher, pass a list. A class or function leaves the layer as soon as one of the matchers matches it:
+
+```php
+->layer('Course', 'app/Modules/Course/', excludeMatcher: [
+    new AttributeMatcher(Exported::class),
+    new AncestorMatcher(ApiContract::class),
+])
+```
+
+[`layerPattern()`](#excluding-from-layer-patterns) accepts `excludeMatcher` the same way, a single matcher or a list, and removes the pattern-based membership.
 
 ## Namespace-Based Layers
 
