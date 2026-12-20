@@ -68,7 +68,7 @@ final readonly class AnalysisNodeTraverser
                 || $this->analysisNodeVisitor->enterShortcutNode($node) !== NodeVisitor::DONT_TRAVERSE_CHILDREN
             ) {
                 foreach ($shortcut['children'] as $property) {
-                    $child = $node->$property ?? null;
+                    $child = $node->{$property} ?? null;
 
                     if ($child instanceof Node) {
                         $this->traverseNode($child);
@@ -89,7 +89,7 @@ final readonly class AnalysisNodeTraverser
     private function traverseChildren(Node $node): void
     {
         foreach ($node->getSubNodeNames() as $subNodeName) {
-            $subNode = $node->$subNodeName;
+            $subNode = $node->{$subNodeName};
 
             if ($subNode instanceof Node) {
                 $this->traverseNode($subNode);

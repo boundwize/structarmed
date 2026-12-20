@@ -268,6 +268,11 @@ final class SimplePhpDocParserTest extends TestCase
             ['User'],
         ];
         yield 'nested templated callable' => ['list<callable<T of User>(T): T>|Admin', ['User', 'Admin']];
+        yield 'nested templated callable after a space' => [
+            'list<callable <T of User>(T): T>|Admin',
+            ['User', 'Admin'],
+        ];
+        yield 'nested Closure templates after a space' => ['array{map: \Closure <T>(T): T}', ['Closure']];
         yield 'callable template with a generic bound' => ['callable<T of array<int, User>, U>(U): T', ['User']];
         yield 'callable template as a shape key and value' => ['callable<T>(array{T: T, user: User}): T', ['User']];
         yield 'template bound outside a callable' => ['Collection<T of User>', []];
