@@ -25,6 +25,7 @@ final readonly class StructArmedApplication
         'append',
         'analyse',
         'analyze',
+        'baseline',
         'graph',
         'clear-cache',
         '--clear-cache',
@@ -87,6 +88,10 @@ final readonly class StructArmedApplication
 
         if (in_array($command, ['clear-cache', '--clear-cache'], true)) {
             return (new ClearCacheCommand())->run($arguments, $basePath);
+        }
+
+        if ($command === 'baseline') {
+            return (new BaselineCommand())->run($arguments, $basePath);
         }
 
         if ($command === 'graph') {
