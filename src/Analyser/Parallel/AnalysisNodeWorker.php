@@ -43,15 +43,10 @@ final readonly class AnalysisNodeWorker
             $withFileReferences = $payload['withFileReferences'] ?? true;
             /** @var bool $withDocblockDependencies */
             $withDocblockDependencies = $payload['withDocblockDependencies'] ?? false;
-            /** @var int $anonymousNodeFlags */
-            $anonymousNodeFlags = $payload['anonymousNodeFlags']
-                ?? (ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_CLASSES
-                    | ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_FUNCTIONS);
-
-            $withAnonymousClasses   = ($anonymousNodeFlags
-                & ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_CLASSES) !== 0;
-            $withAnonymousFunctions = ($anonymousNodeFlags
-                & ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_FUNCTIONS) !== 0;
+            /** @var bool $withAnonymousClasses */
+            $withAnonymousClasses = $payload['withAnonymousClasses'] ?? true;
+            /** @var bool $withAnonymousFunctions */
+            $withAnonymousFunctions = $payload['withAnonymousFunctions'] ?? true;
             /**
              * @var array<string, array{
              *     pattern: string|list<string>,

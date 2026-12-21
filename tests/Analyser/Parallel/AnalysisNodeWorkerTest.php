@@ -7,7 +7,6 @@ namespace Boundwize\StructArmed\Tests\Analyser\Parallel;
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Analyser\Parallel\AnalysisNodeWorker;
-use Boundwize\StructArmed\Analyser\Parallel\ParallelAnalysisNodeExtractor;
 use Boundwize\StructArmed\Analyser\Parallel\WorkerFailedException;
 use Boundwize\StructArmed\Analyser\Parallel\WorkerProgressHandler;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
@@ -183,7 +182,7 @@ PHP);
     }
 
     /**
-     * @param array{anonymousNodeFlags?: int} $payloadFlags
+     * @param array<string, bool> $payloadFlags
      */
     #[DataProvider('anonymousNodeFlagProvider')]
     public function testRunReturnsAnonymousNodesOnlyWhenThePayloadKeepsThem(
@@ -253,18 +252,17 @@ PHP);
     }
 
     /**
-     * @return iterable<string, array{array{anonymousNodeFlags?: int}, int, int}>
+     * @return iterable<string, array{array<string, bool>, int, int}>
      */
     public static function anonymousNodeFlagProvider(): iterable
     {
-        $classes   = ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_CLASSES;
-        $functions = ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_FUNCTIONS;
-
         yield 'flags missing' => [[], 1, 2];
-        yield 'both kept' => [['anonymousNodeFlags' => $classes | $functions], 1, 2];
-        yield 'both left out' => [['anonymousNodeFlags' => 0], 0, 0];
-        yield 'classes left out' => [['anonymousNodeFlags' => $functions], 0, 2];
-        yield 'functions left out' => [['anonymousNodeFlags' => $classes], 1, 0];
+        yield 'both kept' => [['withAnonymousClasses' => true, 'withAnonymousFunctions' => true], 1, 2];
+        yield 'both left out' => [['withAnonymousClasses' => false, 'withAnonymousFunctions' => false], 0, 0];
+        yield 'classes left out' => [['withAnonymousClasses' => false, 'withAnonymousFunctions' => true], 0, 2];
+        yield 'functions left out' => [['withAnonymousClasses' => true, 'withAnonymousFunctions' => false], 1, 0];
+        yield 'only classes flag, left out' => [['withAnonymousClasses' => false], 0, 2];
+        yield 'only functions flag, left out' => [['withAnonymousFunctions' => false], 1, 0];
     }
 
     public function testRunWithInvalidPayloadReturnsOneAndWritesError(): void

@@ -156,6 +156,9 @@ final readonly class ParallelAnalysisNodeExtractor
             (new ParserFactory())->createForNewestSupportedVersion();
         }
 
+        $withAnonymousClasses   = ($anonymousNodeFlags & self::WITH_ANONYMOUS_CLASSES) !== 0;
+        $withAnonymousFunctions = ($anonymousNodeFlags & self::WITH_ANONYMOUS_FUNCTIONS) !== 0;
+
         foreach ($this->buildWorkerBuckets($files, $workerCount) as $chunk) {
             $payload = [
                 'basePath'                 => $this->basePath,
@@ -168,7 +171,8 @@ final readonly class ParallelAnalysisNodeExtractor
                 'withSignatures'           => $withSignatures,
                 'withFileReferences'       => $withFileReferences,
                 'withDocblockDependencies' => $withDocblockDependencies,
-                'anonymousNodeFlags'       => $anonymousNodeFlags,
+                'withAnonymousClasses'     => $withAnonymousClasses,
+                'withAnonymousFunctions'   => $withAnonymousFunctions,
                 'cache'                    => $canFork
                     ? $this->analysisResultCache
                     : $this->analysisResultCache?->forFiles($chunk),
