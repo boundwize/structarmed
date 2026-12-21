@@ -634,8 +634,9 @@ final readonly class SimplePhpDocParser
                     continue 2;
 
                 case '/':
-                    // A line comment can describe a field inside a multiline shape.
-                    if ($depth > 0 && $closers[$depth - 1] === '}' && ($docblock[$position + 1] ?? '') === '/') {
+                    // A line comment can describe an item inside multiline delimiters:
+                    // a shape field, a generic argument, a callable parameter.
+                    if ($depth > 0 && ($docblock[$position + 1] ?? '') === '/') {
                         $position += strcspn($docblock, "\r\n", $position, $limit - $position);
 
                         continue 2;
