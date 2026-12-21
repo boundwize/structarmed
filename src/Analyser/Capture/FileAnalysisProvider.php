@@ -59,7 +59,6 @@ use function min;
 use function preg_match;
 use function str_contains;
 use function str_starts_with;
-use function substr;
 use function substr_count;
 use function trim;
 
@@ -408,7 +407,7 @@ final class FileAnalysisProvider
             return null;
         }
 
-        return $tokenLine + substr_count(substr($text, 0, $tagOffset), "\n");
+        return $tokenLine + substr_count($text, "\n", 0, $tagOffset);
     }
 
     /** @param string $file An already normalised path. */
