@@ -187,7 +187,7 @@ final readonly class SimplePhpDocParser
         (?<! [A-Za-z0-9_\x80-\xff$.*=+-] )
         (?! (?i: %s ) (?! [A-Za-z0-9_\x80-\xff] ) )
         [A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+
-        (?! [A-Za-z0-9_\x80-\xff$*+-] )
+        (?! [A-Za-z0-9_\x80-\xff$+-] | \* (?! / ) )
         ~x
         REGEX;
 
@@ -736,6 +736,8 @@ final readonly class SimplePhpDocParser
                 $word = substr($word, 0, -strlen($match[1]));
             }
 
+            // `User|Admin*/`: the `*` of the end of the docblock is no part of the word.
+            $word = substr($word, 0, $limit - $position);
             $name = $word;
 
             // `callable(User=, Admin...)`: an optional and a variadic parameter,
