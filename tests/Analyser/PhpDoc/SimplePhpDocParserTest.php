@@ -687,6 +687,52 @@ final class SimplePhpDocParserTest extends TestCase
             ['App\Infrastructure\UserRecord', 'Role'],
         ];
 
+        yield 'generic with an end of line comment' => [
+            <<<'DOC'
+            /**
+             * @return array<
+             *     int, // user ID
+             *     \App\Infrastructure\UserRecord
+             * >
+             */
+            DOC,
+            ['App\Infrastructure\UserRecord'],
+        ];
+
+        yield 'generic inside a shape with an end of line comment' => [
+            <<<'DOC'
+            /**
+             * @return array{users: array<
+             *     int, // user ID
+             *     \App\Infrastructure\UserRecord // Displayed by \App\UI\UserController
+             * >}
+             */
+            DOC,
+            ['App\Infrastructure\UserRecord'],
+        ];
+
+        yield 'callable parameters with an end of line comment' => [
+            <<<'DOC'
+            /**
+             * @return callable(
+             *     int, // user ID
+             *     \App\Infrastructure\UserRecord
+             * ): void
+             */
+            DOC,
+            ['App\Infrastructure\UserRecord'],
+        ];
+
+        yield 'a comment outside delimiters ends the type' => [
+            <<<'DOC'
+            /**
+             * @return int| // user ID
+             *     \App\Infrastructure\UserRecord
+             */
+            DOC,
+            [],
+        ];
+
         yield 'a double slash inside a literal is not a comment' => [
             <<<'DOC'
             /** @return array{scheme: 'https://', user: User} */
