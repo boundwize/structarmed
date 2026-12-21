@@ -703,10 +703,9 @@ final readonly class Analyser
 
                 $violations = [];
 
-                if ($rule instanceof MultipleRuleViolationInterface) {
-                    /** @var ClassNode $node */
+                if ($rule instanceof MultipleRuleViolationInterface && $node instanceof ClassNode) {
                     $violations = $rule->evaluateAll($node);
-                } else {
+                } elseif (! $rule instanceof MultipleRuleViolationInterface) {
                     $violation = $rule->evaluate($node);
 
                     if ($violation instanceof RuleViolation) {
