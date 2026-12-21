@@ -22,7 +22,7 @@ use function sprintf;
 
 use const PHP_EOL;
 
-final readonly class BaselineCommand
+final readonly class InspectBaselineCommand
 {
     private const VALUE_OPTIONS = [
         '--config'   => 'config',

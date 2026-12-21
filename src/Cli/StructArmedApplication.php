@@ -25,7 +25,7 @@ final readonly class StructArmedApplication
         'append',
         'analyse',
         'analyze',
-        'baseline',
+        'inspect-baseline',
         'graph',
         'clear-cache',
         '--clear-cache',
@@ -90,8 +90,8 @@ final readonly class StructArmedApplication
             return (new ClearCacheCommand())->run($arguments, $basePath);
         }
 
-        if ($command === 'baseline') {
-            return (new BaselineCommand())->run($arguments, $basePath);
+        if ($command === 'inspect-baseline') {
+            return (new InspectBaselineCommand())->run($arguments, $basePath);
         }
 
         if ($command === 'graph') {
