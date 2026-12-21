@@ -69,6 +69,13 @@ use const STREAM_SOCK_STREAM;
 final readonly class ParallelAnalysisNodeExtractor
 {
     /**
+     * Anonymous node flags of {@see extract()}: the kinds its workers return.
+     */
+    public const WITH_ANONYMOUS_CLASSES = 1;
+
+    public const WITH_ANONYMOUS_FUNCTIONS = 2;
+
+    /**
      * Every function the fork path calls: disable_functions can remove any of them on its own.
      */
     private const FORK_REQUIRED_FUNCTIONS = [
@@ -112,6 +119,7 @@ final readonly class ParallelAnalysisNodeExtractor
         bool $withSignatures = false,
         bool $withFileReferences = true,
         bool $withDocblockDependencies = false,
+        int $anonymousNodeFlags = self::WITH_ANONYMOUS_CLASSES | self::WITH_ANONYMOUS_FUNCTIONS,
     ): ExtractionResult {
         if ($files === []) {
             $progressHandler?->start(0);
@@ -148,6 +156,9 @@ final readonly class ParallelAnalysisNodeExtractor
             (new ParserFactory())->createForNewestSupportedVersion();
         }
 
+        $withAnonymousClasses   = ($anonymousNodeFlags & self::WITH_ANONYMOUS_CLASSES) !== 0;
+        $withAnonymousFunctions = ($anonymousNodeFlags & self::WITH_ANONYMOUS_FUNCTIONS) !== 0;
+
         foreach ($this->buildWorkerBuckets($files, $workerCount) as $chunk) {
             $payload = [
                 'basePath'                 => $this->basePath,
@@ -160,6 +171,8 @@ final readonly class ParallelAnalysisNodeExtractor
                 'withSignatures'           => $withSignatures,
                 'withFileReferences'       => $withFileReferences,
                 'withDocblockDependencies' => $withDocblockDependencies,
+                'withAnonymousClasses'     => $withAnonymousClasses,
+                'withAnonymousFunctions'   => $withAnonymousFunctions,
                 'cache'                    => $canFork
                     ? $this->analysisResultCache
                     : $this->analysisResultCache?->forFiles($chunk),

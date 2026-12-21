@@ -248,7 +248,28 @@ final readonly class Analyser
         $files               ??= $this->filesForAnalysis($architecture, $scanPaths, $layers);
         $withFileAnalysis      = $fileAnalysisRules !== [];
         $hasClassLikeUsageRule = $hasExtendedClassAwareRule || $hasUsedInterfaceAwareRule || $hasUsedTraitAwareRule;
-        $extractionResult      = $this->collectAnalysisNodes(
+
+        $layerMatchers               = $architecture->getLayerMatchers();
+        $layerExcludeMatchers        = $architecture->getLayerExcludeMatchers();
+        $layerPatternExcludeMatchers = $architecture->getLayerPatternExcludeMatchers();
+        $hasLayerExcludeMatchers     = $layerExcludeMatchers !== [] || $layerPatternExcludeMatchers !== [];
+        $hasLayerMatchers            = $layerMatchers !== [] || $hasLayerExcludeMatchers;
+
+        // Anonymous nodes are read only by their own rules, the usage passes
+        // and layer matchers. Without those, parallel workers leave them out
+        // of their results. Function usage and layer matchers read both kinds.
+        $readsAnonymousNodes = $hasUsedFunctionAwareRule || $hasLayerMatchers;
+        $anonymousNodeFlags  = 0;
+
+        if ($readsAnonymousNodes || $anonymousClassNodeRules !== [] || $hasClassLikeUsageRule) {
+            $anonymousNodeFlags |= ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_CLASSES;
+        }
+
+        if ($readsAnonymousNodes || $anonymousFunctionNodeRules !== []) {
+            $anonymousNodeFlags |= ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_FUNCTIONS;
+        }
+
+        $extractionResult = $this->collectAnalysisNodes(
             $files,
             $progressHandler,
             $layers,
@@ -260,8 +281,9 @@ final readonly class Analyser
             $withSignatures,
             $hasClassLikeUsageRule || $hasUsedFunctionAwareRule,
             $architecture->hasDocblockDependencies(),
+            $anonymousNodeFlags,
         );
-        $classNodes            = $extractionResult->classNodes;
+        $classNodes       = $extractionResult->classNodes;
 
         if ($withFileAnalysis) {
             $fileAnalyses = FileAnalysisProvider::forScope($extractionResult->fileAnalyses, $files)->analyses();
@@ -289,22 +311,18 @@ final readonly class Analyser
             unset($fileAnalyses);
         }
 
-        $layerMatchers               = $architecture->getLayerMatchers();
-        $layerExcludeMatchers        = $architecture->getLayerExcludeMatchers();
-        $layerPatternExcludeMatchers = $architecture->getLayerPatternExcludeMatchers();
-        $hasLayerExcludeMatchers     = $layerExcludeMatchers !== [] || $layerPatternExcludeMatchers !== [];
-        $excludedPatternLayers       = [];
+        $excludedPatternLayers = [];
 
         // Node rules and layer matchers may query inheritance. Declarative
         // ruleset checks use separate dependency resolution.
-        if ($nodeRules !== [] || $layerMatchers !== [] || $hasLayerExcludeMatchers) {
+        if ($nodeRules !== [] || $hasLayerMatchers) {
             $this->resolveRecursiveParents($classNodes, $extractionResult->anonymousClassNodes);
         }
 
         // Matched layers depend on other files through the parent chain, so
         // they are settled here on every run rather than in the node cache,
         // before anything below reads a layer.
-        if ($layerMatchers !== [] || $hasLayerExcludeMatchers) {
+        if ($hasLayerMatchers) {
             // Keep the existing node arrays and select supported matchers once
             // per kind, rather than copying every node into one combined list.
             $matcherNodeGroups = [
@@ -2072,6 +2090,7 @@ final readonly class Analyser
         bool $withSignatures,
         bool $withFileReferences,
         bool $withDocblockDependencies,
+        int $anonymousNodeFlags,
     ): ExtractionResult {
         // Each extractor hydrates its files' node-cache payloads itself, so in
         // parallel mode that work is split across the workers instead of being
@@ -2093,6 +2112,7 @@ final readonly class Analyser
                 $withSignatures,
                 $withFileReferences,
                 $withDocblockDependencies,
+                $anonymousNodeFlags,
             );
         } else {
             $extractionResult = (new AnalysisNodeExtractor(

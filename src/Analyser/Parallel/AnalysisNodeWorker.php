@@ -83,14 +83,22 @@ final readonly class AnalysisNodeWorker
                 $withDocblockDependencies,
             );
 
+            // Anonymous nodes no rule or layer matcher reads are left out.
+            $anonymousClassNodes    = $payload['withAnonymousClasses'] ?? true
+                ? $result->anonymousClassNodes
+                : [];
+            $anonymousFunctionNodes = $payload['withAnonymousFunctions'] ?? true
+                ? $result->anonymousFunctionNodes
+                : [];
+
             file_put_contents($outputFile, serialize([
                 'nodes'                  => $result->classNodes,
                 'fileAnalyses'           => $result->fileAnalyses,
-                'anonymousClassNodes'    => $result->anonymousClassNodes,
+                'anonymousClassNodes'    => $anonymousClassNodes,
                 'fileReferences'         => $result->fileReferences,
                 'fileInstantiations'     => $result->fileInstantiations,
                 'functionNodes'          => $result->functionNodes,
-                'anonymousFunctionNodes' => $result->anonymousFunctionNodes,
+                'anonymousFunctionNodes' => $anonymousFunctionNodes,
                 'error'                  => null,
             ]));
 

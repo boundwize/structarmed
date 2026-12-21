@@ -9,12 +9,14 @@ use RuntimeException;
 use function array_shift;
 use function array_slice;
 use function in_array;
+use function is_array;
 use function is_int;
 use function pcntl_exec;
 use function serialize;
 use function sprintf;
 use function str_replace;
 use function trigger_error;
+use function unserialize;
 
 use const E_USER_WARNING;
 use const PCNTL_EINTR;
@@ -26,6 +28,7 @@ $GLOBALS['mock_tempnam']                   = false;
 $GLOBALS['mock_stream_select']             = false;
 $GLOBALS['mock_file_get_contents_payload'] = null;
 $GLOBALS['mock_tracked_tempnam_files']     = [];
+$GLOBALS['mock_recorded_worker_results']   = null;
 $GLOBALS['mock_stream_socket_pair']        = false;
 $GLOBALS['mock_pcntl_fork']                = null;
 $GLOBALS['mock_posix_kill']                = false;
@@ -137,6 +140,14 @@ function stream_select(?array &$read, ?array &$write, ?array &$except, ?int $sec
 
 function file_get_contents(string $filename): string|false
 {
+    // a list records what every worker wrote, as the coordinator reads it
+    if (
+        is_array($GLOBALS['mock_recorded_worker_results'])
+        && in_array(str_replace('\\', '/', $filename), (array) $GLOBALS['mock_tracked_tempnam_files'], true)
+    ) {
+        $GLOBALS['mock_recorded_worker_results'][] = unserialize((string) \file_get_contents($filename));
+    }
+
     if (
         $GLOBALS['mock_file_get_contents_payload'] !== null
         && in_array(str_replace('\\', '/', $filename), (array) $GLOBALS['mock_tracked_tempnam_files'], true)

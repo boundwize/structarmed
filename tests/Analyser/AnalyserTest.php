@@ -17,6 +17,7 @@ use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\FileHashProvider;
 use Boundwize\StructArmed\File\PhpFileCollector;
 use Boundwize\StructArmed\File\SkipPathMatcher;
+use Boundwize\StructArmed\LayerMatcher\Matchers\AttributeMatcher;
 use Boundwize\StructArmed\Preset\Preset;
 use Boundwize\StructArmed\Preset\Presets\CodeQualityPreset;
 use Boundwize\StructArmed\Preset\Presets\DddPreset;
@@ -41,6 +42,9 @@ use Boundwize\StructArmed\Rule\Rules\Class_\ApiMayNotExtendInternalRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MayNotExtendClassRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MayNotImplementInterfaceRule;
 use Boundwize\StructArmed\Rule\Rules\Class_\MustBeFinalRule;
+use Boundwize\StructArmed\Rule\Rules\Class_\MustBeUsedAbstractClassRule;
+use Boundwize\StructArmed\Rule\Rules\Class_\MustBeUsedInterfaceRule;
+use Boundwize\StructArmed\Rule\Rules\Class_\MustBeUsedTraitRule;
 use Boundwize\StructArmed\Rule\Rules\Composer\Psr4DirectoryExistsRule;
 use Boundwize\StructArmed\Rule\Rules\Composer\Psr4RootPathRule;
 use Boundwize\StructArmed\Rule\Rules\Composer\Psr4SourcePathsRule;
@@ -48,6 +52,8 @@ use Boundwize\StructArmed\Rule\Rules\File\Psr1PhpTagsRule;
 use Boundwize\StructArmed\Rule\Rules\File\Psr1SymbolsOrSideEffectsRule;
 use Boundwize\StructArmed\Rule\Rules\File\Psr1Utf8WithoutBomRule;
 use Boundwize\StructArmed\Rule\Rules\File\Psr1ValidUtf8Rule;
+use Boundwize\StructArmed\Rule\Rules\Function_\MustBeStaticAnonymousFunctionRule;
+use Boundwize\StructArmed\Rule\Rules\Function_\MustBeUsedFunctionRule;
 use Boundwize\StructArmed\Rule\Rules\Layer\MayNotDependOnRule;
 use Boundwize\StructArmed\Rule\Rules\Method\MaxMethodLengthRule;
 use Boundwize\StructArmed\Rule\Rules\Usage\MayNotCallFunctionRule;
@@ -59,6 +65,7 @@ use Boundwize\StructArmed\Rule\RuleViolationCollection;
 use Boundwize\StructArmed\Rule\SignatureTypesAwareRuleInterface;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
 use Boundwize\StructArmed\Util\Path;
+use Closure;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -67,6 +74,7 @@ use function array_filter;
 use function array_keys;
 use function array_map;
 use function array_search;
+use function array_sum;
 use function array_values;
 use function count;
 use function dirname;
@@ -75,6 +83,7 @@ use function gc_disable;
 use function gc_enable;
 use function gc_enabled;
 use function is_dir;
+use function iterator_to_array;
 use function ksort;
 use function mkdir;
 use function preg_match;
@@ -735,6 +744,392 @@ final class AnalyserTest extends TestCase
 
         $this->assertCount(3, $coldViolations);
         $this->assertEquals($coldViolations, $warmViolations);
+    }
+
+    /** @return array<string, string> */
+    private function anonymousScopeProjectFiles(): array
+    {
+        return [
+            'src/Domain/AbstractService.php'  => '<?php namespace App\Domain; abstract class AbstractService {}',
+            'src/Domain/ServiceInterface.php' => '<?php namespace App\Domain; interface ServiceInterface {}',
+            'src/Domain/ServiceTrait.php'     => '<?php namespace App\Domain; trait ServiceTrait {}',
+            'src/Infra/Dependency.php'        => '<?php namespace App\Infra; final class Dependency {}',
+            'src/Domain/functions.php'        => <<<'PHP'
+                <?php
+
+                namespace App\Domain;
+
+                function process(): void
+                {
+                }
+
+                function fromArrowFunction(): void
+                {
+                }
+
+                PHP,
+            'src/Domain/bootstrap.php'        => <<<'PHP'
+                <?php
+
+                namespace App\Domain;
+
+                use App\Infra\Dependency;
+
+                $instance = new class extends AbstractService implements ServiceInterface
+                {
+                    use ServiceTrait;
+
+                    public function execute(): void
+                    {
+                        $dependency = new Dependency();
+
+                        process();
+                    }
+                };
+
+                $parenthesised = new class () {
+                };
+
+                $callback = static fn () => fromArrowFunction();
+
+                $closure = function (): void {
+                };
+
+                PHP,
+            'src/Domain/Service.php'          => <<<'PHP'
+                <?php
+
+                namespace App\Domain;
+
+                use App\Infra\Dependency;
+
+                final class Service
+                {
+                    public function execute(): void
+                    {
+                        $callback = static fn () => new Dependency();
+                    }
+                }
+
+                PHP,
+        ];
+    }
+
+    /**
+     * @param AttributeMatcher|list<AttributeMatcher>|null $excludeMatcher
+     */
+    private static function anonymousScopeArchitecture(AttributeMatcher|array|null $excludeMatcher = null): Architecture
+    {
+        return Architecture::define()
+            ->layer('Domain', 'src/Domain/', excludeMatcher: $excludeMatcher)
+            ->layer('Infra', 'src/Infra/')
+            ->ruleset(['Domain' => [], 'Infra' => []]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function sortedViolationSummaries(RuleViolationCollection $ruleViolationCollection): array
+    {
+        $summaries = array_map(
+            static fn (RuleViolation $ruleViolation): string => sprintf(
+                '%s|%s:%d|%s',
+                $ruleViolation->ruleKey,
+                $ruleViolation->file,
+                $ruleViolation->line,
+                $ruleViolation->message
+            ),
+            iterator_to_array($ruleViolationCollection, false)
+        );
+
+        sort($summaries);
+
+        return $summaries;
+    }
+
+    /**
+     * Runs the parallel analysis and returns its violations next to how many
+     * nodes of each kind the workers wrote into their results.
+     *
+     * @return array{
+     *     violations: list<string>,
+     *     nodes: int,
+     *     functionNodes: int,
+     *     anonymousClassNodes: int,
+     *     anonymousFunctionNodes: int
+     * }
+     */
+    private function analyseInParallelRecordingWorkerResults(Analyser $analyser, Architecture $architecture): array
+    {
+        $GLOBALS['mock_recorded_worker_results'] = [];
+
+        try {
+            $ruleViolationCollection = $analyser->analyse($architecture, [], null, AnalyserOptions::parallel(2));
+
+            /** @var list<array<string, list<object>>> $workerResults */
+            $workerResults = $GLOBALS['mock_recorded_worker_results'];
+        } finally {
+            $GLOBALS['mock_recorded_worker_results'] = null;
+        }
+
+        $counts = [];
+
+        foreach (['nodes', 'functionNodes', 'anonymousClassNodes', 'anonymousFunctionNodes'] as $kind) {
+            $counts[$kind] = array_sum(array_map(
+                static fn (array $workerResult): int => count($workerResult[$kind]),
+                $workerResults
+            ));
+        }
+
+        return [
+            'violations'             => $this->sortedViolationSummaries($ruleViolationCollection),
+            'nodes'                  => $counts['nodes'],
+            'functionNodes'          => $counts['functionNodes'],
+            'anonymousClassNodes'    => $counts['anonymousClassNodes'],
+            'anonymousFunctionNodes' => $counts['anonymousFunctionNodes'],
+        ];
+    }
+
+    /**
+     * @param Closure(): Architecture $architectureFactory
+     */
+    #[DataProvider('anonymousNodeWorkerResultProvider')]
+    public function testWorkersReturnAnonymousNodesOnlyWhenTheConfigurationReadsThem(
+        Closure $architectureFactory,
+        bool $expectsAnonymousClasses,
+        bool $expectsAnonymousFunctions,
+    ): void {
+        $basePath     = $this->makeTempProject($this->anonymousScopeProjectFiles());
+        $architecture = $architectureFactory();
+
+        $sequentialViolations = $this->sortedViolationSummaries(
+            (new Analyser($basePath))->analyse($architecture, [], null, AnalyserOptions::sequential())
+        );
+        $parallel             = $this->analyseInParallelRecordingWorkerResults(new Analyser($basePath), $architecture);
+
+        $this->assertSame($sequentialViolations, $parallel['violations']);
+
+        // Named classes and functions are always returned.
+        $this->assertSame(5, $parallel['nodes']);
+        $this->assertSame(2, $parallel['functionNodes']);
+
+        $this->assertSame($expectsAnonymousClasses ? 2 : 0, $parallel['anonymousClassNodes']);
+        $this->assertSame($expectsAnonymousFunctions ? 3 : 0, $parallel['anonymousFunctionNodes']);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(): Architecture, bool, bool}>
+     */
+    public static function anonymousNodeWorkerResultProvider(): iterable
+    {
+        $sourcePaths = ['src/'];
+        $attribute   = new AttributeMatcher('App\Domain\Exported');
+
+        yield 'ruleset only' => [static fn (): Architecture => self::anonymousScopeArchitecture(), false, false];
+
+        yield 'STABILITY' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->withPreset(Preset::STABILITY($sourcePaths)),
+            false,
+            false,
+        ];
+
+        yield 'PER' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()->withPreset(Preset::PER($sourcePaths)),
+            true,
+            false,
+        ];
+
+        yield 'CODEQUALITY' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->withPreset(Preset::CODEQUALITY($sourcePaths)),
+            false,
+            true,
+        ];
+
+        yield 'YAGNI' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()->withPreset(Preset::YAGNI($sourcePaths)),
+            true,
+            true,
+        ];
+
+        yield 'STABILITY and PER' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->withPresets(Preset::STABILITY($sourcePaths), Preset::PER($sourcePaths)),
+            true,
+            false,
+        ];
+
+        yield 'PER and CODEQUALITY' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->withPresets(Preset::PER($sourcePaths), Preset::CODEQUALITY($sourcePaths)),
+            true,
+            true,
+        ];
+
+        yield 'anonymous class rule' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->rule('anonymous_class', new AnonymousClassMayNotHaveEmptyParenthesesRule('Domain')),
+            true,
+            false,
+        ];
+
+        yield 'anonymous function rule' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->rule('anonymous_function', new MustBeStaticAnonymousFunctionRule('Domain')),
+            false,
+            true,
+        ];
+
+        yield 'skipped anonymous rules' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->rule('anonymous_class', new AnonymousClassMayNotHaveEmptyParenthesesRule('Domain'))
+                ->rule('anonymous_function', new MustBeStaticAnonymousFunctionRule('Domain'))
+                ->skipRules(['anonymous_class', 'anonymous_function']),
+            false,
+            false,
+        ];
+
+        yield 'one skipped anonymous rule' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->rule('anonymous_class', new AnonymousClassMayNotHaveEmptyParenthesesRule('Domain'))
+                ->rule('anonymous_function', new MustBeStaticAnonymousFunctionRule('Domain'))
+                ->skipRule('anonymous_class'),
+            false,
+            true,
+        ];
+
+        yield 'extended class usage rule' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->rule('used_abstract_class', new MustBeUsedAbstractClassRule('Domain')),
+            true,
+            false,
+        ];
+
+        yield 'interface usage rule' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->rule('used_interface', new MustBeUsedInterfaceRule('Domain')),
+            true,
+            false,
+        ];
+
+        yield 'trait usage rule' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->rule('used_trait', new MustBeUsedTraitRule('Domain')),
+            true,
+            false,
+        ];
+
+        yield 'function usage rule' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->rule('used_function', new MustBeUsedFunctionRule('Domain')),
+            true,
+            true,
+        ];
+
+        yield 'layer matcher' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()->layerMatcher('Exports', $attribute),
+            true,
+            true,
+        ];
+
+        yield 'layer exclude matcher' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture($attribute),
+            true,
+            true,
+        ];
+
+        yield 'multiple layer exclude matchers' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture(
+                [$attribute, new AttributeMatcher('App\Domain\Hidden')]
+            ),
+            true,
+            true,
+        ];
+
+        yield 'layer pattern exclude matcher' => [
+            static fn (): Architecture => self::anonymousScopeArchitecture()
+                ->layerPattern('Named', '/^App\\\\Domain\\\\Service/', excludeMatcher: $attribute),
+            true,
+            true,
+        ];
+    }
+
+    public function testUsageInsideAnonymousScopesIsRecognisedByParallelAnalysis(): void
+    {
+        $basePath = $this->makeTempProject($this->anonymousScopeProjectFiles());
+
+        $usageRules = [
+            'used_abstract_class' => new MustBeUsedAbstractClassRule('Domain'),
+            'used_interface'      => new MustBeUsedInterfaceRule('Domain'),
+            'used_trait'          => new MustBeUsedTraitRule('Domain'),
+            'used_function'       => new MustBeUsedFunctionRule('Domain'),
+        ];
+
+        foreach ($usageRules as $ruleKey => $usageRule) {
+            $ruleViolationCollection = (new Analyser($basePath))->analyse(
+                self::anonymousScopeArchitecture()->rule($ruleKey, $usageRule),
+                [],
+                null,
+                AnalyserOptions::parallel(2)
+            );
+
+            // The abstract class, interface and trait are used by an anonymous
+            // class only, the functions from its body and an arrow function.
+            $this->assertSame([], $ruleViolationCollection->forRule($ruleKey));
+        }
+    }
+
+    public function testDependencyInsideAnonymousScopeIsReportedWithoutAnonymousNodes(): void
+    {
+        $basePath = $this->makeTempProject($this->anonymousScopeProjectFiles());
+
+        $parallel = $this->analyseInParallelRecordingWorkerResults(
+            new Analyser($basePath),
+            self::anonymousScopeArchitecture()
+        );
+
+        $this->assertSame(0, $parallel['anonymousClassNodes']);
+        $this->assertSame(0, $parallel['anonymousFunctionNodes']);
+        $this->assertCount(1, $parallel['violations']);
+        $this->assertStringContainsString('App\Domain\Service', $parallel['violations'][0]);
+        $this->assertStringContainsString('App\Infra\Dependency', $parallel['violations'][0]);
+    }
+
+    public function testSwitchingAnonymousNodeRulesKeepsTheAnalysisNodeCacheComplete(): void
+    {
+        $basePath            = $this->makeTempProject($this->anonymousScopeProjectFiles());
+        $analysisResultCache = new AnalysisResultCache($basePath, new FileHashProvider(), 'cache');
+
+        $rulesetOnly        = self::anonymousScopeArchitecture();
+        $withAnonymousRules = self::anonymousScopeArchitecture()
+            ->rule('anonymous_class', new AnonymousClassMayNotHaveEmptyParenthesesRule('Domain'))
+            ->rule('anonymous_function', new MustBeStaticAnonymousFunctionRule('Domain'))
+            ->rule('used_function', new MustBeUsedFunctionRule('Domain'));
+
+        $expected = [];
+
+        foreach ([$rulesetOnly, $withAnonymousRules] as $index => $architecture) {
+            $expected[$index] = $this->sortedViolationSummaries(
+                (new Analyser($basePath))->analyse($architecture, [], null, AnalyserOptions::sequential())
+            );
+        }
+
+        $this->assertNotSame($expected[0], $expected[1]);
+
+        // The first run fills the node cache while its workers return no
+        // anonymous nodes; the following runs hydrate from that cache.
+        foreach ([0, 1, 0, 1] as $index) {
+            $architecture = $index === 0 ? $rulesetOnly : $withAnonymousRules;
+            $parallel     = $this->analyseInParallelRecordingWorkerResults(
+                new Analyser($basePath, $analysisResultCache, 'config'),
+                $architecture
+            );
+
+            $this->assertSame($expected[$index], $parallel['violations']);
+            $this->assertSame($index === 0 ? 0 : 2, $parallel['anonymousClassNodes']);
+            $this->assertSame($index === 0 ? 0 : 3, $parallel['anonymousFunctionNodes']);
+        }
     }
 
     public function testSkippedFunctionRuleIsNotEvaluated(): void

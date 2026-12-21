@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Tests\Analyser\Parallel;
 
 use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Analyser\Parallel\AnalysisNodeWorker;
 use Boundwize\StructArmed\Analyser\Parallel\WorkerFailedException;
 use Boundwize\StructArmed\Analyser\Parallel\WorkerProgressHandler;
@@ -12,9 +13,12 @@ use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\FileHashProvider;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
+use function array_fill_keys;
+use function array_keys;
 use function file_get_contents;
 use function file_put_contents;
 use function fopen;
@@ -26,6 +30,17 @@ use function unserialize;
 final class AnalysisNodeWorkerTest extends TestCase
 {
     use TemporaryDirectoryCleanupTrait;
+
+    private const RESULT_KEYS = [
+        'nodes',
+        'fileAnalyses',
+        'anonymousClassNodes',
+        'fileReferences',
+        'fileInstantiations',
+        'functionNodes',
+        'anonymousFunctionNodes',
+        'error',
+    ];
 
     public function testRunWithValidPayloadReturnsZeroAndWritesNodes(): void
     {
@@ -166,6 +181,90 @@ PHP);
         }
     }
 
+    /**
+     * @param array<string, bool> $payloadFlags
+     */
+    #[DataProvider('anonymousNodeFlagProvider')]
+    public function testRunReturnsAnonymousNodesOnlyWhenThePayloadKeepsThem(
+        array $payloadFlags,
+        int $expectedAnonymousClassNodes,
+        int $expectedAnonymousFunctionNodes,
+    ): void {
+        $dir     = $this->makeTemporaryDirectory('structarmed-worker-test');
+        $srcFile = $dir . '/Foo.php';
+
+        file_put_contents($srcFile, <<<'PHP'
+<?php
+
+namespace App\Domain;
+
+final class Foo
+{
+    public function make(): object
+    {
+        return new class {
+        };
+    }
+}
+
+function helper(): callable
+{
+    return static fn (): int => 1;
+}
+
+$closure = function (): void {
+};
+
+PHP);
+
+        $outputFile = $this->makeTemporaryFile('structarmed-worker-output');
+
+        $exitCode = AnalysisNodeWorker::run([
+            'basePath'      => $dir,
+            'layers'        => ['Domain' => 'App\\Domain'],
+            'layerPatterns' => [],
+            'files'         => [$srcFile],
+            ...$payloadFlags,
+        ], $outputFile, $this->silentStream());
+
+        $this->assertSame(0, $exitCode);
+
+        $result = unserialize((string) file_get_contents($outputFile));
+
+        $this->assertIsArray($result);
+        $this->assertSame(self::RESULT_KEYS, array_keys($result));
+        $this->assertNull($result['error']);
+
+        // Named classes and functions are returned whatever the flags say.
+        $this->assertIsArray($result['nodes']);
+        $this->assertCount(1, $result['nodes']);
+        $this->assertInstanceOf(ClassNode::class, $result['nodes'][0]);
+        $this->assertSame('App\Domain\Foo', $result['nodes'][0]->className);
+        $this->assertIsArray($result['functionNodes']);
+        $this->assertCount(1, $result['functionNodes']);
+        $this->assertInstanceOf(FunctionNode::class, $result['functionNodes'][0]);
+        $this->assertSame('App\Domain\helper', $result['functionNodes'][0]->functionName);
+
+        $this->assertIsArray($result['anonymousClassNodes']);
+        $this->assertCount($expectedAnonymousClassNodes, $result['anonymousClassNodes']);
+        $this->assertIsArray($result['anonymousFunctionNodes']);
+        $this->assertCount($expectedAnonymousFunctionNodes, $result['anonymousFunctionNodes']);
+    }
+
+    /**
+     * @return iterable<string, array{array<string, bool>, int, int}>
+     */
+    public static function anonymousNodeFlagProvider(): iterable
+    {
+        yield 'flags missing' => [[], 1, 2];
+        yield 'both kept' => [['withAnonymousClasses' => true, 'withAnonymousFunctions' => true], 1, 2];
+        yield 'both left out' => [['withAnonymousClasses' => false, 'withAnonymousFunctions' => false], 0, 0];
+        yield 'classes left out' => [['withAnonymousClasses' => false, 'withAnonymousFunctions' => true], 0, 2];
+        yield 'functions left out' => [['withAnonymousClasses' => true, 'withAnonymousFunctions' => false], 1, 0];
+        yield 'only classes flag, left out' => [['withAnonymousClasses' => false], 0, 2];
+        yield 'only functions flag, left out' => [['withAnonymousFunctions' => false], 1, 0];
+    }
+
     public function testRunWithInvalidPayloadReturnsOneAndWritesError(): void
     {
         $outputFile = $this->makeTemporaryFile('structarmed-worker-output');
@@ -177,8 +276,12 @@ PHP);
         $result = unserialize((string) file_get_contents($outputFile));
 
         $this->assertIsArray($result);
-        $this->assertSame([], $result['nodes']);
-        $this->assertIsString($result['error']);
+        $this->assertSame(self::RESULT_KEYS, array_keys($result));
+        $this->assertSame(WorkerFailedException::class . ': Invalid worker payload.', $result['error']);
+
+        unset($result['error']);
+
+        $this->assertSame(array_fill_keys(array_keys($result), []), $result);
     }
 
     public function testWorkerFailedExceptionExtendsRuntimeException(): void

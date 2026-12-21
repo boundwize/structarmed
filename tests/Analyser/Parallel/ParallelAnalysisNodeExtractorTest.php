@@ -385,6 +385,88 @@ PHP, $name));
         }
     }
 
+    #[DataProvider('anonymousNodeWorkerModeProvider')]
+    public function testExtractPassesAnonymousNodeFlagsToWorkers(bool $withProcOpenWorker): void
+    {
+        $dir  = $this->makeTemporaryDirectory('structarmed-parallel-test');
+        $file = $dir . '/Foo.php';
+
+        file_put_contents($file, <<<'PHP'
+<?php
+
+namespace App;
+
+final class Foo
+{
+    public function make(): object
+    {
+        return new class {
+        };
+    }
+}
+
+function helper(): callable
+{
+    return static fn (): int => 1;
+}
+
+PHP);
+
+        $GLOBALS['mock_missing_functions'] = $withProcOpenWorker ? ['pcntl_fork'] : [];
+        $trackedFiles                      = count((array) $GLOBALS['mock_tracked_tempnam_files']);
+
+        $parallelAnalysisNodeExtractor = new ParallelAnalysisNodeExtractor($dir, [], [], 2);
+
+        try {
+            $default = $parallelAnalysisNodeExtractor->extract([$file]);
+
+            if ($withProcOpenWorker) {
+                // input, output and stderr files: only an exec'd worker needs all three
+                $this->assertCount($trackedFiles + 3, (array) $GLOBALS['mock_tracked_tempnam_files']);
+            }
+
+            $withoutClasses   = $parallelAnalysisNodeExtractor->extract(
+                [$file],
+                anonymousNodeFlags: ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_FUNCTIONS,
+            );
+            $withoutFunctions = $parallelAnalysisNodeExtractor->extract(
+                [$file],
+                anonymousNodeFlags: ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_CLASSES,
+            );
+            $withoutBoth      = $parallelAnalysisNodeExtractor->extract([$file], anonymousNodeFlags: 0);
+        } finally {
+            $GLOBALS['mock_missing_functions']     = [];
+            $GLOBALS['mock_tracked_tempnam_files'] = [];
+        }
+
+        $this->assertCount(1, $default->anonymousClassNodes);
+        $this->assertCount(1, $default->anonymousFunctionNodes);
+
+        $this->assertSame([], $withoutClasses->anonymousClassNodes);
+        $this->assertCount(1, $withoutClasses->anonymousFunctionNodes);
+
+        $this->assertCount(1, $withoutFunctions->anonymousClassNodes);
+        $this->assertSame([], $withoutFunctions->anonymousFunctionNodes);
+
+        $this->assertSame([], $withoutBoth->anonymousClassNodes);
+        $this->assertSame([], $withoutBoth->anonymousFunctionNodes);
+
+        // Named classes and functions are returned whatever the flags say.
+        foreach ([$withoutClasses, $withoutFunctions, $withoutBoth] as $extractionResult) {
+            $this->assertEquals($default->classNodes, $extractionResult->classNodes);
+            $this->assertEquals($default->functionNodes, $extractionResult->functionNodes);
+        }
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function anonymousNodeWorkerModeProvider(): iterable
+    {
+        yield 'forked worker, where available' => [false];
+        yield 'proc_open() worker' => [true];
+    }
+
     public function testExtractAcrossWorkersWithAndWithoutProgress(): void
     {
         $dir   = $this->makeTemporaryDirectory('structarmed-parallel-test');
