@@ -43,6 +43,15 @@ final readonly class AnalysisNodeWorker
             $withFileReferences = $payload['withFileReferences'] ?? true;
             /** @var bool $withDocblockDependencies */
             $withDocblockDependencies = $payload['withDocblockDependencies'] ?? false;
+            /** @var int $anonymousNodeFlags */
+            $anonymousNodeFlags = $payload['anonymousNodeFlags']
+                ?? (ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_CLASSES
+                    | ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_FUNCTIONS);
+
+            $withAnonymousClasses   = ($anonymousNodeFlags
+                & ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_CLASSES) !== 0;
+            $withAnonymousFunctions = ($anonymousNodeFlags
+                & ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_FUNCTIONS) !== 0;
             /**
              * @var array<string, array{
              *     pattern: string|list<string>,
@@ -86,11 +95,11 @@ final readonly class AnalysisNodeWorker
             file_put_contents($outputFile, serialize([
                 'nodes'                  => $result->classNodes,
                 'fileAnalyses'           => $result->fileAnalyses,
-                'anonymousClassNodes'    => $result->anonymousClassNodes,
+                'anonymousClassNodes'    => $withAnonymousClasses ? $result->anonymousClassNodes : [],
                 'fileReferences'         => $result->fileReferences,
                 'fileInstantiations'     => $result->fileInstantiations,
                 'functionNodes'          => $result->functionNodes,
-                'anonymousFunctionNodes' => $result->anonymousFunctionNodes,
+                'anonymousFunctionNodes' => $withAnonymousFunctions ? $result->anonymousFunctionNodes : [],
                 'error'                  => null,
             ]));
 
