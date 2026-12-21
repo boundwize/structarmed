@@ -28,9 +28,9 @@ use function substr;
 
 final class Psr4NamespaceRule implements RuleInterface, ProjectRuleInterface
 {
-    private const IDENTIFIER = '[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*';
+    private const IDENTIFIER = '[a-zA-Z_\x80-\xff][a-zA-Z0-9_\x80-\xff]*+';
 
-    private const CLASS_NAME_PATTERN = '/^' . self::IDENTIFIER . '(?:\\\\' . self::IDENTIFIER . ')*$/D';
+    private const CLASS_NAME_PATTERN = '/^' . self::IDENTIFIER . '(?:\\\\' . self::IDENTIFIER . ')*+$/D';
 
     private ?string $projectBasePath = null;
 

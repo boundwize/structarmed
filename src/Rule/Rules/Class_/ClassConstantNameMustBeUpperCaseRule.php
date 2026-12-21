@@ -36,7 +36,7 @@ final readonly class ClassConstantNameMustBeUpperCaseRule implements MultipleRul
         $violations = [];
 
         foreach ($classNode->constants as $constant) {
-            if ((bool) preg_match('/^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*$/', $constant->name)) {
+            if ((bool) preg_match('/^[A-Z][A-Z0-9]*+(?:_[A-Z0-9]++)*+$/', $constant->name)) {
                 continue;
             }
 
