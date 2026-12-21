@@ -181,7 +181,7 @@ final readonly class Psr1PhpTagsRule implements FileAnalysisRuleInterface, Fixab
         $searchOffset = 0;
 
         while (($tagOffset = InlineHtmlOpeningTagMatcher::invalidInlineHtmlTagOffset($text, $searchOffset)) !== null) {
-            $tagLine = $tokenLine + substr_count(substr($text, 0, $tagOffset), "\n");
+            $tagLine = $tokenLine + substr_count($text, "\n", 0, $tagOffset);
 
             if ($targetLine === null || $tagLine === $targetLine) {
                 return [
