@@ -18,6 +18,7 @@ use function base64_encode;
 use function basename;
 use function dirname;
 use function file_put_contents;
+use function ini_get;
 use function sys_get_temp_dir;
 use function tempnam;
 use function unlink;
@@ -305,12 +306,8 @@ final class FileAnalysisProviderTest extends TestCase
         yield 'invalid UTF-8' => ["<?php echo \"\xB1\";", false, false, null];
         yield 'short tag' => ['<? echo "short";', false, true, 1];
         yield 'uppercase tag' => ['<?PHP echo "upper";', false, true, 1];
-        yield 'PHP-like inline HTML' => ['<?php?>', false, true, null];
         yield 'valid tag' => ['<?php echo "valid";', false, true, null];
         yield 'echo tag' => ['<?= "echo";', false, true, null];
-        yield 'XML declaration' => ['<?xml version="1.0"?>', false, true, null];
-        yield 'XML stylesheet' => ['<?xml-stylesheet href="style.xsl"?>', false, true, null];
-        yield 'XML model' => ['<?xml-model href="schema.rng"?>', false, true, null];
         yield 'XML model lookalike' => ['<?xml-models href="schema.rng"?>', false, true, 1];
         yield 'arbitrary XML processing instruction' => ['<?xml-custom value="x"?>', false, true, 1];
         yield 'plain text' => ['plain text', false, true, null];
@@ -341,6 +338,29 @@ final class FileAnalysisProviderTest extends TestCase
 
         $this->assertSame($invalidPhpTagLine, $firstInvalidPhpTagLine);
         $this->assertSame($invalidPhpTagLine, $cachedInvalidPhpTagLine);
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function inlineHtmlWithoutShortOpenTagProvider(): iterable
+    {
+        yield 'PHP-like inline HTML' => ['<?php?>'];
+        yield 'XML declaration' => ['<?xml version="1.0"?>'];
+        yield 'XML stylesheet' => ['<?xml-stylesheet href="style.xsl"?>'];
+        yield 'XML model' => ['<?xml-model href="schema.rng"?>'];
+    }
+
+    #[DataProvider('inlineHtmlWithoutShortOpenTagProvider')]
+    public function testInlineHtmlIsNotAnInvalidTagWithoutShortOpenTag(string $contents): void
+    {
+        // short_open_tag cannot be changed at runtime, and with it enabled PHP
+        // tokenizes the leading `<?` of these contents as a real open tag.
+        if ((bool) ini_get('short_open_tag')) {
+            $this->markTestSkipped('Requires short_open_tag=Off.');
+        }
+
+        $fileAnalysisProvider = new FileAnalysisProvider();
+
+        $this->assertNull($fileAnalysisProvider->invalidPhpTagLine($this->source($contents)));
     }
 
     public function testRecognisesNeutralStatementsAndConditionalDeclarations(): void
