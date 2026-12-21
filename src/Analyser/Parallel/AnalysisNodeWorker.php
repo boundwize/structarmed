@@ -43,10 +43,6 @@ final readonly class AnalysisNodeWorker
             $withFileReferences = $payload['withFileReferences'] ?? true;
             /** @var bool $withDocblockDependencies */
             $withDocblockDependencies = $payload['withDocblockDependencies'] ?? false;
-            /** @var bool $withAnonymousClasses */
-            $withAnonymousClasses = $payload['withAnonymousClasses'] ?? true;
-            /** @var bool $withAnonymousFunctions */
-            $withAnonymousFunctions = $payload['withAnonymousFunctions'] ?? true;
             /**
              * @var array<string, array{
              *     pattern: string|list<string>,
@@ -87,14 +83,22 @@ final readonly class AnalysisNodeWorker
                 $withDocblockDependencies,
             );
 
+            // Anonymous nodes no rule or layer matcher reads are left out.
+            $anonymousClassNodes    = $payload['withAnonymousClasses'] ?? true
+                ? $result->anonymousClassNodes
+                : [];
+            $anonymousFunctionNodes = $payload['withAnonymousFunctions'] ?? true
+                ? $result->anonymousFunctionNodes
+                : [];
+
             file_put_contents($outputFile, serialize([
                 'nodes'                  => $result->classNodes,
                 'fileAnalyses'           => $result->fileAnalyses,
-                'anonymousClassNodes'    => $withAnonymousClasses ? $result->anonymousClassNodes : [],
+                'anonymousClassNodes'    => $anonymousClassNodes,
                 'fileReferences'         => $result->fileReferences,
                 'fileInstantiations'     => $result->fileInstantiations,
                 'functionNodes'          => $result->functionNodes,
-                'anonymousFunctionNodes' => $withAnonymousFunctions ? $result->anonymousFunctionNodes : [],
+                'anonymousFunctionNodes' => $anonymousFunctionNodes,
                 'error'                  => null,
             ]));
 
