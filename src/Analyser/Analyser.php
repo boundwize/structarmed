@@ -703,16 +703,10 @@ final readonly class Analyser
 
                 $violations = [];
 
-                if ($rule instanceof MultipleRuleViolationInterface && $node instanceof ClassNode) {
+                if ($rule instanceof MultipleRuleViolationInterface) {
+                    /** @var ClassNode $node */
                     $violations = $rule->evaluateAll($node);
-                } elseif (
-                    // A multi-violation class rule may also implement another
-                    // node kind's interface, whose nodes go through evaluate().
-                    ! $rule instanceof MultipleRuleViolationInterface
-                    || $rule instanceof FunctionRuleInterface
-                    || $rule instanceof AnonymousFunctionRuleInterface
-                    || $rule instanceof AnonymousClassRuleInterface
-                ) {
+                } else {
                     $violation = $rule->evaluate($node);
 
                     if ($violation instanceof RuleViolation) {
