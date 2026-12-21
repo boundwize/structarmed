@@ -701,16 +701,19 @@ final readonly class Analyser
                     continue;
                 }
 
-                $violations = [];
-
                 if ($rule instanceof MultipleRuleViolationInterface && $node instanceof ClassNode) {
                     $violations = $rule->evaluateAll($node);
-                } elseif (! $rule instanceof MultipleRuleViolationInterface) {
-                    $violation = $rule->evaluate($node);
-
-                    if ($violation instanceof RuleViolation) {
-                        $violations = [$violation];
-                    }
+                } else {
+                    // Rules are grouped per node kind by the caller, so a
+                    // multi-violation rule only gets here with another node
+                    // kind whose interface it also implements.
+                    // phpcs:ignore SlevomatCodingStandard.Commenting.InlineDocCommentDeclaration.MissingVariable
+                    /**
+                     * @var RuleInterface|FunctionRuleInterface|AnonymousFunctionRuleInterface
+                     *     |AnonymousClassRuleInterface $rule
+                     */
+                    $violation  = $rule->evaluate($node);
+                    $violations = $violation instanceof RuleViolation ? [$violation] : [];
                 }
 
                 if ($violations !== []) {
