@@ -37,9 +37,12 @@ use WeakReference;
 use function array_column;
 use function array_combine;
 use function array_map;
+use function function_exists;
 use function gc_disable;
 use function gc_enable;
 use function gc_enabled;
+use function in_array;
+use function xdebug_info;
 
 #[CoversClass(AnonymousClassNode::class)]
 #[CoversClass(AnalysisNodeCollector::class)]
@@ -1441,6 +1444,12 @@ PHP;
 
     public function testIsReleasedWithoutTheCycleCollector(): void
     {
+        // Xdebug's develop mode keeps the stack frames of the last thrown
+        // exceptions, and with them the collector an evaluation failure ran in.
+        if (function_exists('xdebug_info') && in_array('develop', (array) xdebug_info('mode'), true)) {
+            $this->markTestSkipped('Xdebug develop mode retains the collector.');
+        }
+
         $isGcEnabled = gc_enabled();
         gc_disable();
 

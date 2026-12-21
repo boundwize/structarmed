@@ -23,6 +23,7 @@ use function exec;
 use function file_get_contents;
 use function file_put_contents;
 use function implode;
+use function ini_get;
 use function mkdir;
 use function random_bytes;
 use function realpath;
@@ -207,6 +208,12 @@ final class Psr1PhpTagsRuleTest extends TestCase
 
     public function testPassesXmlProcessingInstructionsInInlineHtml(): void
     {
+        // short_open_tag cannot be changed at runtime, and with it enabled PHP
+        // tokenizes the `<?` of an XML processing instruction as a real open tag.
+        if ((bool) ini_get('short_open_tag')) {
+            $this->markTestSkipped('Requires short_open_tag=Off.');
+        }
+
         $basePath = $this->makeTempDir();
 
         try {
