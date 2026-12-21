@@ -768,6 +768,38 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'separator at the docblock end' => ['/** @return \*/', []];
     }
 
+    /** @param list<string> $expected */
+    #[DataProvider('provideTypesTouchingTheDocblockEnd')]
+    public function testReadsARelativeNameTouchingTheDocblockEnd(string $type, array $expected): void
+    {
+        $simplePhpDocParser = new SimplePhpDocParser();
+
+        foreach (['/** @var %s*/', "/**\n * @var %s*/", '/** @var %s */', "/**\n * @var %s\n */"] as $format) {
+            $docblock = sprintf($format, $type);
+
+            $this->assertSame($expected, $simplePhpDocParser->extractClassNames($docblock), $docblock);
+        }
+    }
+
+    /** @return Iterator<string, array{string, list<string>}> */
+    public static function provideTypesTouchingTheDocblockEnd(): Iterator
+    {
+        yield 'union' => ['Bar|Baz', ['Bar', 'Baz']];
+        yield 'intersection' => ['Bar&Baz', ['Bar', 'Baz']];
+        yield 'callable return type' => ['callable(Bar):Baz', ['Bar', 'Baz']];
+        yield 'union after a generic' => ['list<Bar>|Baz', ['Bar', 'Baz']];
+        yield 'only name after a keyword' => ['static|Bar', ['Bar']];
+        yield 'only name as a callable return type' => ['callable():Bar', ['Bar']];
+
+        // unchanged
+        yield 'single relative name' => ['Bar', ['Bar']];
+        yield 'fully qualified union' => ['\Foo\Bar|\Foo\Baz', ['Foo\Bar', 'Foo\Baz']];
+        yield 'wildcard generic before a name' => ['Bar<*>|Baz', ['Bar', 'Baz']];
+        yield 'wildcard class constant' => ['Bar::A_*', ['Bar']];
+        yield 'any class constant' => ['Bar::*', ['Bar']];
+        yield 'incomplete union' => ['\Foo\Bar|', []];
+    }
+
     public function testScansLongAndDeeplyNestedTypesWithoutRecursion(): void
     {
         $simplePhpDocParser = new SimplePhpDocParser();
