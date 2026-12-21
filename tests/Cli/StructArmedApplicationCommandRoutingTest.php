@@ -8,6 +8,7 @@ use Boundwize\StructArmed\Cli\AnalyseCommand;
 use Boundwize\StructArmed\Cli\ClearCacheCommand;
 use Boundwize\StructArmed\Cli\HelpCommand;
 use Boundwize\StructArmed\Cli\InitCommand;
+use Boundwize\StructArmed\Cli\InspectBaselineCommand;
 use Boundwize\StructArmed\Cli\StructArmedApplication;
 use Boundwize\StructArmed\Cli\Usage;
 use Boundwize\StructArmed\Version;
@@ -26,6 +27,7 @@ use const PHP_EOL;
 #[CoversClass(ClearCacheCommand::class)]
 #[CoversClass(HelpCommand::class)]
 #[CoversClass(InitCommand::class)]
+#[CoversClass(InspectBaselineCommand::class)]
 #[CoversClass(StructArmedApplication::class)]
 #[CoversClass(Usage::class)]
 #[CoversClass(Version::class)]
@@ -61,6 +63,7 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         yield 'after analyze scan path and options' => [['analyze', 'src', '--no-progress', '-h']];
         yield 'before analyse' => [['--help', 'analyse']];
         yield 'after init' => [['init', '--help']];
+        yield 'after inspect-baseline' => [['inspect-baseline', '--help']];
         yield 'after append' => [['append', '--preset=psr4', '-h']];
         yield 'after clear cache' => [['--clear-cache', '--help']];
         yield 'after clear cache command' => [['clear-cache', '--help']];
