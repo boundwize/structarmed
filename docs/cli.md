@@ -266,6 +266,16 @@ vendor/bin/structarmed analyse --prune-baseline
 
 # Report every violation, leaving the configured baseline out for this run.
 vendor/bin/structarmed analyse --no-baseline
+
+# Inspect contents of the current violations in a baseline file
+# Show the summary violations: number of violations per rule whatever layer or file it may found
+vendor/bin/structarmed inspect-baseline --config=structarmed.php --group
+
+# Show the summary violations: number of violations per layer and rule whatever file it may found
+vendor/bin/structarmed inspect-baseline --config=structarmed.php --group layer
+
+# Show the summary violations: number of violations per file and rule whatever layer it may found
+vendor/bin/structarmed inspect-baseline --config=structarmed.php --group file
 ```
 
 See [Baselines](../baselines/) for details.
