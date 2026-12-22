@@ -42,6 +42,59 @@ final class ClassNameMustBeStudlyCapsRuleTest extends TestCase
         );
     }
 
+    #[DataProvider('surroundingUnderscoreProvider')]
+    public function testPassesReservedWordWithSurroundingUnderscores(string $className): void
+    {
+        $classNameMustBeStudlyCapsRule = new ClassNameMustBeStudlyCapsRule('Source');
+
+        $this->assertNotInstanceOf(
+            RuleViolation::class,
+            $classNameMustBeStudlyCapsRule->evaluate($this->makeNode($className))
+        );
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function surroundingUnderscoreProvider(): iterable
+    {
+        yield 'parser keyword'      => ['App\\Empty_'];
+        yield 'reserved type name'  => ['App\\String_'];
+        yield 'two word keyword'    => ['App\\ElseIf_'];
+        yield 'modifier keyword'    => ['App\\Abstract_'];
+        yield 'control keyword'     => ['App\\Try_'];
+        yield 'reserved class name' => ['App\\Mixed_'];
+        yield 'reserved constant'   => ['App\\Null_'];
+        yield 'upper case keyword'  => ['App\\LIST_'];
+        yield 'other keyword case'  => ['App\\Elseif_'];
+        yield 'leading underscore'  => ['App\\_Empty'];
+        yield 'both sides'          => ['App\\_Empty_'];
+        yield 'two trailing'        => ['App\\Empty__'];
+    }
+
+    #[DataProvider('underscoreViolationProvider')]
+    public function testViolatesOtherUnderscorePlacements(string $className): void
+    {
+        $classNameMustBeStudlyCapsRule = new ClassNameMustBeStudlyCapsRule('Source');
+
+        $this->assertInstanceOf(
+            RuleViolation::class,
+            $classNameMustBeStudlyCapsRule->evaluate($this->makeNode($className))
+        );
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function underscoreViolationProvider(): iterable
+    {
+        yield 'not a reserved word'     => ['App\\OrderService_'];
+        yield 'valid class name'        => ['App\\Enum_'];
+        yield 'inner'                   => ['App\\Order_Service'];
+        yield 'inner in keyword'        => ['App\\Else_If'];
+        yield 'lower case keyword'      => ['App\\empty_'];
+        yield 'lower case first letter' => ['App\\eMPTy_'];
+        yield 'lower case, leading'     => ['App\\_list'];
+        yield 'leading, not reserved'   => ['App\\_OrderService'];
+        yield 'only underscore'         => ['App\\_'];
+    }
+
     public function testViolationMessageNamesClassForPlainClass(): void
     {
         $classNameMustBeStudlyCapsRule = new ClassNameMustBeStudlyCapsRule('Source');
