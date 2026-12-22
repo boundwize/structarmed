@@ -16,6 +16,7 @@ use InvalidArgumentException;
 use RuntimeException;
 
 use function count;
+use function explode;
 use function file_exists;
 use function is_dir;
 use function sprintf;
@@ -27,7 +28,7 @@ final readonly class InspectBaselineCommand
     private const VALUE_OPTIONS = [
         '--config'   => 'config',
         '--basepath' => 'basepath',
-        '--group' => 'group',
+        '--group'    => 'group',
     ];
 
     private const FLAG_OPTIONS = [
@@ -48,7 +49,7 @@ final readonly class InspectBaselineCommand
         $basePath = $this->resolveBasePath($workingDirectory, $options['basepath'] ?? null);
         if (null === $basePath) {
             // error found with base path
-            return  1;
+            return 1;
         }
 
         $architecture = $this->resolveConfiguration($workingDirectory, $basePath, $options['config'] ?? null);
@@ -69,8 +70,8 @@ final readonly class InspectBaselineCommand
             return 2;
         }
 
-        $group = $options['group'] ?? 'rule';
-        $verbose = $options['verbose'] ?? false;
+        $group    = $options['group'] ?? 'rule';
+        $verbose  = $options['verbose'] ?? false;
         $useColor = ColorSupport::detect();
 
         $groupBy = [];
@@ -136,15 +137,17 @@ final readonly class InspectBaselineCommand
         return $options;
     }
 
-    private function resolveBasePath(string $workingDirectory, ?string $basePath = null): ?string
-    {
+    private function resolveBasePath(
+        string $workingDirectory,
+        ?string $basePath = null
+    ): ?string {
         if (null === $basePath) {
             return $workingDirectory;
         }
 
         $basePath = Path::normalise(Path::resolve($basePath, $workingDirectory), canonicalise: true);
 
-        if (!is_dir($basePath)) {
+        if (! is_dir($basePath)) {
             echo ErrorLine::render(sprintf("base path [%s] not found.", $basePath));
             echo PHP_EOL;
             return null;
@@ -153,8 +156,11 @@ final readonly class InspectBaselineCommand
         return $basePath;
     }
 
-    private function resolveConfiguration(string $workingDirectory, string $basePath, ?string $configFile): ?Architecture
-    {
+    private function resolveConfiguration(
+        string $workingDirectory,
+        string $basePath,
+        ?string $configFile
+    ): ?Architecture {
         try {
             $configFile ??= ConfigLoader::discover($workingDirectory, $basePath);
             return ConfigLoader::load($configFile);
@@ -175,7 +181,7 @@ final readonly class InspectBaselineCommand
             return null;
         }
 
-        if (!file_exists($baseline)) {
+        if (! file_exists($baseline)) {
             echo ErrorLine::render(sprintf("Baseline path [%s] not found.", $baseline));
             echo PHP_EOL;
             return null;
@@ -216,8 +222,11 @@ final readonly class InspectBaselineCommand
         return $ruleViolationCollection;
     }
 
-    private function renderByRule(array $groupBy, bool $verbose, bool $useColor): void
-    {
+    private function renderByRule(
+        array $groupBy,
+        bool $verbose,
+        bool $useColor
+    ): void {
         foreach ($groupBy as $ruleKey => $files) {
             echo PHP_EOL;
             echo sprintf(
@@ -245,8 +254,11 @@ final readonly class InspectBaselineCommand
         }
     }
 
-    private function renderByGroup(array $groupBy, bool $verbose, bool $useColor): void
-    {
+    private function renderByGroup(
+        array $groupBy,
+        bool $verbose,
+        bool $useColor
+    ): void {
         foreach ($groupBy as $kind => $rules) {
             echo PHP_EOL;
             echo sprintf(

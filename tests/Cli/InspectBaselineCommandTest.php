@@ -7,7 +7,6 @@ namespace Boundwize\StructArmed\Tests\Cli;
 use Boundwize\StructArmed\Cli\InspectBaselineCommand;
 use Boundwize\StructArmed\Cli\StructArmedApplication;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
-
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
@@ -23,8 +22,8 @@ final class InspectBaselineCommandTest extends TestCase
 {
     use TemporaryDirectoryCleanupTrait;
 
-    private const EXIT_CODE_OK = 0;
-    private const EXIT_CODE_ERROR = 1;
+    private const EXIT_CODE_OK      = 0;
+    private const EXIT_CODE_ERROR   = 1;
     private const EXIT_CODE_WARNING = 2;
 
     protected function setUp(): void
@@ -75,7 +74,10 @@ PHP);
     {
         $basePath = $this->makeTemporaryDirectory('structarmed-baseline');
 
-        [$exitCode, $output] = $this->runApplication(['structarmed', 'inspect-baseline'], $this->makeProject(basePath: $basePath));
+        [$exitCode, $output] = $this->runApplication(
+            ['structarmed', 'inspect-baseline'],
+            $this->makeProject(basePath: $basePath)
+        );
 
         $this->assertSame(self::EXIT_CODE_ERROR, $exitCode, $output);
         $this->assertStringContainsString(
@@ -90,7 +92,10 @@ PHP);
 
         file_put_contents($basePath . '/structarmed-baseline.php', '<?php return [];');
 
-        [$exitCode, $output] = $this->runApplication(['structarmed', 'inspect-baseline'], $this->makeProject(basePath: $basePath));
+        [$exitCode, $output] = $this->runApplication(
+            ['structarmed', 'inspect-baseline'],
+            $this->makeProject(basePath: $basePath)
+        );
 
         $this->assertSame(self::EXIT_CODE_WARNING, $exitCode, $output);
         $this->assertStringContainsString(
@@ -127,7 +132,10 @@ return [
 
 PHP);
 
-        [$exitCode, $output] = $this->runApplication(['structarmed', 'inspect-baseline'], $this->makeProject(basePath: $basePath));
+        [$exitCode, $output] = $this->runApplication(
+            ['structarmed', 'inspect-baseline'],
+            $this->makeProject(basePath: $basePath)
+        );
 
         $this->assertSame(self::EXIT_CODE_OK, $exitCode, $output);
         $this->assertMatchesRegularExpression(
@@ -166,7 +174,10 @@ PHP);
 
         $group = 'what';
 
-        [$exitCode, $output] = $this->runApplication(['structarmed', 'inspect-baseline', '--group=' . $group], $this->makeProject(basePath: $basePath));
+        [$exitCode, $output] = $this->runApplication(
+            ['structarmed', 'inspect-baseline', '--group=' . $group],
+            $this->makeProject(basePath: $basePath)
+        );
 
         $this->assertSame(self::EXIT_CODE_ERROR, $exitCode, $output);
         $this->assertStringContainsString(
