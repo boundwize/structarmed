@@ -86,6 +86,7 @@ final readonly class AnalyseCommand
         '--baseline-info'          => 'baseline-info',
         '--fail-on-stale-baseline' => 'fail-on-stale-baseline',
         '--prune-baseline'         => 'prune-baseline',
+        '--no-baseline'            => 'no-baseline',
     ];
 
     /**
@@ -134,6 +135,15 @@ final readonly class AnalyseCommand
             echo ErrorLine::render('--prune-baseline and --generate-baseline cannot be used together.');
 
             return 1;
+        }
+
+        if (isset($options['no-baseline'])) {
+            foreach (['generate-baseline', 'prune-baseline', 'baseline-info', 'fail-on-stale-baseline'] as $option) {
+                if (isset($options[$option])) {
+                    echo "Error: --no-baseline and --" . $option . " cannot be used together.\n";
+                    return 1;
+                }
+            }
         }
 
         // On a narrowed scan, a baselined violation of a file left out of the
