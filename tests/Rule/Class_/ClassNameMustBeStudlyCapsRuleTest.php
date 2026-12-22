@@ -65,7 +65,6 @@ final class ClassNameMustBeStudlyCapsRuleTest extends TestCase
         yield 'reserved constant'   => ['App\\Null_'];
         yield 'upper case keyword'  => ['App\\LIST_'];
         yield 'other keyword case'  => ['App\\Elseif_'];
-        yield 'lower case keyword'  => ['App\\empty_'];
         yield 'leading underscore'  => ['App\\_Empty'];
         yield 'both sides'          => ['App\\_Empty_'];
         yield 'two trailing'        => ['App\\Empty__'];
@@ -89,6 +88,9 @@ final class ClassNameMustBeStudlyCapsRuleTest extends TestCase
         yield 'valid class name'        => ['App\\Enum_'];
         yield 'inner'                   => ['App\\Order_Service'];
         yield 'inner in keyword'        => ['App\\Else_If'];
+        yield 'lower case keyword'      => ['App\\empty_'];
+        yield 'lower case first letter' => ['App\\eMPTy_'];
+        yield 'lower case, leading'     => ['App\\_list'];
         yield 'leading, not reserved'   => ['App\\_OrderService'];
         yield 'only underscore'         => ['App\\_'];
     }

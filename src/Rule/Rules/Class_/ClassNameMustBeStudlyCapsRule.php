@@ -8,6 +8,7 @@ use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Rule\RuleInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
 
+use function preg_match;
 use function sprintf;
 use function strtolower;
 use function trim;
@@ -119,14 +120,19 @@ final readonly class ClassNameMustBeStudlyCapsRule implements RuleInterface
 
     public function evaluate(ClassNode $classNode): ?RuleViolation
     {
-        if ($classNode->nameMatches('/^[A-Z][A-Za-z0-9]*$/')) {
-            return null;
-        }
+        $shortName = $classNode->shortName();
+        $word      = trim($shortName, '_');
 
-        // a reserved word cannot be a class name, so surrounding underscores are its usual escape: Empty_, _List
-        // keywords are case-insensitive, so LIST_ is as much an escape as List_
-        if (isset(self::RESERVED_WORDS[strtolower(trim($classNode->shortName(), '_'))])) {
-            return null;
+        if (preg_match('/^[A-Z][A-Za-z0-9]*$/', $word) === 1) {
+            if ($word === $shortName) {
+                return null;
+            }
+
+            // a reserved word cannot be a class name, so surrounding underscores are its usual escape: Empty_, _List
+            // keywords are case-insensitive, so LIST_ is as much an escape as List_
+            if (isset(self::RESERVED_WORDS[strtolower($word)])) {
+                return null;
+            }
         }
 
         return new RuleViolation(
