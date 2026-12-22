@@ -9,64 +9,102 @@ use Boundwize\StructArmed\Rule\RuleInterface;
 use Boundwize\StructArmed\Rule\RuleViolation;
 
 use function sprintf;
-use function strcasecmp;
+use function strtolower;
+use function trim;
 
 final readonly class ClassNameMustBeStudlyCapsRule implements RuleInterface
 {
     /**
-     * Names a reserved word takes as a class name, spelled as nikic/php-parser names its node classes.
-     * PHP rejects each of them without the trailing underscore. `Enum_` is left out: `Enum` is a valid class name.
+     * Words PHP rejects as a class name: keywords, plus reserved type and class names.
+     * `enum` is left out: `Enum` is a valid class name, and so are words holding an underscore (`include_once`),
+     * which `IncludeOnce` spells without an escape.
      *
-     * @var list<string>
+     * Keyed by the lower case word, for a case-insensitive lookup.
+     *
+     * @var array<string, true>
      */
-    private const RESERVED_WORD_NAMES = [
-        'Array_',
-        'Bool_',
-        'Break_',
-        'Case_',
-        'Catch_',
-        'Class_',
-        'Clone_',
-        'Const_',
-        'Continue_',
-        'Declare_',
-        'Do_',
-        'Echo_',
-        'Else_',
-        'ElseIf_',
-        'Empty_',
-        'Eval_',
-        'Exit_',
-        'Finally_',
-        'Float_',
-        'For_',
-        'Foreach_',
-        'Function_',
-        'Global_',
-        'Goto_',
-        'If_',
-        'Include_',
-        'Instanceof_',
-        'Int_',
-        'Interface_',
-        'Isset_',
-        'List_',
-        'Match_',
-        'Namespace_',
-        'New_',
-        'Object_',
-        'Print_',
-        'Return_',
-        'Static_',
-        'String_',
-        'Switch_',
-        'Throw_',
-        'Trait_',
-        'Unset_',
-        'Use_',
-        'Void_',
-        'While_',
-        'Yield_',
+    private const RESERVED_WORDS = [
+        'abstract'   => true,
+        'and'        => true,
+        'array'      => true,
+        'as'         => true,
+        'bool'       => true,
+        'break'      => true,
+        'callable'   => true,
+        'case'       => true,
+        'catch'      => true,
+        'class'      => true,
+        'clone'      => true,
+        'const'      => true,
+        'continue'   => true,
+        'declare'    => true,
+        'default'    => true,
+        'die'        => true,
+        'do'         => true,
+        'echo'       => true,
+        'else'       => true,
+        'elseif'     => true,
+        'empty'      => true,
+        'enddeclare' => true,
+        'endfor'     => true,
+        'endforeach' => true,
+        'endif'      => true,
+        'endswitch'  => true,
+        'endwhile'   => true,
+        'eval'       => true,
+        'exit'       => true,
+        'extends'    => true,
+        'false'      => true,
+        'final'      => true,
+        'finally'    => true,
+        'float'      => true,
+        'fn'         => true,
+        'for'        => true,
+        'foreach'    => true,
+        'function'   => true,
+        'global'     => true,
+        'goto'       => true,
+        'if'         => true,
+        'implements' => true,
+        'include'    => true,
+        'instanceof' => true,
+        'insteadof'  => true,
+        'int'        => true,
+        'interface'  => true,
+        'isset'      => true,
+        'iterable'   => true,
+        'list'       => true,
+        'match'      => true,
+        'mixed'      => true,
+        'namespace'  => true,
+        'never'      => true,
+        'new'        => true,
+        'null'       => true,
+        'object'     => true,
+        'or'         => true,
+        'parent'     => true,
+        'print'      => true,
+        'private'    => true,
+        'protected'  => true,
+        'public'     => true,
+        'readonly'   => true,
+        'require'    => true,
+        'return'     => true,
+        'self'       => true,
+        'static'     => true,
+        'string'     => true,
+        'switch'     => true,
+        'throw'      => true,
+        'trait'      => true,
+        'true'       => true,
+        'try'        => true,
+        'unset'      => true,
+        'use'        => true,
+        'var'        => true,
+        'void'       => true,
+        'while'      => true,
+        'xor'        => true,
+        'yield'      => true,
     ];
 
     public function __construct(
@@ -85,14 +123,10 @@ final readonly class ClassNameMustBeStudlyCapsRule implements RuleInterface
             return null;
         }
 
-        $shortName = $classNode->shortName();
-
-        // a reserved word cannot be a class name, so one trailing underscore is its usual escape: Empty_, List_
+        // a reserved word cannot be a class name, so surrounding underscores are its usual escape: Empty_, _List
         // keywords are case-insensitive, so LIST_ is as much an escape as List_
-        foreach (self::RESERVED_WORD_NAMES as $reservedWordName) {
-            if (strcasecmp($shortName, $reservedWordName) === 0) {
-                return null;
-            }
+        if (isset(self::RESERVED_WORDS[strtolower(trim($classNode->shortName(), '_'))])) {
+            return null;
         }
 
         return new RuleViolation(

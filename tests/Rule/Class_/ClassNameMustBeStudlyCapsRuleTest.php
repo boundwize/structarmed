@@ -42,8 +42,8 @@ final class ClassNameMustBeStudlyCapsRuleTest extends TestCase
         );
     }
 
-    #[DataProvider('trailingUnderscoreProvider')]
-    public function testPassesReservedWordWithOneTrailingUnderscore(string $className): void
+    #[DataProvider('surroundingUnderscoreProvider')]
+    public function testPassesReservedWordWithSurroundingUnderscores(string $className): void
     {
         $classNameMustBeStudlyCapsRule = new ClassNameMustBeStudlyCapsRule('Source');
 
@@ -54,14 +54,21 @@ final class ClassNameMustBeStudlyCapsRuleTest extends TestCase
     }
 
     /** @return iterable<string, array{string}> */
-    public static function trailingUnderscoreProvider(): iterable
+    public static function surroundingUnderscoreProvider(): iterable
     {
         yield 'parser keyword'      => ['App\\Empty_'];
         yield 'reserved type name'  => ['App\\String_'];
         yield 'two word keyword'    => ['App\\ElseIf_'];
+        yield 'modifier keyword'    => ['App\\Abstract_'];
+        yield 'control keyword'     => ['App\\Try_'];
+        yield 'reserved class name' => ['App\\Mixed_'];
+        yield 'reserved constant'   => ['App\\Null_'];
         yield 'upper case keyword'  => ['App\\LIST_'];
         yield 'other keyword case'  => ['App\\Elseif_'];
         yield 'lower case keyword'  => ['App\\empty_'];
+        yield 'leading underscore'  => ['App\\_Empty'];
+        yield 'both sides'          => ['App\\_Empty_'];
+        yield 'two trailing'        => ['App\\Empty__'];
     }
 
     #[DataProvider('underscoreViolationProvider')]
@@ -80,10 +87,9 @@ final class ClassNameMustBeStudlyCapsRuleTest extends TestCase
     {
         yield 'not a reserved word'     => ['App\\OrderService_'];
         yield 'valid class name'        => ['App\\Enum_'];
-        yield 'leading'                 => ['App\\_Empty'];
-        yield 'both sides'              => ['App\\_Empty_'];
-        yield 'two trailing'            => ['App\\Empty__'];
         yield 'inner'                   => ['App\\Order_Service'];
+        yield 'inner in keyword'        => ['App\\Else_If'];
+        yield 'leading, not reserved'   => ['App\\_OrderService'];
         yield 'only underscore'         => ['App\\_'];
     }
 
