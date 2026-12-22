@@ -393,6 +393,9 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'class constant shape key' => ['array{\Acme\Key::ID: int}', ['Acme\Key']];
 
         // malformed or unsupported: nothing from the annotation
+        yield 'union operand missing before a comma' => ['array<User|, Admin>', []];
+        yield 'intersection operand missing before a comma' => ['callable(User&, Admin): Result', []];
+        yield 'shape value missing before a comma' => ['array{user: , admin: Admin}', []];
         yield 'class constant name on the next line' => ["Status::\n * ACTIVE", []];
         yield 'class constant name on the next line in a generic' => ["list<Status::\n * ACTIVE>|User", []];
         yield 'class constant operator on the next line in a generic' => ["list<Status\n * ::ACTIVE>|User", []];

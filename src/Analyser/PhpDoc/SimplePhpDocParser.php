@@ -512,6 +512,10 @@ final readonly class SimplePhpDocParser
                     // no break
                 case '|':
                 case ',':
+                    if ($char === ',' && $requiresOperand) {
+                        return $complete;
+                    }
+
                     if ($char === ',' && $depth === 0) {
                         break 2;
                     }
