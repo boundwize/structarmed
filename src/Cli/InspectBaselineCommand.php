@@ -69,14 +69,18 @@ final readonly class InspectBaselineCommand
             return 2;
         }
 
-        $group = $options['group'] ?? '';
+        $group = $options['group'] ?? 'rule';
         $verbose = $options['verbose'] ?? false;
+        $useColor = ColorSupport::detect();
 
         $groupBy = [];
 
-        if ('' === $group) {
-            // summary
-            $this->renderByCount($ruleViolationCollection->countByRule());
+        if ('rule' === $group) {
+            // summary by rule
+            foreach ($ruleViolationCollection as $ruleViolation) {
+                $groupBy[$ruleViolation->ruleKey][$ruleViolation->file][] = $ruleViolation->message;
+            }
+            $this->renderByRule($groupBy, $verbose, $useColor);
 
             return 0;
         }
@@ -85,7 +89,7 @@ final readonly class InspectBaselineCommand
             foreach ($ruleViolationCollection as $ruleViolation) {
                 $groupBy[$ruleViolation->file][$ruleViolation->ruleKey][] = $ruleViolation->message;
             }
-            $this->renderByGroup($groupBy, $verbose);
+            $this->renderByGroup($groupBy, $verbose, $useColor);
 
             return 0;
         }
@@ -212,23 +216,37 @@ final readonly class InspectBaselineCommand
         return $ruleViolationCollection;
     }
 
-    private function renderByCount(array $groupBy): void
+    private function renderByRule(array $groupBy, bool $verbose, bool $useColor): void
     {
-        foreach ($groupBy as $ruleKey => $count) {
-            echo PHP_EOL .
-                sprintf(
-                    '%s %s',
-                    ColorSupport::wrap($ruleKey, '36', $useColor ?? ColorSupport::detect()),
-                    ColorSupport::wrap(sprintf('(%s)', $count), '32', $useColor ?? ColorSupport::detect()),
-                )
-                . PHP_EOL;
+        foreach ($groupBy as $ruleKey => $files) {
+            echo PHP_EOL;
+            echo sprintf(
+                '%s %s',
+                ColorSupport::wrap($ruleKey, '36', $useColor),
+                ColorSupport::wrap(sprintf('(%s)', count($files)), '32', $useColor),
+            );
+            echo PHP_EOL;
+
+            foreach ($files as $file => $ruleMessages) {
+                echo sprintf(
+                    '%d %s',
+                    count($ruleMessages),
+                    ColorSupport::wrap($file, '32', $useColor),
+                );
+                echo PHP_EOL;
+
+                if ($verbose) {
+                    foreach ($ruleMessages as $ruleMessage) {
+                        echo '    - ' . ColorSupport::wrap($ruleMessage, '33', $useColor);
+                        echo PHP_EOL;
+                    }
+                }
+            }
         }
     }
 
-    private function renderByGroup(array $groupBy, bool $verbose): void
+    private function renderByGroup(array $groupBy, bool $verbose, bool $useColor): void
     {
-        $useColor = ColorSupport::detect();
-
         foreach ($groupBy as $kind => $rules) {
             echo PHP_EOL;
             echo sprintf(
