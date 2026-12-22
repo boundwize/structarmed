@@ -17,6 +17,9 @@
   --sa-sponsor: #bf3989;
   --sa-sponsor-bg: #ffeff7;
   --sa-sponsor-hover-fg: #ffffff;
+  --sa-patreon: #c9371f;
+  --sa-patreon-bg: #fff1ee;
+  --sa-patreon-hover-fg: #ffffff;
   --sa-button-fg: #57606a;
   --sa-inline-code-fg: #6639a6;
   --sa-inline-code-bg: #f5f0ff;
@@ -52,6 +55,9 @@ html[data-sa-theme="dark"] {
   --sa-sponsor: #f778ba;
   --sa-sponsor-bg: #3a1e30;
   --sa-sponsor-hover-fg: #27262b;
+  --sa-patreon: #ff8a75;
+  --sa-patreon-bg: #3a211d;
+  --sa-patreon-hover-fg: #27262b;
   --sa-button-fg: #c9d1d9;
   --sa-inline-code-fg: #d2a8ff;
   --sa-inline-code-bg: #2a2140;
@@ -83,12 +89,14 @@ html[data-sa-theme="dark"] {
   cursor: pointer;
 }
 
-.aux-nav-list-item:has(> .site-button[href*="github.com/sponsors/"]) {
+.aux-nav-list-item:has(> .site-button[href*="github.com/sponsors/"]),
+.aux-nav-list-item:has(> .site-button[href*="patreon.com/"]) {
   height: auto;
   align-self: center;
 }
 
-.aux-nav .site-button[href*="github.com/sponsors/"] {
+.aux-nav .site-button[href*="github.com/sponsors/"],
+.aux-nav .site-button[href*="patreon.com/"] {
   height: auto;
   margin: 0 0.75rem;
   padding: 0.3rem 0.8rem;
@@ -100,9 +108,35 @@ html[data-sa-theme="dark"] {
   line-height: 1.2;
 }
 
+// Patreon sits right after Sponsor: drop its left margin so the two pills are
+// separated by a single gap.
+.aux-nav .site-button[href*="patreon.com/"] {
+  margin-left: 0;
+  border-color: var(--sa-patreon);
+  background-color: var(--sa-patreon-bg);
+  color: var(--sa-patreon);
+}
+
 .aux-nav .site-button[href*="github.com/sponsors/"]::before {
   content: "\2665";
   margin-right: 0.35rem;
+}
+
+// Patreon mark in the colours GitHub shows it with in "Sponsor this project":
+// coral circle, navy bar.
+.aux-nav .site-button[href*="patreon.com/"]::before {
+  content: "";
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 0.35rem;
+  vertical-align: -0.08em;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='20 20 140 140'%3E%3Ccircle cx='108.8' cy='74' r='48' fill='%23f96753'/%3E%3Crect x='23.3' y='26.1' width='23.5' height='127.9' fill='%23052a49'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+// The navy bar disappears on the dark surface, so it takes the text colour.
+html[data-sa-theme="dark"] .aux-nav .site-button[href*="patreon.com/"]::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='20 20 140 140'%3E%3Ccircle cx='108.8' cy='74' r='48' fill='%23f96753'/%3E%3Crect x='23.3' y='26.1' width='23.5' height='127.9' fill='%23e6edf3'/%3E%3C/svg%3E");
 }
 
 .aux-nav .site-button[href*="github.com/sponsors/"]:hover,
@@ -110,6 +144,24 @@ html[data-sa-theme="dark"] {
   background-color: var(--sa-sponsor);
   background-image: none;
   color: var(--sa-sponsor-hover-fg);
+}
+
+.aux-nav .site-button[href*="patreon.com/"]:hover,
+.aux-nav .site-button[href*="patreon.com/"]:focus-visible {
+  background-color: var(--sa-patreon);
+  background-image: none;
+  color: var(--sa-patreon-hover-fg);
+}
+
+// On the filled pill the coral circle would vanish: paint the whole mark in the
+// hover text colour instead.
+.aux-nav .site-button[href*="patreon.com/"]:hover::before,
+.aux-nav .site-button[href*="patreon.com/"]:focus-visible::before,
+html[data-sa-theme="dark"] .aux-nav .site-button[href*="patreon.com/"]:hover::before,
+html[data-sa-theme="dark"] .aux-nav .site-button[href*="patreon.com/"]:focus-visible::before {
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='20 20 140 140'%3E%3Ccircle cx='108.8' cy='74' r='48' fill='%23f96753'/%3E%3Crect x='23.3' y='26.1' width='23.5' height='127.9' fill='%23052a49'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='20 20 140 140'%3E%3Ccircle cx='108.8' cy='74' r='48' fill='%23f96753'/%3E%3Crect x='23.3' y='26.1' width='23.5' height='127.9' fill='%23052a49'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 
 // Below the theme's desktop breakpoint the opened header stacks its children,
