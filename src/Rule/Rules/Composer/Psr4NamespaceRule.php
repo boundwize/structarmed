@@ -15,6 +15,7 @@ use Boundwize\StructArmed\Util\Path;
 use function array_key_first;
 use function array_unique;
 use function arsort;
+use function basename;
 use function dirname;
 use function ltrim;
 use function max;
@@ -37,6 +38,9 @@ final class Psr4NamespaceRule implements RuleInterface, ProjectRuleInterface
     /** @var array<string, array<string, list<string>>> Base path => namespace => canonical directory prefixes */
     private array $mappingsByBasePath = [];
 
+    /** @var array<string, array<string, int>> Directory => expected namespace prefixes and path lengths */
+    private array $namespacePrefixesByDirectory = [];
+
     public function __construct(
         private readonly string $layer,
         private readonly Psr4PathResolver $psr4PathResolver = new Psr4PathResolver(),
@@ -56,8 +60,9 @@ final class Psr4NamespaceRule implements RuleInterface, ProjectRuleInterface
      */
     public function evaluateProject(string $basePath, Architecture $architecture, array $skipPaths = []): ?RuleViolation
     {
-        $this->projectBasePath    = Path::normalise($basePath, canonicalise: true);
-        $this->mappingsByBasePath = [];
+        $this->projectBasePath              = Path::normalise($basePath, canonicalise: true);
+        $this->mappingsByBasePath           = [];
+        $this->namespacePrefixesByDirectory = [];
 
         return null;
     }
@@ -91,11 +96,37 @@ final class Psr4NamespaceRule implements RuleInterface, ProjectRuleInterface
      */
     private function expectedClassNames(string $file): array
     {
-        $file      = Path::normalise($file, canonicalise: true);
-        $basePaths = array_unique([$this->projectBasePath, $this->psr4PathResolver->nearestBasePath(dirname($file))]);
+        $file = Path::normalise($file, canonicalise: true);
 
+        if (! str_ends_with($file, '.php')) {
+            return [];
+        }
+
+        $directory  = dirname($file);
+        $shortName  = substr(basename($file), 0, -4);
         $candidates = [];
 
+        foreach ($this->namespacePrefixesForDirectory($directory) as $namespace => $length) {
+            $candidates[$namespace . $shortName] = $length;
+        }
+
+        return $candidates;
+    }
+
+    /** @return array<string, int> Expected namespace prefixes => canonical path lengths */
+    private function namespacePrefixesForDirectory(string $directory): array
+    {
+        if (isset($this->namespacePrefixesByDirectory[$directory])) {
+            return $this->namespacePrefixesByDirectory[$directory];
+        }
+
+        $basePaths = array_unique([$this->projectBasePath, $this->psr4PathResolver->nearestBasePath($directory)]);
+
+        $directoryWithSlash = $directory . '/';
+        $candidates         = [];
+
+        // Files in one directory share every applicable PSR-4 mapping. Resolve
+        // those mappings once, retaining overlapping namespaces and specificity.
         foreach ($basePaths as $basePath) {
             if ($basePath === null) {
                 continue;
@@ -103,27 +134,19 @@ final class Psr4NamespaceRule implements RuleInterface, ProjectRuleInterface
 
             foreach ($this->mappingsFor($basePath) as $namespace => $prefixes) {
                 foreach ($prefixes as $prefix) {
-                    if (! str_starts_with($file, $prefix)) {
+                    if (! str_starts_with($directoryWithSlash, $prefix)) {
                         continue;
                     }
 
-                    $relativeClass = substr($file, strlen($prefix));
+                    $relativeNamespace = str_replace('/', '\\', substr($directoryWithSlash, strlen($prefix)));
 
-                    if (! str_ends_with($relativeClass, '.php')) {
-                        continue;
-                    }
-
-                    $relativeClass = substr($relativeClass, 0, -4);
-                    $relativeClass = str_replace('/', '\\', $relativeClass);
-
-                    $className = $namespace . ltrim($relativeClass, '\\');
-
-                    $candidates[$className] = max($candidates[$className] ?? 0, strlen($prefix));
+                    $namespacePrefix              = $namespace . ltrim($relativeNamespace, '\\');
+                    $candidates[$namespacePrefix] = max($candidates[$namespacePrefix] ?? 0, strlen($prefix));
                 }
             }
         }
 
-        return $candidates;
+        return $this->namespacePrefixesByDirectory[$directory] = $candidates;
     }
 
     /**

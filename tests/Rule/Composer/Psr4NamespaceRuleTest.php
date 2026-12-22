@@ -473,6 +473,45 @@ final class Psr4NamespaceRuleTest extends TestCase
         );
     }
 
+    public function testReusesDirectoryMappingsWithoutReusingTheClassName(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-psr4-directory-mappings');
+        mkdir($basePath . '/src/Legacy', 0777, true);
+
+        file_put_contents($basePath . '/composer.json', json_encode([
+            'autoload' => [
+                'psr-4' => [
+                    'App\\'    => 'src/',
+                    'Legacy\\' => 'src/Legacy/',
+                ],
+            ],
+        ]));
+
+        $psr4NamespaceRule = new Psr4NamespaceRule('Source');
+        $fooFile           = $basePath . '/src/Legacy/Foo.php';
+        $barFile           = $basePath . '/src/Legacy/Bar.php';
+        file_put_contents($fooFile, '<?php namespace App\Legacy; class Foo {}');
+        file_put_contents($barFile, '<?php namespace Wrong; class Bar {}');
+
+        $this->assertNotInstanceOf(
+            RuleViolation::class,
+            $psr4NamespaceRule->evaluate($this->makeNode('App\\Legacy\\Foo', $fooFile))
+        );
+
+        $violation = $psr4NamespaceRule->evaluate($this->makeNode('Wrong\\Bar', $barFile));
+
+        $this->assertInstanceOf(RuleViolation::class, $violation);
+        $this->assertSame('Class [Wrong\\Bar] must match PSR-4 class [Legacy\\Bar]', $violation->message);
+        $this->assertNotInstanceOf(
+            RuleViolation::class,
+            $psr4NamespaceRule->evaluate($this->makeNode('Legacy\\Bar', $barFile))
+        );
+        $this->assertNotInstanceOf(
+            RuleViolation::class,
+            $psr4NamespaceRule->evaluate($this->makeNode('App\\Legacy\\Bar', $barFile))
+        );
+    }
+
     public function testAllowsEitherNamespaceWhenTwoNamespacesMapToSameDirectory(): void
     {
         $basePath = $this->makeTemporaryDirectory('structarmed-psr4-same-length-prefix');
