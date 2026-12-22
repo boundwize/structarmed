@@ -42,6 +42,51 @@ final class ClassNameMustBeStudlyCapsRuleTest extends TestCase
         );
     }
 
+    #[DataProvider('trailingUnderscoreProvider')]
+    public function testPassesReservedWordWithOneTrailingUnderscore(string $className): void
+    {
+        $classNameMustBeStudlyCapsRule = new ClassNameMustBeStudlyCapsRule('Source');
+
+        $this->assertNotInstanceOf(
+            RuleViolation::class,
+            $classNameMustBeStudlyCapsRule->evaluate($this->makeNode($className))
+        );
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function trailingUnderscoreProvider(): iterable
+    {
+        yield 'parser keyword'      => ['App\\Empty_'];
+        yield 'reserved type name'  => ['App\\String_'];
+        yield 'two word keyword'    => ['App\\ElseIf_'];
+        yield 'upper case keyword'  => ['App\\LIST_'];
+        yield 'other keyword case'  => ['App\\Elseif_'];
+        yield 'lower case keyword'  => ['App\\empty_'];
+    }
+
+    #[DataProvider('underscoreViolationProvider')]
+    public function testViolatesOtherUnderscorePlacements(string $className): void
+    {
+        $classNameMustBeStudlyCapsRule = new ClassNameMustBeStudlyCapsRule('Source');
+
+        $this->assertInstanceOf(
+            RuleViolation::class,
+            $classNameMustBeStudlyCapsRule->evaluate($this->makeNode($className))
+        );
+    }
+
+    /** @return iterable<string, array{string}> */
+    public static function underscoreViolationProvider(): iterable
+    {
+        yield 'not a reserved word'     => ['App\\OrderService_'];
+        yield 'valid class name'        => ['App\\Enum_'];
+        yield 'leading'                 => ['App\\_Empty'];
+        yield 'both sides'              => ['App\\_Empty_'];
+        yield 'two trailing'            => ['App\\Empty__'];
+        yield 'inner'                   => ['App\\Order_Service'];
+        yield 'only underscore'         => ['App\\_'];
+    }
+
     public function testViolationMessageNamesClassForPlainClass(): void
     {
         $classNameMustBeStudlyCapsRule = new ClassNameMustBeStudlyCapsRule('Source');
