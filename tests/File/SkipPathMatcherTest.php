@@ -7,6 +7,8 @@ namespace Boundwize\StructArmed\Tests\File;
 use Boundwize\StructArmed\File\SkipPathMatcher;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use ReflectionProperty;
+use WeakReference;
 
 use function chdir;
 use function getcwd;
@@ -19,6 +21,34 @@ use function uniqid;
 #[CoversClass(SkipPathMatcher::class)]
 final class SkipPathMatcherTest extends TestCase
 {
+    public function testCacheDoesNotRetainUnusedMatchersOrTheirKeys(): void
+    {
+        $instances = new ReflectionProperty(SkipPathMatcher::class, 'instances');
+        $before    = $instances->getValue();
+
+        for ($index = 0; $index < 10; ++$index) {
+            $matcher = SkipPathMatcher::compile('/unused-project-' . $index, ['vendor/']);
+            $this->assertFalse($matcher->isSkipped('/unused-project-' . $index . '/src/Foo.php', true));
+            $reference = WeakReference::create($matcher);
+
+            unset($matcher);
+
+            $this->assertNull($reference->get());
+        }
+
+        $this->assertSame($before, $instances->getValue());
+    }
+
+    public function testReleasingClonePreservesSharedInstance(): void
+    {
+        $matcher = SkipPathMatcher::compile('/cloned-project', ['vendor/']);
+        $clone   = clone $matcher;
+
+        unset($clone);
+
+        $this->assertSame($matcher, SkipPathMatcher::compile('/cloned-project', ['vendor/']));
+    }
+
     public function testCompileReturnsSameInstanceForSameBasePathAndSkipPaths(): void
     {
         $this->assertSame(

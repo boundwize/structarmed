@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\File;
 
 use Boundwize\StructArmed\Util\Path;
+use WeakReference;
 
 use function array_unique;
 use function array_values;
@@ -30,13 +31,13 @@ use function substr;
  * A glob pattern is matched against both the absolute path and the base-relative path,
  * and matching directories also skip their descendants.
  *
- * Instances are cached per (base path, skip paths) pair, ignoring skip path
+ * Live instances are shared per (base path, skip paths) pair, ignoring skip path
  * order and duplicates, and memoise per-path
  * results, since the same decision is requested for the same file by many rules.
  */
 final class SkipPathMatcher
 {
-    /** @var array<string, self> */
+    /** @var array<string, WeakReference<self>> */
     private static array $instances = [];
 
     private readonly string $normalisedBasePathWithSlash;
@@ -72,13 +73,22 @@ final class SkipPathMatcher
 
         $cacheKey = $basePath . "\0" . implode("\0", $skipPaths);
 
-        return self::$instances[$cacheKey] ??= new self($basePath, $skipPaths);
+        $instance = (self::$instances[$cacheKey] ?? null)?->get();
+
+        if ($instance !== null) {
+            return $instance;
+        }
+
+        $instance                   = new self($basePath, $skipPaths, $cacheKey);
+        self::$instances[$cacheKey] = WeakReference::create($instance);
+
+        return $instance;
     }
 
     /**
      * @param list<string> $skipPaths
      */
-    private function __construct(string $basePath, array $skipPaths)
+    private function __construct(string $basePath, array $skipPaths, private readonly string $cacheKey)
     {
         $normalisedBasePath                = Path::normalise($basePath, canonicalise: true);
         $this->normalisedBasePathWithSlash = $normalisedBasePath . '/';
@@ -115,6 +125,15 @@ final class SkipPathMatcher
         $this->pathPrefixesWithSlash = $pathPrefixesWithSlash;
         $this->patterns              = array_values(array_unique($patterns));
         $this->hasMatchers           = $pathPrefixesWithSlash !== [] || $this->patterns !== [];
+    }
+
+    public function __destruct()
+    {
+        // Release the key too, so completed analyses leave no registry entries.
+        // A clone must not remove the original instance's entry.
+        if ((self::$instances[$this->cacheKey] ?? null)?->get() === $this) {
+            unset(self::$instances[$this->cacheKey]);
+        }
     }
 
     /**
