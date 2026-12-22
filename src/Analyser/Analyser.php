@@ -14,11 +14,8 @@ use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Composer\Psr4PathResolver;
 use Boundwize\StructArmed\File\PhpFileCollector;
 use Boundwize\StructArmed\File\SkipPathMatcher;
-use Boundwize\StructArmed\LayerMatcher\AnonymousClassLayerMatcherInterface;
-use Boundwize\StructArmed\LayerMatcher\AnonymousFunctionLayerMatcherInterface;
-use Boundwize\StructArmed\LayerMatcher\FunctionLayerMatcherInterface;
-use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
 use Boundwize\StructArmed\LayerResolver\ChainLayerResolver;
+use Boundwize\StructArmed\LayerResolver\MatcherLayerResolver;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
 use Boundwize\StructArmed\Rule\AbstractLayerAwareRule;
 use Boundwize\StructArmed\Rule\AnonymousClassRuleInterface;
@@ -44,10 +41,8 @@ use Boundwize\StructArmed\Util\Path;
 use function array_change_key_case;
 use function array_combine;
 use function array_diff;
-use function array_diff_key;
 use function array_fill_keys;
 use function array_filter;
-use function array_flip;
 use function array_key_exists;
 use function array_keys;
 use function array_pop;
@@ -61,7 +56,6 @@ use function getcwd;
 use function in_array;
 use function is_dir;
 use function is_file;
-use function serialize;
 use function sprintf;
 use function str_contains;
 use function str_starts_with;
@@ -71,11 +65,6 @@ use function strtolower;
 use function substr;
 
 /**
- * @phpstan-import-type LayerMatcher from Architecture
- * @phpstan-type LayerMatcherNodeGroups list<array{
- *     list<ClassNode|FunctionNode|AnonymousClassNode|AnonymousFunctionNode>,
- *     class-string<LayerMatcher>
- * }>
  * @phpstan-type ClassDependencyMaps array{
  *     dependencies: array<string, list<string>>,
  *     inheritanceDependencies: array<string, array<string, string>>,
@@ -323,33 +312,20 @@ final readonly class Analyser
         // they are settled here on every run rather than in the node cache,
         // before anything below reads a layer.
         if ($hasLayerMatchers) {
-            // Keep the existing node arrays and select supported matchers once
-            // per kind, rather than copying every node into one combined list.
-            $matcherNodeGroups = [
-                [$classNodes, LayerMatcherInterface::class],
-                [$extractionResult->functionNodes, FunctionLayerMatcherInterface::class],
-                [$extractionResult->anonymousClassNodes, AnonymousClassLayerMatcherInterface::class],
-                [$extractionResult->anonymousFunctionNodes, AnonymousFunctionLayerMatcherInterface::class],
-            ];
-
-            // Exclusions go first: a layer matcher may put a node back in a
-            // layer of the same name.
-            if ($hasLayerExcludeMatchers) {
-                $excludedPatternLayers = $this->applyLayerExcludeMatchers(
-                    $matcherNodeGroups,
-                    $layerExcludeMatchers,
-                    $layerPatternExcludeMatchers,
-                    $layers,
-                    $layerPatterns,
-                    $layerExcludePaths
-                );
-            }
-
-            if ($layerMatchers !== []) {
-                $this->applyLayerMatchers($matcherNodeGroups, $layerMatchers);
-            }
-
-            unset($matcherNodeGroups);
+            $excludedPatternLayers = (new MatcherLayerResolver(
+                $layers,
+                $this->basePath,
+                $layerPatterns,
+                $layerExcludePaths,
+                $layerMatchers,
+                $layerExcludeMatchers,
+                $layerPatternExcludeMatchers,
+            ))->resolve(
+                $classNodes,
+                $extractionResult->functionNodes,
+                $extractionResult->anonymousClassNodes,
+                $extractionResult->anonymousFunctionNodes,
+            );
         }
 
         // Node rules may query resolved function calls.
@@ -1636,204 +1612,6 @@ final readonly class Analyser
 
             $users[] = $user;
         }
-    }
-
-    /**
-     * Put each node a layer matcher matches in that matcher's layer, ahead of
-     * the path-based and pattern-based layers it was collected with: the first
-     * matched layer, in registration order, becomes the primary layer.
-     *
-     * @param LayerMatcherNodeGroups $nodeGroups
-     * @param array<string, LayerMatcher> $layerMatchers
-     */
-    private function applyLayerMatchers(array $nodeGroups, array $layerMatchers): void
-    {
-        foreach ($nodeGroups as [$nodes, $matcherInterface]) {
-            $supportedMatchers = $this->matchersForNodeKind($layerMatchers, $matcherInterface);
-
-            if ($supportedMatchers === []) {
-                continue;
-            }
-
-            $this->applyNodeKindLayerMatchers($nodes, $supportedMatchers);
-        }
-    }
-
-    /**
-     * @param list<ClassNode|FunctionNode|AnonymousClassNode|AnonymousFunctionNode> $nodes Nodes of one kind
-     * @param array<string, LayerMatcher> $layerMatchers Matchers supporting that node kind
-     */
-    private function applyNodeKindLayerMatchers(array $nodes, array $layerMatchers): void
-    {
-        foreach ($nodes as $node) {
-            $layers = [];
-
-            foreach ($layerMatchers as $layerName => $layerMatcher) {
-                if ($layerMatcher->matches($node)) {
-                    // A numeric layer name is an int as an array key.
-                    $layers[] = (string) $layerName;
-                }
-            }
-
-            if ($layers === []) {
-                continue;
-            }
-
-            foreach ($node->layers as $layer) {
-                if (! in_array($layer, $layers, true)) {
-                    $layers[] = $layer;
-                }
-            }
-
-            $node->setLayers($layers[0], $layers);
-        }
-    }
-
-    /**
-     * Take each node out of the path-based and pattern-based layers whose
-     * exclude matcher matches it. The node's layers are resolved again
-     * without those layers, so the primary layer keeps the usual precedence,
-     * and a layer of the same name defined the other way still counts.
-     *
-     * @param LayerMatcherNodeGroups $nodeGroups
-     * @param array<string, list<LayerMatcher>> $layerExcludeMatchers
-     * @param array<string, list<LayerMatcher>> $layerPatternExcludeMatchers
-     * @param array<string, string|list<string>> $layers
-     * @param array<string, array<string, mixed>> $layerPatterns
-     * @phpstan-param array<string, array{
-     *     pattern: string|list<string>,
-     *     excludePattern: string|list<string|null>|null
-     * }> $layerPatterns
-     * @param array<string, list<string>> $layerExcludePaths
-     * @return array<string, list<string>> lowercase class name → pattern-based layers it was excluded from
-     */
-    private function applyLayerExcludeMatchers(
-        array $nodeGroups,
-        array $layerExcludeMatchers,
-        array $layerPatternExcludeMatchers,
-        array $layers,
-        array $layerPatterns,
-        array $layerExcludePaths,
-    ): array {
-        $layerResolvers        = [];
-        $excludedPatternLayers = [];
-
-        foreach ($nodeGroups as [$nodes, $matcherInterface]) {
-            $pathMatchers    = $this->excludeMatchersForNodeKind($layerExcludeMatchers, $matcherInterface);
-            $patternMatchers = $this->excludeMatchersForNodeKind($layerPatternExcludeMatchers, $matcherInterface);
-
-            if ($pathMatchers === [] && $patternMatchers === []) {
-                continue;
-            }
-
-            foreach ($nodes as $node) {
-                $excludedPaths    = $this->matchedLayers($node, $pathMatchers);
-                $excludedPatterns = $this->matchedLayers($node, $patternMatchers);
-
-                if ($excludedPaths === [] && $excludedPatterns === []) {
-                    continue;
-                }
-
-                // Nodes excluded from the same layers share one resolver.
-                $resolverKey   = serialize([$excludedPaths, $excludedPatterns]);
-                $layerResolver = $layerResolvers[$resolverKey] ??= ChainLayerResolver::fromLayerConfig(
-                    array_diff_key($layers, array_flip($excludedPaths)),
-                    $this->basePath,
-                    array_diff_key($layerPatterns, array_flip($excludedPatterns)),
-                    $layerExcludePaths
-                );
-
-                // The name the collector resolved the node's layers with.
-                $scopeName = match (true) {
-                    $node instanceof ClassNode => $node->className,
-                    $node instanceof FunctionNode => $node->functionName,
-                    default => $node->enclosingClassName ?? $node->enclosingFunctionName ?? '',
-                };
-
-                // With zero or one match, resolveAll() already determines the
-                // primary layer; resolve() only settles overlapping matches.
-                $remainingLayers = $layerResolver->resolveAll($scopeName, $node->file);
-
-                $node->setLayers(
-                    match (count($remainingLayers)) {
-                        0       => null,
-                        1       => $remainingLayers[0],
-                        default => $layerResolver->resolve($scopeName, $node->file),
-                    },
-                    $remainingLayers
-                );
-
-                if ($excludedPatterns !== [] && $node instanceof ClassNode) {
-                    $excludedPatternLayers[strtolower($node->className)] = $excludedPatterns;
-                }
-            }
-        }
-
-        return $excludedPatternLayers;
-    }
-
-    /**
-     * The layers of the node where one of the layer's matchers matches it. A
-     * node is in far fewer layers than there are matchers, so the node's
-     * layers drive the lookup.
-     *
-     * @param array<string, list<LayerMatcher>> $layerMatchers
-     * @return list<string>
-     */
-    private function matchedLayers(
-        ClassNode|FunctionNode|AnonymousClassNode|AnonymousFunctionNode $node,
-        array $layerMatchers,
-    ): array {
-        $matchedLayers = [];
-
-        foreach ($node->layers as $layer) {
-            foreach ($layerMatchers[$layer] ?? [] as $layerMatcher) {
-                if ($layerMatcher->matches($node)) {
-                    $matchedLayers[] = $layer;
-                    continue 2;
-                }
-            }
-        }
-
-        return $matchedLayers;
-    }
-
-    /**
-     * @param array<string, list<LayerMatcher>> $layerMatchers
-     * @param class-string<LayerMatcher> $matcherInterface
-     * @return array<string, list<LayerMatcher>>
-     */
-    private function excludeMatchersForNodeKind(array $layerMatchers, string $matcherInterface): array
-    {
-        $supportedMatchers = [];
-
-        foreach ($layerMatchers as $layerName => $layerNameMatchers) {
-            foreach ($layerNameMatchers as $layerNameMatcher) {
-                if ($layerNameMatcher instanceof $matcherInterface) {
-                    $supportedMatchers[$layerName][] = $layerNameMatcher;
-                }
-            }
-        }
-
-        return $supportedMatchers;
-    }
-
-    /**
-     * @param array<string, LayerMatcher> $layerMatchers
-     * @param class-string<LayerMatcher> $matcherInterface
-     * @return array<string, LayerMatcher>
-     */
-    private function matchersForNodeKind(array $layerMatchers, string $matcherInterface): array
-    {
-        $supportedMatchers = [];
-
-        foreach ($layerMatchers as $layerName => $layerMatcher) {
-            if ($layerMatcher instanceof $matcherInterface) {
-                $supportedMatchers[$layerName] = $layerMatcher;
-            }
-        }
-
-        return $supportedMatchers;
     }
 
     /**

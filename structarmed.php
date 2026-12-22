@@ -40,7 +40,7 @@ return Architecture::define()
         'Exception'     => [],
         'File'          => ['Util'],
         'LayerMatcher'  => ['Analyser'],
-        'LayerResolver' => ['Util'],
+        'LayerResolver' => ['Analyser', 'LayerMatcher', 'Util'],
         'PHPUnit'       => ['Analyser', 'Baseline', 'Cache', 'Config', 'Exception', 'Progress', 'Report', 'Rule'],
         'Preset'        => ['Core', 'Rule', 'Util'],
         'Progress'      => ['Cli'],

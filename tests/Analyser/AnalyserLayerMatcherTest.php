@@ -18,6 +18,7 @@ use Boundwize\StructArmed\LayerMatcher\FunctionLayerMatcherInterface;
 use Boundwize\StructArmed\LayerMatcher\LayerMatcherInterface;
 use Boundwize\StructArmed\LayerMatcher\Matchers\AncestorMatcher;
 use Boundwize\StructArmed\LayerMatcher\Matchers\AttributeMatcher;
+use Boundwize\StructArmed\LayerResolver\MatcherLayerResolver;
 use Boundwize\StructArmed\Preset\PresetInterface;
 use Boundwize\StructArmed\Rule\AnonymousClassRuleInterface;
 use Boundwize\StructArmed\Rule\AnonymousFunctionRuleInterface;
@@ -39,6 +40,7 @@ use function ksort;
 use function mkdir;
 
 #[CoversClass(Analyser::class)]
+#[CoversClass(MatcherLayerResolver::class)]
 #[CoversClass(Architecture::class)]
 #[CoversClass(ClassNode::class)]
 #[CoversClass(AncestorMatcher::class)]
