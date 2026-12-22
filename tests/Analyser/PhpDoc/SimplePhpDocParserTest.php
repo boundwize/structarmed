@@ -177,6 +177,26 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'multiline optional shape key colon' => ["array{\n *     owner?\n *         : User\n * }", ['User']];
         yield 'optional shape key named like its value' => ['array{User? : User}', ['User']];
         yield 'unqualified callable' => ['callable(User $user, Admin ...$admins): Result', ['User', 'Admin', 'Result']];
+        yield 'unnamed by-reference callable parameter' => [
+            'callable(User&, Admin): Result',
+            ['User', 'Admin', 'Result'],
+        ];
+        yield 'last unnamed by-reference callable parameter' => ['callable(User&): Result', ['User', 'Result']];
+        yield 'optional unnamed by-reference callable parameter' => ['callable(User&=): Result', ['User', 'Result']];
+        yield 'named by-reference callable parameter' => ['callable(User &$user): Result', ['User', 'Result']];
+        yield 'variadic by-reference callable parameter' => ['callable(User &...): Result', ['User', 'Result']];
+        yield 'nested by-reference callable parameters' => [
+            'callable(callable(User&): Admin&, Result&): void',
+            ['User', 'Admin', 'Result'],
+        ];
+        yield 'by-reference Closure parameter after whitespace' => [
+            '\Closure (User &, Admin): Result',
+            ['Closure', 'User', 'Admin', 'Result'],
+        ];
+        yield 'by-reference templated callable parameter' => [
+            'callable<T>(T&, User&): Result',
+            ['User', 'Result'],
+        ];
         yield 'optional relative callable parameter' => ['callable(User=): Result', ['User', 'Result']];
         yield 'variadic relative callable parameter' => ['callable(User...): Result', ['User', 'Result']];
         yield 'optional fully qualified callable parameter' => [
@@ -393,6 +413,14 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'class constant shape key' => ['array{\Acme\Key::ID: int}', ['Acme\Key']];
 
         // malformed or unsupported: nothing from the annotation
+        yield 'union operand missing before a comma' => ['array<User|, Admin>', []];
+        yield 'intersection operand missing before a comma' => ['array<User&, Admin>', []];
+        yield 'intersection operand missing inside a callable generic parameter' => [
+            'callable(array<User&, Admin>): Result',
+            [],
+        ];
+        yield 'intersection operand missing inside callable parentheses' => ['callable((User&), Admin): Result', []];
+        yield 'shape value missing before a comma' => ['array{user: , admin: Admin}', []];
         yield 'class constant name on the next line' => ["Status::\n * ACTIVE", []];
         yield 'class constant name on the next line in a generic' => ["list<Status::\n * ACTIVE>|User", []];
         yield 'class constant operator on the next line in a generic' => ["list<Status\n * ::ACTIVE>|User", []];
