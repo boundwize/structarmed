@@ -447,6 +447,8 @@ final readonly class SimplePhpDocParser
         $closers        = '';
         $depth          = 0;
         $expectsOperand = true;
+        // Mark callable parameter lists at each depth, including nested callables.
+        $parameterLists = '';
         // An operator waits for its operand: unlike after an opening
         // delimiter or a comma, a closing delimiter cannot come next.
         $requiresOperand = false;
@@ -509,6 +511,20 @@ final readonly class SimplePhpDocParser
                         break 2;
                     }
 
+                    // An unnamed callable parameter can end in `&`: it is
+                    // passed by reference, not an incomplete intersection.
+                    if (
+                        ! $expectsOperand
+                        && $depth > 0
+                        && $parameterLists[$depth - 1] === '1'
+                        && strspn($docblock, ',)', $operand, 1) === 1
+                    ) {
+                        $keyCandidate = null;
+                        $position++;
+
+                        continue 2;
+                    }
+
                     // no break
                 case '|':
                 case ',':
@@ -541,7 +557,8 @@ final readonly class SimplePhpDocParser
                         $signature = ! $expectsOperand;
                     }
 
-                    $closers[$depth] = self::CLOSERS[$char];
+                    $closers[$depth]        = self::CLOSERS[$char];
+                    $parameterLists[$depth] = $char === '(' && $operandEnd === $callableEnd ? '1' : '0';
                     $depth++;
 
                     if ($char === '<' && $operandEnd === $callableEnd) {
