@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Tests\Analyser\Capture;
 
+use App\foo;
 use Boundwize\StructArmed\Analyser\AnonymousClassNode;
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeCollector;
 use Boundwize\StructArmed\Analyser\Capture\CollectorState\ClassLikeAnalysis;
@@ -1103,7 +1104,7 @@ PHP;
 
                 foo('App\Value');
                 PHP,
-            ['?App\foo', 'App\Value', '!App\Value'],
+            ['?' . foo::class, 'App\Value', '!App\Value'],
             [],
         ];
 
@@ -1116,7 +1117,7 @@ PHP;
 
                 foo(...);
                 PHP,
-            ['?App\foo'],
+            ['?' . foo::class],
             [],
         ];
 
@@ -1127,7 +1128,7 @@ PHP;
 
                 foo(?);
                 PHP,
-            ['?App\foo'],
+            ['?' . foo::class],
             [],
         ];
 
@@ -1138,7 +1139,7 @@ PHP;
 
                 foo(first: ?);
                 PHP,
-            ['?App\foo'],
+            ['?' . foo::class],
             [],
         ];
 
@@ -1150,7 +1151,7 @@ PHP;
 
                 foo('App\Value', ?, 123);
                 PHP,
-            ['?App\foo', 'App\Value', '!App\Value'],
+            ['?' . foo::class, 'App\Value', '!App\Value'],
             [],
         ];
 
@@ -1161,7 +1162,7 @@ PHP;
 
                 foo(first: ?, second: 'App\Value');
                 PHP,
-            ['?App\foo', 'App\Value', '!App\Value'],
+            ['?' . foo::class, 'App\Value', '!App\Value'],
             [],
         ];
 
@@ -1172,7 +1173,7 @@ PHP;
 
                 foo('App\Value', ...);
                 PHP,
-            ['?App\foo', 'App\Value', '!App\Value'],
+            ['?' . foo::class, 'App\Value', '!App\Value'],
             [],
         ];
 
@@ -1183,7 +1184,7 @@ PHP;
 
                 foo(new Service(), ?);
                 PHP,
-            ['?App\foo', 'App\Service'],
+            ['?' . foo::class, 'App\Service'],
             ['App\Service'],
         ];
 
