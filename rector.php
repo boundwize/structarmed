@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Rector\Config\RectorConfig;
+use Rector\Php55\Rector\String_\StringClassNameToClassConstantRector;
 use Rector\TypeDeclarationDocblocks\Rector\Property\MergePhpstanDocTagIntoNativeRector;
 
 return RectorConfig::configure()
@@ -23,4 +24,8 @@ return RectorConfig::configure()
     ->withImportNames(removeUnusedImports: true)
     ->withSkip([
         MergePhpstanDocTagIntoNativeRector::class,
+        // incorrect case on purpose
+        StringClassNameToClassConstantRector::class => [
+            __DIR__ . '/tests/Analyser/Capture/AnalysisNodeCollectorTest.php'
+        ],
     ]);
