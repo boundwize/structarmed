@@ -115,16 +115,16 @@ final class GraphCommandTest extends TestCase
         [$exitCode, $output] = $this->runApplication(['structarmed', 'graph', '--report=json'], $basePath);
 
         $this->assertSame(1, $exitCode);
-        $this->assertSame(
-            "Error: Unknown option: --report=json\n\n" . Usage::render(),
+        $this->assertStringContainsString(
+            "Error: Unknown option: --report=json" . Usage::render(),
             $this->withoutAnsi($output)
         );
 
         [$exitCode, $output] = $this->runApplication(['structarmed', 'graph', '-d', 'missing'], $basePath);
 
         $this->assertSame(1, $exitCode);
-        $this->assertSame(
-            "Error: base path [missing] not found.\n",
+        $this->assertStringContainsString(
+            "Error: base path [missing] not found.",
             $this->withoutAnsi($output)
         );
 

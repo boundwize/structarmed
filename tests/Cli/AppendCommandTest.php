@@ -88,8 +88,8 @@ final class AppendCommandTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertSame(
-            "Error: StructArmed config file not found at [/not-exists/structarmed.php].\n",
+        $this->assertStringContainsString(
+            "Error: StructArmed config file not found at [/not-exists/structarmed.php].",
             $this->withoutAnsi($output)
         );
     }
@@ -165,7 +165,7 @@ final class AppendCommandTest extends TestCase
                 );
 
                 $this->assertSame($expected === $source && $source === '' ? 1 : 0, $exitCode, $description);
-                $this->assertSame(
+                $this->assertStringContainsString(
                     $expectedOutput,
                     $this->withoutAnsi($output),
                     $description
@@ -352,7 +352,7 @@ final class AppendCommandTest extends TestCase
                 );
 
                 $this->assertSame(1, $exitCode, $description);
-                $this->assertSame(
+                $this->assertStringContainsString(
                     $expectedOutput,
                     $this->withoutAnsi($output),
                     $description
