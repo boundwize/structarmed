@@ -2903,7 +2903,7 @@ PHP);
             $this->assertIsString($baseline);
             $this->assertStringContainsString("'rule' => 'source.class_name_must_have_suffix'", $baseline);
             $this->assertStringContainsString(
-                '\'message\' => \'Class [' . Foo::class . '] must have suffix [Service]\'',
+                "'message' => 'Class [" . Foo::class . "] must have suffix [Service]'",
                 $baseline
             );
             $this->assertStringNotContainsString('source.must_declare_method_visibility', $baseline);
