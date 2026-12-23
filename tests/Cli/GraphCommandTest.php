@@ -116,7 +116,7 @@ final class GraphCommandTest extends TestCase
 
         $this->assertSame(1, $exitCode);
         $this->assertStringContainsString(
-            "Error: Unknown option: --report=json" . Usage::render(),
+            "Error: Unknown option: --report=json\n\n" . Usage::render(),
             $this->withoutAnsi($output)
         );
 
