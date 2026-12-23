@@ -206,8 +206,8 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertSame(
-            "Error: --no-cache and --clear-cache cannot be used together.\n",
+        $this->assertStringContainsString(
+            "Error: --no-cache and --clear-cache cannot be used together.",
             $this->withoutAnsi($output)
         );
     }

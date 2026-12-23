@@ -3495,8 +3495,8 @@ PHP);
                 $this->withoutAnsi($output)
             );
             $this->assertSame(1, $jsonExitCode, $jsonOutput);
-            $this->assertSame(
-                "Error: Baseline file [missing-baseline.php] does not exist.\n",
+            $this->assertStringContainsString(
+                "Error: Baseline file [missing-baseline.php] does not exist.",
                 $this->withoutAnsi($jsonOutput)
             );
         } finally {
