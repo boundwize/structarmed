@@ -46,11 +46,7 @@ final class InitCommand
                 continue;
             }
 
-            echo ErrorLine::render(
-                message: sprintf("Unknown option: %s", $argument),
-                printHelp: true,
-                newLine: true,
-            );
+            echo ErrorLine::render(sprintf('Unknown option: %s', $argument), printHelp: true);
 
             return 1;
         }
@@ -58,11 +54,7 @@ final class InitCommand
         $presetConfig = $this->presetConfig($preset);
 
         if ($presetConfig === null) {
-            echo ErrorLine::render(
-                message: sprintf("Invalid preset: %s", $preset),
-                printHelp: true,
-                newLine: true,
-            );
+            echo ErrorLine::render(sprintf('Invalid preset: %s', $preset), printHelp: true);
 
             return 1;
         }

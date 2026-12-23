@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Cli;
 
 use Boundwize\StructArmed\Analyser\Parallel\AnalysisNodeWorker;
+use Boundwize\StructArmed\Report\ErrorLine;
 use Boundwize\StructArmed\Util\Path;
 use Boundwize\StructArmed\Version;
 
@@ -95,8 +96,7 @@ final readonly class StructArmedApplication
             return (new AnalyseCommand())->run($arguments, $basePath);
         }
 
-        echo sprintf("Unknown command: %s\n\n", $command);
-        echo Usage::render();
+        echo ErrorLine::render(sprintf('Unknown command: %s', $command), printHelp: true);
 
         return 1;
     }

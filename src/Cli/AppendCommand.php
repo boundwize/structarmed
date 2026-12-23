@@ -87,11 +87,7 @@ final class AppendCommand
                 continue;
             }
 
-            echo ErrorLine::render(
-                message: sprintf("Unknown option: %s", $argument),
-                printHelp: true,
-                newLine: true,
-            );
+            echo ErrorLine::render(sprintf('Unknown option: %s', $argument), printHelp: true);
 
             return 1;
         }
@@ -99,11 +95,7 @@ final class AppendCommand
         $preset = strtolower($options['--preset'] ?? '');
 
         if ($preset !== 'all' && ! in_array($preset, PresetName::ALL, true)) {
-            echo ErrorLine::render(
-                message: sprintf("Invalid preset: %s", $preset),
-                printHelp: true,
-                newLine: true,
-            );
+            echo ErrorLine::render(sprintf('Invalid preset: %s', $preset), printHelp: true);
 
             return 1;
         }
@@ -111,19 +103,13 @@ final class AppendCommand
         try {
             $configFile = $options['--config'] ?? ConfigLoader::discover($basePath);
         } catch (RuntimeException $runtimeException) {
-            echo ErrorLine::render(
-                message: $runtimeException->getMessage(),
-                newLine: true,
-            );
+            echo ErrorLine::render($runtimeException->getMessage());
 
             return 1;
         }
 
         if (! is_file($configFile)) {
-            echo ErrorLine::render(
-                message: sprintf("StructArmed config file not found at [%s].", $configFile),
-                newLine: true,
-            );
+            echo ErrorLine::render(sprintf('StructArmed config file not found at [%s].', $configFile));
 
             return 1;
         }
@@ -136,10 +122,7 @@ final class AppendCommand
         try {
             $stmts = (new NodeTraverser($nameResolver))->traverse($parser->parse($content) ?? []);
         } catch (Error $error) {
-            echo ErrorLine::render(
-                message: sprintf("could not parse %s: %s.", basename($configFile), $error->getMessage()),
-                newLine: true,
-            );
+            echo ErrorLine::render(sprintf('could not parse %s: %s.', basename($configFile), $error->getMessage()));
 
             return 1;
         }
@@ -167,10 +150,7 @@ final class AppendCommand
         try {
             [$node, $variable] = $this->appendTarget($stmts);
         } catch (RuntimeException $runtimeException) {
-            echo ErrorLine::render(
-                message: sprintf("%s in %s.", $runtimeException->getMessage(), basename($configFile)),
-                newLine: true,
-            );
+            echo ErrorLine::render(sprintf('%s in %s.', $runtimeException->getMessage(), basename($configFile)));
 
             return 1;
         }

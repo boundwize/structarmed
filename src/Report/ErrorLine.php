@@ -9,6 +9,8 @@ use Boundwize\StructArmed\Cli\Usage;
 
 use function sprintf;
 
+use const PHP_EOL;
+
 /**
  * An error line printed next to a report, its background label red when colors are supported,
  * or as the caller decides with $useColor.
@@ -21,21 +23,15 @@ final class ErrorLine
         string $message,
         ?bool $useColor = null,
         bool $printHelp = false,
-        bool $newLine = false
     ): string {
         $rendered = sprintf(
             '%s %s',
             ColorSupport::wrap('Error:', '41', $useColor ?? ColorSupport::detect()),
             $message,
-        );
-
-        if ($newLine) {
-            $rendered .= ReportLine::newLine();
-        }
+        ) . PHP_EOL;
 
         if ($printHelp) {
-            $rendered .= ReportLine::newLine();
-            $rendered .= Usage::render();
+            $rendered .= PHP_EOL . Usage::render();
         }
 
         return $rendered;

@@ -44,11 +44,7 @@ final readonly class ClearCacheCommand
                 continue;
             }
 
-            echo ErrorLine::render(
-                message: sprintf("Unknown option: %s", $argument),
-                printHelp: true,
-                newLine: true,
-            );
+            echo ErrorLine::render(sprintf('Unknown option: %s', $argument), printHelp: true);
 
             return 1;
         }
@@ -59,10 +55,7 @@ final readonly class ClearCacheCommand
             $basePath = Path::normalise(Path::resolve($options['basepath'], $workingDirectory), canonicalise: true);
 
             if (! is_dir($basePath)) {
-                echo ErrorLine::render(
-                    message: sprintf("base path [%s] not found.", $options['basepath']),
-                    newLine: true,
-                );
+                echo ErrorLine::render(sprintf('base path [%s] not found.', $options['basepath']));
 
                 return 1;
             }
@@ -84,10 +77,7 @@ final readonly class ClearCacheCommand
                 $cacheDirectory = ConfigLoader::load($configFile)->getCacheDirectory();
             } catch (RuntimeException | InvalidArgumentException $exception) {
                 // the config file was found but is invalid, so its cache directory is unknown
-                echo ErrorLine::render(
-                    message: $exception->getMessage(),
-                    newLine: true,
-                );
+                echo ErrorLine::render($exception->getMessage());
 
                 return 1;
             }
@@ -96,10 +86,7 @@ final readonly class ClearCacheCommand
         try {
             (new AnalysisResultCache($basePath, new FileHashProvider(), $cacheDirectory))->clear();
         } catch (UnexpectedValueException $unexpectedValueException) {
-            echo ErrorLine::render(
-                message: $unexpectedValueException->getMessage(),
-                newLine: true,
-            );
+            echo ErrorLine::render($unexpectedValueException->getMessage());
 
             return 1;
         }

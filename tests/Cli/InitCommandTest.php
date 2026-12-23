@@ -30,8 +30,6 @@ use const PHP_BINARY;
 
 final class InitCommandTest extends TestCase
 {
-    use ColorTestCaseTrait;
-
     /**
      * @return iterable<string, array{list<string>, string}>
      */

@@ -20,6 +20,8 @@ use function ob_get_contents;
 use function ob_start;
 use function sprintf;
 
+use const PHP_EOL;
+
 #[CoversClass(AnalyseCommand::class)]
 #[CoversClass(ClearCacheCommand::class)]
 #[CoversClass(HelpCommand::class)]
@@ -92,8 +94,8 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         [$exitCode, $output] = $this->runApplication(['structarmed', 'unknown']);
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString(
-            'Unknown command: unknown',
+        $this->assertSame(
+            'Error: Unknown command: unknown' . PHP_EOL . PHP_EOL . Usage::render(),
             $this->withoutAnsi($output)
         );
     }
@@ -206,8 +208,8 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString(
-            "Error: --no-cache and --clear-cache cannot be used together.",
+        $this->assertSame(
+            'Error: --no-cache and --clear-cache cannot be used together.' . PHP_EOL,
             $this->withoutAnsi($output)
         );
     }
@@ -217,7 +219,10 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         [$exitCode, $output] = $this->runApplication(['structarmed', 'analyse', '--bad-option'], self::BASE_PATH);
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString('Unknown option: --bad-option', $output);
+        $this->assertSame(
+            'Error: Unknown option: --bad-option' . PHP_EOL . PHP_EOL . Usage::render(),
+            $this->withoutAnsi($output)
+        );
     }
 
     public function testAnalyseCommandRejectsMissingScanPath(): void

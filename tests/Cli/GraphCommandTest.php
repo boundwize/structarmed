@@ -14,7 +14,6 @@ use PHPUnit\Framework\TestCase;
 use function file_put_contents;
 use function ob_get_clean;
 use function ob_start;
-use function str_replace;
 
 use const PHP_EOL;
 
@@ -118,20 +117,16 @@ final class GraphCommandTest extends TestCase
         [$exitCode, $output] = $this->runApplication(['structarmed', 'graph', '--report=json'], $basePath);
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString(
-            str_replace(
-                "\n",
-                PHP_EOL,
-                "Error: Unknown option: --report=json\n\n" . Usage::render()
-            ),
+        $this->assertSame(
+            'Error: Unknown option: --report=json' . PHP_EOL . PHP_EOL . Usage::render(),
             $this->withoutAnsi($output)
         );
 
         [$exitCode, $output] = $this->runApplication(['structarmed', 'graph', '-d', 'missing'], $basePath);
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString(
-            "Error: base path [missing] not found.",
+        $this->assertSame(
+            'Error: base path [missing] not found.' . PHP_EOL,
             $this->withoutAnsi($output)
         );
 

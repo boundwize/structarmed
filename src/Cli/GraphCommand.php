@@ -54,11 +54,7 @@ final readonly class GraphCommand
                 continue;
             }
 
-            echo ErrorLine::render(
-                message: sprintf("Unknown option: %s", $argument),
-                printHelp: true,
-                newLine: true,
-            );
+            echo ErrorLine::render(sprintf('Unknown option: %s', $argument), printHelp: true);
 
             return 1;
         }
@@ -69,10 +65,7 @@ final readonly class GraphCommand
             $basePath = Path::normalise(Path::resolve($options['basepath'], $workingDirectory), canonicalise: true);
 
             if (! is_dir($basePath)) {
-                echo ErrorLine::render(
-                    message: sprintf("base path [%s] not found.", $options['basepath']),
-                    newLine: true,
-                );
+                echo ErrorLine::render(sprintf('base path [%s] not found.', $options['basepath']));
 
                 return 1;
             }
@@ -83,10 +76,7 @@ final readonly class GraphCommand
                 $options['config'] ?? ConfigLoader::discover($workingDirectory, $basePath)
             );
         } catch (RuntimeException | InvalidArgumentException $exception) {
-            echo ErrorLine::render(
-                message: $exception->getMessage(),
-                newLine: true,
-            );
+            echo ErrorLine::render($exception->getMessage());
 
             return 1;
         }

@@ -189,8 +189,8 @@ PHP);
                 [$exitCode, $output] = $this->runApplication(['structarmed', ...$arguments], $basePath);
 
                 $this->assertSame(1, $exitCode, $output);
-                $this->assertStringContainsString(
-                    'Error: Failed to read directory [' . $cacheDirectory . '].',
+                $this->assertSame(
+                    'Error: Failed to read directory [' . $cacheDirectory . '].' . PHP_EOL,
                     $this->withoutAnsi($output)
                 );
             }
@@ -1114,8 +1114,8 @@ PHP);
             );
 
             $this->assertSame(1, $exitCode, $output);
-            $this->assertStringContainsString(
-                "Error: --no-cache and --clear-cache cannot be used together.",
+            $this->assertSame(
+                'Error: --no-cache and --clear-cache cannot be used together.' . PHP_EOL,
                 $this->withoutAnsi($output)
             );
             $this->assertFileExists($cacheDirectory . '/_metadata.json');
@@ -3304,29 +3304,29 @@ PHP);
             [$notConfiguredExitCode, $notConfiguredOutput] = $this->runApplication($analyse, $basePath);
 
             $this->assertSame(1, $generateExitCode);
-            $this->assertStringContainsString(
-                "Error: --prune-baseline and --generate-baseline cannot be used together.",
+            $this->assertSame(
+                'Error: --prune-baseline and --generate-baseline cannot be used together.' . PHP_EOL,
                 $this->withoutAnsi($generateOutput)
             );
             $this->assertSame(1, $narrowedExitCode);
-            $this->assertStringContainsString(
-                "Error: --prune-baseline needs a full analysis, it cannot be used with paths.",
+            $this->assertSame(
+                'Error: --prune-baseline needs a full analysis, it cannot be used with paths.' . PHP_EOL,
                 $this->withoutAnsi($narrowedOutput)
             );
             $this->assertSame(1, $readOnlyExitCode);
-            $this->assertStringContainsString(
-                'Error: Could not write baseline file [structarmed-baseline.php].',
+            $this->assertSame(
+                'Error: Could not write baseline file [structarmed-baseline.php].' . PHP_EOL,
                 $this->withoutAnsi($readOnlyOutput)
             );
             $this->assertSame($baseline, $untouchedBaseline);
             $this->assertSame(1, $missingExitCode);
-            $this->assertStringContainsString(
-                "Error: Baseline file [structarmed-baseline.php] does not exist.",
+            $this->assertSame(
+                'Error: Baseline file [structarmed-baseline.php] does not exist.' . PHP_EOL,
                 $this->withoutAnsi($missingOutput)
             );
             $this->assertSame(1, $notConfiguredExitCode);
-            $this->assertStringContainsString(
-                "Error: --prune-baseline needs a baseline configured with ->baseline().",
+            $this->assertSame(
+                'Error: --prune-baseline needs a baseline configured with ->baseline().' . PHP_EOL,
                 $this->withoutAnsi($notConfiguredOutput)
             );
         } finally {
@@ -3495,8 +3495,8 @@ PHP);
                 $this->withoutAnsi($output)
             );
             $this->assertSame(1, $jsonExitCode, $jsonOutput);
-            $this->assertStringContainsString(
-                "Error: Baseline file [missing-baseline.php] does not exist.",
+            $this->assertSame(
+                'Error: Baseline file [missing-baseline.php] does not exist.' . PHP_EOL,
                 $this->withoutAnsi($jsonOutput)
             );
         } finally {
