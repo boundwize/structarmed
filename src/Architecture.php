@@ -135,6 +135,13 @@ final class Architecture
     private array $classViolationSkips = [];
 
     /**
+     * Per-function violation skips: function name → list of dependency names to ignore.
+     *
+     * @var array<string, list<string>>
+     */
+    private array $functionViolationSkips = [];
+
+    /**
      * Path globs that are excluded from ruleset evaluation only.
      * Files matching these globs are still scanned for all other rules (e.g. PSR4).
      *
@@ -371,6 +378,24 @@ final class Architecture
     {
         foreach ((array) $dependencies as $dep) {
             $this->classViolationSkips[$className][] = $dep;
+        }
+
+        return $this;
+    }
+
+    /**
+     * Skip specific function-level dependency violations.
+     *
+     * The named function counterpart of {@see skipClassViolation()}: a class and a
+     * function may share one fully-qualified name, so each has its own skips.
+     *
+     * @param string              $functionName  Fully-qualified name of the violating function.
+     * @param string|list<string> $dependencies  One or more FQN dependency names to ignore.
+     */
+    public function skipFunctionViolation(string $functionName, string|array $dependencies): self
+    {
+        foreach ((array) $dependencies as $dep) {
+            $this->functionViolationSkips[$functionName][] = $dep;
         }
 
         return $this;
@@ -646,6 +671,14 @@ final class Architecture
     public function getClassViolationSkips(): array
     {
         return $this->classViolationSkips;
+    }
+
+    /**
+     * @return array<string, list<string>>
+     */
+    public function getFunctionViolationSkips(): array
+    {
+        return $this->functionViolationSkips;
     }
 
     /**

@@ -398,14 +398,15 @@ Same-layer dependencies are always allowed regardless of the ruleset.
 
 ### What A Ruleset Checks
 
-A ruleset checks the dependencies recorded for each named class-like: a class, interface, trait, or enum. The ruleset entry for its primary layer determines which dependencies are allowed. This holds however the layer is defined: by path, by name, or by a matcher.
+A ruleset checks the dependencies recorded for each named class-like (a class, interface, trait, or enum) and for each named function. The ruleset entry for its primary layer determines which dependencies are allowed. This holds however the layer is defined: by path, by name, or by a matcher.
 
 | Code whose primary layer the ruleset restricts | Checked |
 |---|---|
 | A class, interface, trait, or enum | Yes |
 | A closure, arrow function, or anonymous class declared inside one of those | Its dependencies are checked as part of the enclosing class, using that class's primary layer |
-| A named function | Not independently; if declared inside a class method, its dependencies are checked as part of the enclosing class, using that class's primary layer |
-| A closure, arrow function, or anonymous class declared outside any named class-like, such as in a function or at file level | No |
+| A named function | Yes, using the function's own primary layer; if declared inside a class method, its dependencies are also checked as part of the enclosing class |
+| A closure, arrow function, or anonymous class declared inside a named function | Its dependencies are checked as part of the enclosing function, using that function's primary layer |
+| A closure, arrow function, or anonymous class declared at file level | No |
 
 Dependency targets do not have to be scanned class-likes. An unscanned dependency can resolve to a layer through `layerPattern()`. Recorded function calls and constant references, including imported functions and constants, can also break the ruleset when their names match a layer pattern. Their declaration files are not used to resolve path-based dependency layers. Dependencies that resolve to no layer are allowed.
 
@@ -431,14 +432,19 @@ final class Invoice
     }
 }
 
-// Not checked: a named function.
+// Violation, reported for the function send_invoice().
 function send_invoice(): void
 {
     new Mailer();
 }
+
+// Not checked: a closure at file level.
+$send = static fn () => new Mailer();
 ```
 
-To constrain functions, closures, and anonymous classes on their own, register a rule that receives them. See [Analysing Functions, Closures, And Anonymous Classes](../custom-rules-and-presets/#analysing-functions-closures-and-anonymous-classes).
+A named function has no record of whether it uses a name as a class or as a function or constant, so a dependency that has the name of a scanned class, in any letter case, is checked as that class.
+
+To constrain closures and anonymous classes on their own, or functions beyond their dependencies, register a rule that receives them. See [Analysing Functions, Closures, And Anonymous Classes](../custom-rules-and-presets/#analysing-functions-closures-and-anonymous-classes).
 
 ### Dependencies Named Only In Docblocks
 
@@ -503,6 +509,14 @@ When a specific class-to-class dependency is a known exception, suppress it with
 ```
 
 The first argument is the fully-qualified violating class name. The second argument is one or more dependency FQNs to ignore for that class.
+
+`skipClassViolation()` does not apply to named functions: a class and a function can share one fully-qualified name. Use `skipFunctionViolation()` for a function, with the same arguments:
+
+```php
+->skipFunctionViolation('App\\Billing\\send_invoice', 'App\\Infrastructure\\Mailer')
+```
+
+Both match the violating name and the dependency names exactly as written, including letter case.
 
 ### Excluding Paths From Ruleset Checks Only
 

@@ -590,6 +590,23 @@ final class ArchitectureTest extends TestCase
         $this->assertSame(['App\\Bar'], $skips['App\\Qux']);
     }
 
+    public function testSkipFunctionViolationAccumulatesAcrossCalls(): void
+    {
+        $architecture = Architecture::define()
+            ->skipFunctionViolation('App\\send_invoice', 'App\\Bar')
+            ->skipFunctionViolation('App\\send_invoice', ['App\\Baz', 'App\\qux'])
+            ->skipFunctionViolation('App\\send_mail', 'App\\Bar');
+
+        $this->assertSame(
+            [
+                'App\\send_invoice' => ['App\\Bar', 'App\\Baz', 'App\\qux'],
+                'App\\send_mail'    => ['App\\Bar'],
+            ],
+            $architecture->getFunctionViolationSkips()
+        );
+        $this->assertSame([], $architecture->getClassViolationSkips());
+    }
+
     public function testSkipPathsForRulesetAcceptsStringAndArray(): void
     {
         $architecture = Architecture::define()

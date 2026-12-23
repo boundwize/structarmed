@@ -7017,6 +7017,187 @@ PHP;
         $this->assertSame([], $ruleViolationCollection->forRule('ruleset.Admin'));
     }
 
+    public function testAnalyserRulesetChecksNamedFunctionDependencies(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/Infrastructure/Mailer.php'      => <<<'PHP'
+                <?php
+
+                namespace App\Infrastructure;
+
+                final class Mailer
+                {
+                }
+
+                function send_mail(): void
+                {
+                }
+
+                PHP,
+            'src/Shared/Clock.php'               => <<<'PHP'
+                <?php
+
+                namespace App\Shared;
+
+                final class Clock
+                {
+                }
+
+                function now(): int
+                {
+                    return 1;
+                }
+
+                PHP,
+            'src/Domain/Invoice.php'             => <<<'PHP'
+                <?php
+
+                namespace App\Domain;
+
+                use App\Shared\Clock;
+
+                final class Invoice
+                {
+                    public function __construct(public Clock $clock)
+                    {
+                    }
+                }
+
+                PHP,
+            'src/Domain/functions.php'           => <<<'PHP'
+                <?php
+
+                namespace App\Domain;
+
+                use App\Infrastructure\Mailer;
+                use App\Shared\Clock;
+
+                use function App\Infrastructure\send_mail;
+                use function App\Shared\now;
+
+                function allowed(Clock $clock, Invoice $invoice): int
+                {
+                    return now() + \strlen(\Vendor\Package::class);
+                }
+
+                function direct(): void
+                {
+                    new Mailer();
+                }
+
+                function miscased(): void
+                {
+                    new \App\Infrastructure\MAILER();
+                }
+
+                function call(): void
+                {
+                    send_mail();
+                }
+
+                function nested(): callable
+                {
+                    return static fn (): object => new class {
+                        public function mailer(): Mailer
+                        {
+                            return new Mailer();
+                        }
+                    };
+                }
+
+                function skipped(): void
+                {
+                    new Mailer();
+                }
+
+                PHP,
+            'src/Domain/Legacy/functions.php'    => <<<'PHP'
+                <?php
+
+                namespace App\Domain\Legacy;
+
+                function legacy(): void
+                {
+                    new \App\Infrastructure\Mailer();
+                }
+
+                PHP,
+            'src/Domain/Generated/functions.php' => <<<'PHP'
+                <?php
+
+                namespace App\Domain\Generated;
+
+                function generated(): void
+                {
+                    new \App\Infrastructure\Mailer();
+                }
+
+                PHP,
+            'src/Shared/functions.php'           => <<<'PHP'
+                <?php
+
+                namespace App\Shared;
+
+                function unrestricted(): void
+                {
+                    new \App\Infrastructure\Mailer();
+                }
+
+                PHP,
+            'src/Other/functions.php'            => <<<'PHP'
+                <?php
+
+                namespace App\Other;
+
+                function layerless(): void
+                {
+                    new \App\Infrastructure\Mailer();
+                }
+
+                PHP,
+        ]);
+
+        $architecture = Architecture::define()
+            ->layerPattern('Domain', '/^App\\\\Domain\\\\/')
+            ->layerPattern('Shared', '/^App\\\\Shared\\\\/')
+            ->layerPattern('Infrastructure', '/^App\\\\Infrastructure\\\\/')
+            ->ruleset(['Domain' => ['Shared']])
+            ->skipPath('*Generated*')
+            ->skipPathsForRuleset(['*Legacy*'])
+            // a class of that name is not the function
+            ->skipClassViolation('App\\Domain\\direct', 'App\\Infrastructure\\Mailer')
+            ->skipFunctionViolation('App\\Domain\\skipped', 'App\\Infrastructure\\Mailer');
+
+        $ruleViolationCollection = (new Analyser($basePath))->analyse(
+            $architecture,
+            ['src/'],
+            null,
+            AnalyserOptions::sequential()
+        );
+
+        $violations = $ruleViolationCollection->forRule('ruleset.Domain');
+        $messages   = array_map(
+            static fn (RuleViolation $ruleViolation): string => $ruleViolation->message,
+            $violations
+        );
+
+        $this->assertSame([
+            'Function [App\Domain\direct()] in layer [Domain] must not depend on'
+                . ' [App\Infrastructure\Mailer] which belongs to layer [Infrastructure]',
+            'Function [App\Domain\miscased()] in layer [Domain] must not depend on'
+                . ' [App\Infrastructure\MAILER] which belongs to layer [Infrastructure]',
+            'Function [App\Domain\call()] in layer [Domain] must not depend on'
+                . ' [App\Infrastructure\send_mail] which belongs to layer [Infrastructure]',
+            'Function [App\Domain\nested()] in layer [Domain] must not depend on'
+                . ' [App\Infrastructure\Mailer] which belongs to layer [Infrastructure]',
+        ], $messages);
+        $this->assertCount(4, $ruleViolationCollection);
+        $this->assertSame('App\Domain\direct', $violations[0]->functionName);
+        $this->assertSame('App\Domain\direct', $violations[0]->className);
+        $this->assertSame('Domain', $violations[0]->layer);
+        $this->assertSame(16, $violations[0]->line);
+    }
+
     public function testAnalyserRulesetChecksSharedSecondaryLayerDependencyPerLayer(): void
     {
         $basePath = $this->makeTempProject([
