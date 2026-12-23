@@ -241,12 +241,26 @@ final readonly class SimplePhpDocParser
 
     /**
      * The opening of an HTML tag at the scan position: a `<br>`, `<hr>` or
-     * `<wbr>`, which have no closing tag, or a name, then `/>`, an attribute,
-     * or `>`. Only that bare `>` is captured, as it alone can still be a
-     * generic argument: `<User>`.
+     * `<wbr>`, which have no closing tag, an element of prose, which is often
+     * left open, or a name, then `/>`, an attribute, or `>`. Only that bare
+     * `>` is captured, as it alone can still be a generic argument: `<User>`.
+     *
+     * The elements of prose only match in lowercase: `<P>`, `<B>` and `<I>`
+     * can be templates, and any other lowercase name can be a class.
      */
     private const HTML_TAG_PATTERN = <<<'REGEX'
-        ~\G<(?:(?:br|hr|wbr)>|([a-z][a-z0-9-]*)(?:[ \t]*/>|[ \t]+[a-z_:][\w:.-]*[ \t]*=|(>)))~i
+        ~
+        \G <
+        (?:
+            (?: br | hr | wbr ) >
+            |
+            (?-i: p | b | i | u | em | strong | code | pre | tt | kbd | blockquote
+                | ul | ol | li | dl | dt | dd | tr | th | td | h[1-6] ) >
+            |
+            ([a-z][a-z0-9-]*)                                # 1: name
+            (?: [ \t]* /> | [ \t]+ [a-z_:][\w:.-]* [ \t]* = | (>) ) # 2: bare `>`
+        )
+        ~ix
         REGEX;
 
     /**
@@ -849,23 +863,15 @@ final readonly class SimplePhpDocParser
 
         $position += strlen($tag[0]);
 
-        // `<br>`, `<br/>` or `<a href=...>`: none can be a generic argument.
+        // `<br>`, `<p>`, `<br/>` or `<a href=...>`: none can be a generic argument.
         if (! isset($tag[2])) {
             return true;
         }
 
-        // A lowercase `<p>` is HTML even when left open: only a keyword is
-        // written so as a generic argument (`list <int>`).
-        $name = $tag[1];
-
-        if (strtolower($name) === $name && ! isset(self::KEYWORDS[$name])) {
-            return true;
-        }
-
-        // `<P>` is HTML only with its `</p>` in the same annotation, in any
-        // letter case: `<User>` is a generic argument.
+        // Any other tag is HTML only with its closing tag in the same
+        // annotation, in any letter case: `<User>` is a generic argument.
         $annotation = substr($docblock, $position, $limit - $position);
-        $closingTag = '</' . $name . '>';
+        $closingTag = '</' . $tag[1] . '>';
 
         return stripos($annotation, $closingTag) !== false;
     }

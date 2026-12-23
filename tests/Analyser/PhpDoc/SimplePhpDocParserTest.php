@@ -91,7 +91,9 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'HTML heading left open' => ['User <h2>Details', ['User']];
         yield 'uppercase tag left open is a generic argument' => ['Collection <T>', ['Collection', 'T']];
         yield 'lowercase keyword is a generic argument' => ['list <int>|User', ['User']];
-        yield 'lowercase name is not a generic argument' => ['Collection <user>', ['Collection']];
+        yield 'lowercase name is a generic argument' => ['Collection <user>', ['Collection', 'user']];
+        yield 'template named like an HTML element' => ['Collection <P>|User', ['Collection', 'P', 'User']];
+        yield 'name that starts like an HTML element' => ['Collection <page>', ['Collection', 'page']];
         yield 'closing tag of a later annotation' => [
             "Collection <User>\n * @return string Details</User>",
             ['Collection', 'User'],
