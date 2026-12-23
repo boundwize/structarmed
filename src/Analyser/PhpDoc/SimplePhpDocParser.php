@@ -239,6 +239,15 @@ final readonly class SimplePhpDocParser
         REGEX;
 
     /**
+     * The opening of an HTML tag at the scan position: its name, then `/>`,
+     * an attribute, or `>`. Only the bare `>` is captured, as it alone still
+     * needs its closing tag: `<User>` is a generic argument.
+     */
+    private const HTML_TAG_PATTERN = <<<'REGEX'
+        ~\G<([a-z][a-z0-9-]*)(?:[ \t]*/>|[ \t]+[a-z_:][\w:.-]*[ \t]*=|(>))~i
+        REGEX;
+
+    /**
      * The types a signature can follow after whitespace, in lowercase:
      * `Closure (User): Result`. `\Closure` is one too.
      */
@@ -832,9 +841,7 @@ final readonly class SimplePhpDocParser
 
     private function isHtmlDescription(string $docblock, int $position, int $limit): bool
     {
-        // A tag name, then `/>`, an attribute, or `>`.
-        $pattern = '~\G<([a-z][a-z0-9-]*)(?:[ \t]*/>|[ \t]+[a-z_:][\w:.-]*[ \t]*=|(>))~i';
-        if (preg_match($pattern, $docblock, $tag, 0, $position) !== 1) {
+        if (preg_match(self::HTML_TAG_PATTERN, $docblock, $tag, 0, $position) !== 1) {
             return false;
         }
 
