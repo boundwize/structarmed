@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Cli;
 
 use Boundwize\StructArmed\Config\ConfigLoader;
+use Boundwize\StructArmed\Report\ErrorLine;
 use RuntimeException;
 
 use function array_map;
@@ -45,8 +46,7 @@ final class InitCommand
                 continue;
             }
 
-            echo sprintf("Unknown option: %s\n\n", $argument);
-            echo Usage::render();
+            echo ErrorLine::render(sprintf('Unknown option: %s', $argument), printHelp: true);
 
             return 1;
         }
@@ -54,8 +54,7 @@ final class InitCommand
         $presetConfig = $this->presetConfig($preset);
 
         if ($presetConfig === null) {
-            echo sprintf("Invalid preset: %s\n\n", $preset);
-            echo Usage::render();
+            echo ErrorLine::render(sprintf('Invalid preset: %s', $preset), printHelp: true);
 
             return 1;
         }

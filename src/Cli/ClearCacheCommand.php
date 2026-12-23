@@ -7,6 +7,7 @@ namespace Boundwize\StructArmed\Cli;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\FileHashProvider;
 use Boundwize\StructArmed\Config\ConfigLoader;
+use Boundwize\StructArmed\Report\ErrorLine;
 use Boundwize\StructArmed\Util\Path;
 use InvalidArgumentException;
 use RuntimeException;
@@ -16,8 +17,6 @@ use function count;
 use function explode;
 use function is_dir;
 use function sprintf;
-
-use const PHP_EOL;
 
 final readonly class ClearCacheCommand
 {
@@ -45,8 +44,7 @@ final readonly class ClearCacheCommand
                 continue;
             }
 
-            echo sprintf("Unknown option: %s\n\n", $argument);
-            echo Usage::render();
+            echo ErrorLine::render(sprintf('Unknown option: %s', $argument), printHelp: true);
 
             return 1;
         }
@@ -57,7 +55,7 @@ final readonly class ClearCacheCommand
             $basePath = Path::normalise(Path::resolve($options['basepath'], $workingDirectory), canonicalise: true);
 
             if (! is_dir($basePath)) {
-                echo sprintf("Error: base path [%s] not found.\n", $options['basepath']);
+                echo ErrorLine::render(sprintf('base path [%s] not found.', $options['basepath']));
 
                 return 1;
             }
@@ -79,7 +77,7 @@ final readonly class ClearCacheCommand
                 $cacheDirectory = ConfigLoader::load($configFile)->getCacheDirectory();
             } catch (RuntimeException | InvalidArgumentException $exception) {
                 // the config file was found but is invalid, so its cache directory is unknown
-                echo 'Error: ' . $exception->getMessage() . PHP_EOL;
+                echo ErrorLine::render($exception->getMessage());
 
                 return 1;
             }
@@ -88,7 +86,7 @@ final readonly class ClearCacheCommand
         try {
             (new AnalysisResultCache($basePath, new FileHashProvider(), $cacheDirectory))->clear();
         } catch (UnexpectedValueException $unexpectedValueException) {
-            echo 'Error: ' . $unexpectedValueException->getMessage() . PHP_EOL;
+            echo ErrorLine::render($unexpectedValueException->getMessage());
 
             return 1;
         }

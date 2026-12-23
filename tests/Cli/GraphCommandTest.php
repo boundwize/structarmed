@@ -15,11 +15,14 @@ use function file_put_contents;
 use function ob_get_clean;
 use function ob_start;
 
+use const PHP_EOL;
+
 #[CoversClass(GraphCommand::class)]
 #[CoversClass(StructArmedApplication::class)]
 #[CoversClass(Usage::class)]
 final class GraphCommandTest extends TestCase
 {
+    use ColorTestCaseTrait;
     use TemporaryDirectoryCleanupTrait;
 
     private const HEADER = <<<'MERMAID'
@@ -114,12 +117,18 @@ final class GraphCommandTest extends TestCase
         [$exitCode, $output] = $this->runApplication(['structarmed', 'graph', '--report=json'], $basePath);
 
         $this->assertSame(1, $exitCode);
-        $this->assertSame("Unknown option: --report=json\n\n" . Usage::render(), $output);
+        $this->assertSame(
+            'Error: Unknown option: --report=json' . PHP_EOL . PHP_EOL . Usage::render(),
+            $this->withoutAnsi($output)
+        );
 
         [$exitCode, $output] = $this->runApplication(['structarmed', 'graph', '-d', 'missing'], $basePath);
 
         $this->assertSame(1, $exitCode);
-        $this->assertSame("Error: base path [missing] not found.\n", $output);
+        $this->assertSame(
+            'Error: base path [missing] not found.' . PHP_EOL,
+            $this->withoutAnsi($output)
+        );
 
         [$exitCode, $output] = $this->runApplication(
             ['structarmed', 'graph', '--config=' . $basePath . '/missing.php'],
@@ -127,7 +136,10 @@ final class GraphCommandTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringStartsWith('Error: StructArmed config file not found at [', $output);
+        $this->assertStringStartsWith(
+            'Error: StructArmed config file not found at [',
+            $this->withoutAnsi($output)
+        );
     }
 
     /**
