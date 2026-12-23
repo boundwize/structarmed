@@ -20,8 +20,8 @@ use function ob_start;
 #[CoversClass(Usage::class)]
 final class GraphCommandTest extends TestCase
 {
-    use TemporaryDirectoryCleanupTrait;
     use ColorTestCaseTrait;
+    use TemporaryDirectoryCleanupTrait;
 
     private const HEADER = <<<'MERMAID'
         flowchart LR
