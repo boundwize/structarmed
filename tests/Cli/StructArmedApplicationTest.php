@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Tests\Cli;
 
+use App\Foo;
 use Boundwize\StructArmed\Baseline\Baseline;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\FileHashProvider;
@@ -667,7 +668,7 @@ JSON);
             );
 
             $this->assertSame(1, $secondExitCode, $secondOutput);
-            $this->assertStringContainsString('Class [App\Foo] must be declared final', $secondOutput);
+            $this->assertStringContainsString('Class [' . Foo::class . '] must be declared final', $secondOutput);
         } finally {
             $this->removeTempDirectory($basePath);
         }
@@ -800,7 +801,7 @@ PHP);
             );
 
             $this->assertSame(1, $secondExitCode, $secondOutput);
-            $this->assertStringContainsString('Class [App\Foo] must be declared final', $secondOutput);
+            $this->assertStringContainsString('Class [' . Foo::class . '] must be declared final', $secondOutput);
         } finally {
             unlink($basePath . '/foo.php');
             unlink($basePath . '/bar.php');
@@ -2416,7 +2417,7 @@ PHP);
 
             $this->assertSame(1, $exitCode, $output);
             $this->assertStringNotContainsString('violation has been fixed', $this->withoutAnsi($output));
-            $this->assertStringContainsString('Class [App\\Foo] must have suffix [Service]', $output);
+            $this->assertStringContainsString('Class [' . Foo::class . '] must have suffix [Service]', $output);
         } finally {
             $this->removeTempDirectory($basePath);
         }
@@ -2901,7 +2902,7 @@ PHP);
 
             $this->assertIsString($baseline);
             $this->assertStringContainsString("'rule' => 'source.class_name_must_have_suffix'", $baseline);
-            $this->assertStringContainsString("'message' => 'Class [App\\Foo] must have suffix [Service]'", $baseline);
+            $this->assertStringContainsString('\'message\' => \'Class [' . Foo::class . '] must have suffix [Service]\'', $baseline);
             $this->assertStringNotContainsString('source.must_declare_method_visibility', $baseline);
         } finally {
             $this->removeTempDirectory($basePath);
