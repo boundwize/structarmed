@@ -16,6 +16,8 @@ use function ob_get_clean;
 use function ob_start;
 use function str_replace;
 
+use const PHP_EOL;
+
 #[CoversClass(GraphCommand::class)]
 #[CoversClass(StructArmedApplication::class)]
 #[CoversClass(Usage::class)]
@@ -118,7 +120,7 @@ final class GraphCommandTest extends TestCase
         $this->assertSame(1, $exitCode);
         $this->assertStringContainsString(
             str_replace(
-                "\n", 
+                "\n",
                 PHP_EOL,
                 "Error: Unknown option: --report=json\n\n" . Usage::render()
             ),
