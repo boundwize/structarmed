@@ -2933,7 +2933,7 @@ final class AnalyserTest extends TestCase
         // `*TestCase` base it extends is still reported.
         $basePath = $this->makeTempProject([
             'tests/CIUnitTestCase.php'        => '<?php namespace App\\Tests;'
-                . ' class CIUnitTestCase extends \\PHPUnit\\Framework\\TestCase {}',
+                . ' class CIUnitTestCase extends \\' . TestCase::class . ' {}',
             'tests/FormatRulesTest.php'       => '<?php namespace App\\Tests;'
                 . ' class FormatRulesTest extends CIUnitTestCase {}',
             'tests/StrictFormatRulesTest.php' => '<?php namespace App\\Tests;'

@@ -61,6 +61,43 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'qualified generic' => ['\Acme\Collection<int, \Acme\User>', ['Acme\Collection', 'Acme\User']];
         yield 'nested generic' => ['Collection<int, list<\Acme\User>>', ['Collection', 'Acme\User']];
         yield 'class-string' => ['class-string<\Acme\User>', ['Acme\User']];
+        yield 'space before array generic arguments' => ['array <int, User>', ['User']];
+        yield 'space before list generic arguments' => ['list <User>', ['User']];
+        yield 'space before collection generic arguments' => ['Collection <User>', ['Collection', 'User']];
+        yield 'space before fully qualified generic arguments' => [
+            '\Acme\Collection <\Acme\User>',
+            ['Acme\Collection', 'Acme\User'],
+        ];
+        yield 'space before class-string generic argument' => ['class-string <User>', ['User']];
+        yield 'tab before generic arguments' => ["array\t<string, User>", ['User']];
+        yield 'spaced generic in a union' => ['null|Collection <User>', ['Collection', 'User']];
+        yield 'spaced generic with nested arguments' => ['array <string, list<User>>', ['User']];
+        yield 'description after a spaced generic' => ['list <User> Replaces Legacy', ['User']];
+        yield 'nullable spaced generic' => ['?Collection <User>', ['Collection', 'User']];
+        yield 'HTML description after a name' => ['User <p>Some description</p>', ['User']];
+        yield 'HTML description after a scalar' => ['string <strong>Some description</strong>', []];
+        yield 'HTML description with attributes' => ['User <a href="/users">Details</a>', ['User']];
+        yield 'self-closing HTML description' => ['User <br/>Details', ['User']];
+        yield 'HTML description closed in another letter case' => ['User <P>Details</p>', ['User']];
+        yield 'uppercase HTML description' => ['User <STRONG>Details</STRONG>', ['User']];
+        yield 'line break without a closing slash' => ['User <br> Details', ['User']];
+        yield 'uppercase line break without a closing slash' => ['string <BR>Details', []];
+        yield 'horizontal rule without a closing slash' => ['User <hr>', ['User']];
+        yield 'word break without a closing slash' => ['User <wbr>Details', ['User']];
+        yield 'generic argument that starts like a line break' => ['Collection <Branch>', ['Collection', 'Branch']];
+        yield 'HTML description left open' => ['User <p>Details', ['User']];
+        yield 'HTML description left open before a space' => ['User <p> Details', ['User']];
+        yield 'HTML description left open after a scalar' => ['string <code>Details', []];
+        yield 'HTML heading left open' => ['User <h2>Details', ['User']];
+        yield 'uppercase tag left open is a generic argument' => ['Collection <T>', ['Collection', 'T']];
+        yield 'lowercase keyword is a generic argument' => ['list <int>|User', ['User']];
+        yield 'lowercase name is a generic argument' => ['Collection <user>', ['Collection', 'user']];
+        yield 'template named like an HTML element' => ['Collection <P>|User', ['Collection', 'P', 'User']];
+        yield 'name that starts like an HTML element' => ['Collection <page>', ['Collection', 'page']];
+        yield 'closing tag of a later annotation' => [
+            "Collection <User>\n * @return string Details</User>",
+            ['Collection', 'User'],
+        ];
         yield 'array shape' => ['array{user: \Acme\User}', ['Acme\User']];
         yield 'object shape' => ['object{user: \Acme\User}', ['Acme\User']];
         yield 'optional and numeric shape keys' => ['array{0: \Acme\A, b?: \Acme\B}', ['Acme\A', 'Acme\B']];
@@ -399,7 +436,6 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'description after a full stop' => ['\Acme\User. See \Acme\Legacy\User', ['Acme\User']];
         yield 'description after a colon' => ['\Acme\User: see \Acme\Legacy\User', ['Acme\User']];
         yield 'description right after a quote' => ['\Acme\User"\Acme\Legacy\User"', ['Acme\User']];
-        yield 'generic after a space is a description' => ['\Acme\Collection <\Acme\User>', ['Acme\Collection']];
         yield 'variable only' => ['$user \Acme\Legacy\User', []];
 
         // literals and shape keys

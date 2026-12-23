@@ -16,6 +16,7 @@ use function str_contains;
 use function str_ends_with;
 use function strcasecmp;
 use function strcspn;
+use function stripos;
 use function strlen;
 use function strpos;
 use function strspn;
@@ -239,6 +240,30 @@ final readonly class SimplePhpDocParser
         REGEX;
 
     /**
+     * The opening of an HTML tag at the scan position: a `<br>`, `<hr>` or
+     * `<wbr>`, which have no closing tag, an element of prose, which is often
+     * left open, or a name, then `/>`, an attribute, or `>`. Only that bare
+     * `>` is captured, as it alone can still be a generic argument: `<User>`.
+     *
+     * The elements of prose only match in lowercase: `<P>`, `<B>` and `<I>`
+     * can be templates, and any other lowercase name can be a class.
+     */
+    private const HTML_TAG_PATTERN = <<<'REGEX'
+        ~
+        \G <
+        (?:
+            (?: br | hr | wbr ) >
+            |
+            (?-i: p | b | i | u | em | strong | code | pre | tt | kbd | blockquote
+                | ul | ol | li | dl | dt | dd | tr | th | td | h[1-6] ) >
+            |
+            ([a-z][a-z0-9-]*)                                # 1: name
+            (?: [ \t]* /> | [ \t]+ [a-z_:][\w:.-]* [ \t]* = | (>) ) # 2: bare `>`
+        )
+        ~ix
+        REGEX;
+
+    /**
      * The types a signature can follow after whitespace, in lowercase:
      * `Closure (User): Result`. `\Closure` is one too.
      */
@@ -317,8 +342,8 @@ final readonly class SimplePhpDocParser
                 $after = $this->skipWhitespace($docblock, $typeEnd, $end);
                 $char  = $docblock[$after] ?? '';
 
-                // `callable (User): void`: the signature may still follow.
-                if (! in_array($char, ['|', '&', '('], true)) {
+                // A callable signature or generic arguments may still follow.
+                if (! in_array($char, ['|', '&', '(', '<'], true)) {
                     if (! isset(self::KEYWORDS[strtolower($simpleName)])) {
                         $names[$simpleName] = true;
                     }
@@ -430,10 +455,10 @@ final readonly class SimplePhpDocParser
     /**
      * Walks one type from $position, keeping only the delimiter nesting and
      * whether an operand is due. At the top level the type ends at the first
-     * whitespace not followed by `|` or `&`: the rest is the variable name or
-     * the description. Inside delimiters everything up to the closing one is
-     * type, and has to read as one: an operator left without its operand, or
-     * two types side by side, drops the annotation.
+     * whitespace not followed by `|`, `&`, or generic arguments: the rest is
+     * the variable name or the description. Inside delimiters everything up
+     * to the closing one is type, and has to read as one: an operator left
+     * without its operand, or two types side by side, drops the annotation.
      *
      * @return array<string, true> Empty unless the type ends complete and balanced;
      *                             a description read as the signature of a callable
@@ -491,7 +516,13 @@ final readonly class SimplePhpDocParser
             if ($next !== $position && $depth === 0 && ! $expectsOperand && $char !== '|' && $char !== '&') {
                 // `callable (User) : Result`: whitespace may lead to the
                 // signature of a callable and to the colon of its return type.
-                if ($char === '(' && $position === $callableEnd) {
+                if ($char === '<') {
+                    // `Collection <User>` continues the type, but an HTML
+                    // description such as `User <p>Details</p>` does not.
+                    if ($this->isHtmlDescription($docblock, $next, $limit)) {
+                        break;
+                    }
+                } elseif ($char === '(' && $position === $callableEnd) {
                     $unreturned = true;
                     $complete   = $names;
                 } elseif ($char !== ':' || ! $signature || $docblock[$position - 1] !== ')') {
@@ -822,6 +853,27 @@ final readonly class SimplePhpDocParser
         }
 
         return $depth === 0 && ! $expectsOperand && ! $unreturned ? $names : $complete;
+    }
+
+    private function isHtmlDescription(string $docblock, int $position, int $limit): bool
+    {
+        if (preg_match(self::HTML_TAG_PATTERN, $docblock, $tag, 0, $position) !== 1) {
+            return false;
+        }
+
+        $position += strlen($tag[0]);
+
+        // `<br>`, `<p>`, `<br/>` or `<a href=...>`: none can be a generic argument.
+        if (! isset($tag[2])) {
+            return true;
+        }
+
+        // Any other tag is HTML only with its closing tag in the same
+        // annotation, in any letter case: `<User>` is a generic argument.
+        $annotation = substr($docblock, $position, $limit - $position);
+        $closingTag = '</' . $tag[1] . '>';
+
+        return stripos($annotation, $closingTag) !== false;
     }
 
     /**

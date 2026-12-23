@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Tests\Rule\Composer;
 
+use App\Foo;
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Composer\ComposerJsonProvider;
@@ -74,7 +75,7 @@ final class Psr4NamespaceRuleTest extends TestCase
             ->evaluate($this->makeNode('Wrong\\Foo', $file));
 
         $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertSame('Class [Wrong\\Foo] must match PSR-4 class [App\\Foo]', $violation->message);
+        $this->assertSame('Class [Wrong\Foo] must match PSR-4 class [' . Foo::class . ']', $violation->message);
     }
 
     public function testFailsForPsr4PathOutsideProjectDirectory(): void
@@ -104,7 +105,7 @@ final class Psr4NamespaceRuleTest extends TestCase
         $violation = $psr4NamespaceRule->evaluate($this->makeNode('Wrong\\Foo', $file));
 
         $this->assertInstanceOf(RuleViolation::class, $violation);
-        $this->assertSame('Class [Wrong\\Foo] must match PSR-4 class [App\\Foo]', $violation->message);
+        $this->assertSame('Class [Wrong\Foo] must match PSR-4 class [' . Foo::class . ']', $violation->message);
 
         mkdir($rootPath . '/shared/src/Sub');
         file_put_contents($rootPath . '/shared/src/Sub/Bar.php', '<?php namespace App\Sub; class Bar {}');
