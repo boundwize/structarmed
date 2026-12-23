@@ -16,5 +16,6 @@
     <arg name="colors"/>
     <arg value="p"/>
     <arg name="extensions" value="php"/>
+    <arg name="parallel" value="4"/>
 
 </ruleset>
