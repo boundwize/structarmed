@@ -16,6 +16,7 @@ use Boundwize\StructArmed\Composer\ComposerJsonProvider;
 use Boundwize\StructArmed\Config\ConfigLoader;
 use Boundwize\StructArmed\Progress\ConsoleProgressBar;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
+use Boundwize\StructArmed\Report\ErrorLine;
 use Boundwize\StructArmed\Report\InfoLine;
 use Boundwize\StructArmed\Report\Reports\ConsoleReport;
 use Boundwize\StructArmed\Report\Reports\GithubReport;
@@ -118,20 +119,29 @@ final readonly class AnalyseCommand
         $reportType            = $options['report'] ?? 'console';
 
         if (! in_array($reportType, ['console', 'json', 'github', 'summary'], true)) {
-            echo sprintf("Invalid report type: %s\n\n", $reportType);
-            echo Usage::render();
+            echo ErrorLine::render(
+                message: sprintf("Invalid report type: %s", $reportType),
+                printHelp: true,
+                newLine: true,
+            );
 
             return 1;
         }
 
         if (isset($options['no-cache'], $options['clear-cache'])) {
-            echo "Error: --no-cache and --clear-cache cannot be used together.\n";
+            echo ErrorLine::render(
+                message: "--no-cache and --clear-cache cannot be used together.",
+                newLine: true,
+            );
 
             return 1;
         }
 
         if (isset($options['prune-baseline'], $options['generate-baseline'])) {
-            echo "Error: --prune-baseline and --generate-baseline cannot be used together.\n";
+            echo ErrorLine::render(
+                message: "--prune-baseline and --generate-baseline cannot be used together.",
+                newLine: true,
+            );
 
             return 1;
         }
@@ -150,7 +160,10 @@ final readonly class AnalyseCommand
             $basePath = Path::normalise(Path::resolve($options['basepath'], $workingDirectory), canonicalise: true);
 
             if (! is_dir($basePath)) {
-                echo sprintf("Error: base path [%s] not found.\n", $options['basepath']);
+                echo ErrorLine::render(
+                    message: sprintf("base path [%s] not found.", $options['basepath']),
+                    newLine: true,
+                );
 
                 return 1;
             }
@@ -164,16 +177,22 @@ final readonly class AnalyseCommand
             }
 
             if (! is_file($fullScanPath)) {
-                echo sprintf("Error: path [%s] not found.\n", $scanPath);
+                echo ErrorLine::render(
+                    message: sprintf("path [%s] not found.", $scanPath),
+                    newLine: true,
+                );
 
                 return 1;
             }
 
             if (! Path::isAnalysableFile($fullScanPath, $basePath)) {
-                echo sprintf(
-                    'Error: path [%s] is not analysable. '
-                        . "Expected a directory, a .php file, or the project composer.json.\n",
-                    $scanPath
+                echo ErrorLine::render(
+                    message: sprintf(
+                        'path [%s] is not analysable. '
+                        . "Expected a directory, a .php file, or the project composer.json.",
+                        $scanPath
+                    ),
+                    newLine: true,
                 );
 
                 return 1;
@@ -198,7 +217,10 @@ final readonly class AnalyseCommand
         // A warning would break the json output, and left out it would hide
         // that the baseline is not applied, so the json report keeps the error.
         if ($reportType === 'json' && $missingBaselineWarning !== null && ! isset($options['generate-baseline'])) {
-            echo sprintf("Error: Baseline file [%s] does not exist.\n", $baseline);
+            echo ErrorLine::render(
+                message: sprintf("Baseline file [%s] does not exist.", $baseline),
+                newLine: true,
+            );
 
             return 1;
         }
@@ -207,13 +229,19 @@ final readonly class AnalyseCommand
 
         if (isset($options['prune-baseline'])) {
             if ($baseline === null) {
-                echo "Error: --prune-baseline needs a baseline configured with ->baseline().\n";
+                echo ErrorLine::render(
+                    message: "--prune-baseline needs a baseline configured with ->baseline().",
+                    newLine: true,
+                );
 
                 return 1;
             }
 
             if ($missingBaselineWarning !== null) {
-                echo sprintf("Error: Baseline file [%s] does not exist.\n", $baseline);
+                echo ErrorLine::render(
+                    message: sprintf("Baseline file [%s] does not exist.", $baseline),
+                    newLine: true,
+                );
 
                 return 1;
             }
@@ -658,7 +686,10 @@ final readonly class AnalyseCommand
 
     private function reportError(RuntimeException|InvalidArgumentException $exception): int
     {
-        echo 'Error: ' . $exception->getMessage() . PHP_EOL;
+        echo ErrorLine::render(
+            message: $exception->getMessage(),
+            newLine: true,
+        );
 
         return 1;
     }

@@ -6,6 +6,7 @@ namespace Boundwize\StructArmed\Cli;
 
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Config\ConfigLoader;
+use Boundwize\StructArmed\Report\ErrorLine;
 use Boundwize\StructArmed\Util\Path;
 use Boundwize\StructArmed\Util\SourceLayerName;
 use InvalidArgumentException;
@@ -21,8 +22,6 @@ use function sprintf;
 use function str_replace;
 use function str_starts_with;
 use function substr;
-
-use const PHP_EOL;
 
 /**
  * Prints the layers of the config and what the ruleset allows between them
@@ -55,8 +54,11 @@ final readonly class GraphCommand
                 continue;
             }
 
-            echo sprintf("Unknown option: %s\n\n", $argument);
-            echo Usage::render();
+            echo ErrorLine::render(
+                message: sprintf("Unknown option: %s", $argument),
+                printHelp: true,
+                newLine: true,
+            );
 
             return 1;
         }
@@ -67,7 +69,10 @@ final readonly class GraphCommand
             $basePath = Path::normalise(Path::resolve($options['basepath'], $workingDirectory), canonicalise: true);
 
             if (! is_dir($basePath)) {
-                echo sprintf("Error: base path [%s] not found.\n", $options['basepath']);
+                echo ErrorLine::render(
+                    message: sprintf("base path [%s] not found.", $options['basepath']),
+                    newLine: true,
+                );
 
                 return 1;
             }
@@ -78,7 +83,10 @@ final readonly class GraphCommand
                 $options['config'] ?? ConfigLoader::discover($workingDirectory, $basePath)
             );
         } catch (RuntimeException | InvalidArgumentException $exception) {
-            echo 'Error: ' . $exception->getMessage() . PHP_EOL;
+            echo ErrorLine::render(
+                message: $exception->getMessage(),
+                newLine: true,
+            );
 
             return 1;
         }
