@@ -14,6 +14,7 @@ use PHPUnit\Framework\TestCase;
 use function file_put_contents;
 use function ob_get_clean;
 use function ob_start;
+use function str_replace;
 
 #[CoversClass(GraphCommand::class)]
 #[CoversClass(StructArmedApplication::class)]
@@ -116,7 +117,11 @@ final class GraphCommandTest extends TestCase
 
         $this->assertSame(1, $exitCode);
         $this->assertStringContainsString(
-            "Error: Unknown option: --report=json\n\n" . Usage::render(),
+            str_replace(
+                "\n", 
+                PHP_EOL,
+                "Error: Unknown option: --report=json\n\n" . Usage::render()
+            ),
             $this->withoutAnsi($output)
         );
 
