@@ -37,6 +37,8 @@ use const TOKEN_PARSE;
 #[CoversClass(Usage::class)]
 final class AppendCommandTest extends TestCase
 {
+    use ColorTestCaseTrait;
+
     private const BASE_PATH = '/structarmed-test-project';
 
     public function testAppendCommandRejectsUnknownOption(): void
@@ -72,7 +74,10 @@ final class AppendCommandTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString('Error: Could not find a structarmed.php config file', $output);
+        $this->assertStringContainsString(
+            'Error: Could not find a structarmed.php config file',
+            $this->withoutAnsi($output)
+        );
     }
 
     public function testAppendCommandReportsMissingConfigOption(): void
@@ -83,7 +88,10 @@ final class AppendCommandTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertSame("Error: StructArmed config file not found at [/not-exists/structarmed.php].\n", $output);
+        $this->assertSame(
+            "Error: StructArmed config file not found at [/not-exists/structarmed.php].\n",
+            $this->withoutAnsi($output)
+        );
     }
 
     public function testAppendCommandUpdatesConfigOption(): void
@@ -157,7 +165,11 @@ final class AppendCommandTest extends TestCase
                 );
 
                 $this->assertSame($expected === $source && $source === '' ? 1 : 0, $exitCode, $description);
-                $this->assertSame($expectedOutput, $output, $description);
+                $this->assertSame(
+                    $expectedOutput,
+                    $this->withoutAnsi($output),
+                    $description
+                );
                 $this->assertSame($expected, file_get_contents($configFile), $description);
                 // TOKEN_PARSE makes PHP itself throw on a config that is no longer valid syntax
                 $this->assertSame($expected, implode('', PhpToken::tokenize($expected, TOKEN_PARSE)), $description);
@@ -340,7 +352,11 @@ final class AppendCommandTest extends TestCase
                 );
 
                 $this->assertSame(1, $exitCode, $description);
-                $this->assertSame($expectedOutput, $output, $description);
+                $this->assertSame(
+                    $expectedOutput,
+                    $this->withoutAnsi($output),
+                    $description
+                );
                 $this->assertSame($source, file_get_contents($configFile), $description);
             } finally {
                 unlink($configFile);

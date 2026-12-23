@@ -29,6 +29,8 @@ use function sprintf;
 #[CoversClass(Version::class)]
 final class StructArmedApplicationCommandRoutingTest extends TestCase
 {
+    use ColorTestCaseTrait;
+
     private const BASE_PATH = '/structarmed-test-project';
 
     public function testApplicationPrintsUsageWithoutCommand(): void
@@ -90,7 +92,10 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         [$exitCode, $output] = $this->runApplication(['structarmed', 'unknown']);
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString('Unknown command: unknown', $output);
+        $this->assertStringContainsString(
+            'Unknown command: unknown',
+            $this->withoutAnsi($output)
+        );
     }
 
     public function testApplicationReportsInvalidClearCacheConfig(): void
@@ -120,7 +125,10 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString('Error: base path [missing] not found.', $output);
+        $this->assertStringContainsString(
+            'Error: base path [missing] not found.',
+            $this->withoutAnsi($output)
+        );
     }
 
     public function testApplicationAcceptsOptionsBeforeClearCacheCommand(): void
@@ -131,7 +139,10 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString('Error: base path [missing] not found.', $output);
+        $this->assertStringContainsString(
+            'Error: base path [missing] not found.',
+            $this->withoutAnsi($output)
+        );
     }
 
     public function testApplicationAcceptsShortClearCacheBasePathOption(): void
@@ -142,7 +153,10 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString('Error: base path [missing] not found.', $output);
+        $this->assertStringContainsString(
+            'Error: base path [missing] not found.',
+            $this->withoutAnsi($output)
+        );
     }
 
     public function testInitCommandRejectsUnknownOption(): void
@@ -192,7 +206,10 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertSame("Error: --no-cache and --clear-cache cannot be used together.\n", $output);
+        $this->assertSame(
+            "Error: --no-cache and --clear-cache cannot be used together.\n",
+            $this->withoutAnsi($output)
+        );
     }
 
     public function testAnalyseCommandRejectsUnknownOption(): void
@@ -208,7 +225,10 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         [$exitCode, $output] = $this->runApplication(['structarmed', 'analyse', 'missing'], self::BASE_PATH);
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString('Error: path [missing] not found.', $output);
+        $this->assertStringContainsString(
+            'Error: path [missing] not found.',
+            $this->withoutAnsi($output)
+        );
     }
 
     public function testAnalyseCommandRejectsMissingBasePath(): void
@@ -219,7 +239,10 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString('Error: base path [missing] not found.', $output);
+        $this->assertStringContainsString(
+            'Error: base path [missing] not found.',
+            $this->withoutAnsi($output)
+        );
     }
 
     public function testAnalyseCommandAcceptsShortBasePathOption(): void
@@ -230,7 +253,10 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringContainsString('Error: base path [missing] not found.', $output);
+        $this->assertStringContainsString(
+            'Error: base path [missing] not found.',
+            $this->withoutAnsi($output)
+        );
     }
 
     public function testAnalyseCommandAcceptsAbsoluteScanPath(): void

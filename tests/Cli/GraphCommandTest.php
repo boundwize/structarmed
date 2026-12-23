@@ -21,6 +21,7 @@ use function ob_start;
 final class GraphCommandTest extends TestCase
 {
     use TemporaryDirectoryCleanupTrait;
+    use ColorTestCaseTrait;
 
     private const HEADER = <<<'MERMAID'
         flowchart LR
@@ -114,12 +115,18 @@ final class GraphCommandTest extends TestCase
         [$exitCode, $output] = $this->runApplication(['structarmed', 'graph', '--report=json'], $basePath);
 
         $this->assertSame(1, $exitCode);
-        $this->assertSame("Unknown option: --report=json\n\n" . Usage::render(), $output);
+        $this->assertSame(
+            "Error: Unknown option: --report=json\n\n" . Usage::render(),
+            $this->withoutAnsi($output)
+        );
 
         [$exitCode, $output] = $this->runApplication(['structarmed', 'graph', '-d', 'missing'], $basePath);
 
         $this->assertSame(1, $exitCode);
-        $this->assertSame("Error: base path [missing] not found.\n", $output);
+        $this->assertSame(
+            "Error: base path [missing] not found.\n",
+            $this->withoutAnsi($output)
+        );
 
         [$exitCode, $output] = $this->runApplication(
             ['structarmed', 'graph', '--config=' . $basePath . '/missing.php'],
@@ -127,7 +134,10 @@ final class GraphCommandTest extends TestCase
         );
 
         $this->assertSame(1, $exitCode);
-        $this->assertStringStartsWith('Error: StructArmed config file not found at [', $output);
+        $this->assertStringStartsWith(
+            'Error: StructArmed config file not found at [',
+            $this->withoutAnsi($output)
+        );
     }
 
     /**
