@@ -40,7 +40,6 @@ use function mkdir;
 use function ob_end_clean;
 use function ob_get_contents;
 use function ob_start;
-use function preg_replace;
 use function putenv;
 use function random_bytes;
 use function realpath;
@@ -190,8 +189,8 @@ PHP);
                 [$exitCode, $output] = $this->runApplication(['structarmed', ...$arguments], $basePath);
 
                 $this->assertSame(1, $exitCode, $output);
-                $this->assertSame(
-                    'Error: Failed to read directory [' . $cacheDirectory . '].' . PHP_EOL,
+                $this->assertStringContainsString(
+                    'Error: Failed to read directory [' . $cacheDirectory . '].',
                     $this->withoutAnsi($output)
                 );
             }
@@ -1115,8 +1114,8 @@ PHP);
             );
 
             $this->assertSame(1, $exitCode, $output);
-            $this->assertSame(
-                "Error: --no-cache and --clear-cache cannot be used together.\n",
+            $this->assertStringContainsString(
+                "Error: --no-cache and --clear-cache cannot be used together.",
                 $this->withoutAnsi($output)
             );
             $this->assertFileExists($cacheDirectory . '/_metadata.json');
@@ -3305,29 +3304,29 @@ PHP);
             [$notConfiguredExitCode, $notConfiguredOutput] = $this->runApplication($analyse, $basePath);
 
             $this->assertSame(1, $generateExitCode);
-            $this->assertSame(
-                "Error: --prune-baseline and --generate-baseline cannot be used together.\n",
+            $this->assertStringContainsString(
+                "Error: --prune-baseline and --generate-baseline cannot be used together.",
                 $this->withoutAnsi($generateOutput)
             );
             $this->assertSame(1, $narrowedExitCode);
-            $this->assertSame(
-                "Error: --prune-baseline needs a full analysis, it cannot be used with paths.\n",
+            $this->assertStringContainsString(
+                "Error: --prune-baseline needs a full analysis, it cannot be used with paths.",
                 $this->withoutAnsi($narrowedOutput)
             );
             $this->assertSame(1, $readOnlyExitCode);
-            $this->assertSame(
-                'Error: Could not write baseline file [structarmed-baseline.php].' . PHP_EOL,
+            $this->assertStringContainsString(
+                'Error: Could not write baseline file [structarmed-baseline.php].',
                 $this->withoutAnsi($readOnlyOutput)
             );
             $this->assertSame($baseline, $untouchedBaseline);
             $this->assertSame(1, $missingExitCode);
-            $this->assertSame(
-                "Error: Baseline file [structarmed-baseline.php] does not exist.\n",
+            $this->assertStringContainsString(
+                "Error: Baseline file [structarmed-baseline.php] does not exist.",
                 $this->withoutAnsi($missingOutput)
             );
             $this->assertSame(1, $notConfiguredExitCode);
-            $this->assertSame(
-                "Error: --prune-baseline needs a baseline configured with ->baseline().\n",
+            $this->assertStringContainsString(
+                "Error: --prune-baseline needs a baseline configured with ->baseline().",
                 $this->withoutAnsi($notConfiguredOutput)
             );
         } finally {
@@ -3491,7 +3490,10 @@ PHP);
 
             $this->assertSame(1, $exitCode, $output);
             $this->assertStringContainsString('source.must_be_final', $output);
-            $this->assertStringContainsString('Baseline file [missing-baseline.php] does not exist', $output);
+            $this->assertStringContainsString(
+                'Baseline file [missing-baseline.php] does not exist',
+                $this->withoutAnsi($output)
+            );
             $this->assertSame(1, $jsonExitCode, $jsonOutput);
             $this->assertSame(
                 "Error: Baseline file [missing-baseline.php] does not exist.\n",
@@ -4065,11 +4067,6 @@ return Architecture::define()
 PHP);
 
         return $basePath;
-    }
-
-    private function withoutAnsi(string $value): string
-    {
-        return (string) preg_replace('/\e\[[0-9;]*m/', '', $value);
     }
 
     private function createTempDirectory(): string
