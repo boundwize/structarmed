@@ -317,8 +317,8 @@ final readonly class SimplePhpDocParser
                 $after = $this->skipWhitespace($docblock, $typeEnd, $end);
                 $char  = $docblock[$after] ?? '';
 
-                // `callable (User): void`: the signature may still follow.
-                if (! in_array($char, ['|', '&', '('], true)) {
+                // A callable signature or generic arguments may still follow.
+                if (! in_array($char, ['|', '&', '(', '<'], true)) {
                     if (! isset(self::KEYWORDS[strtolower($simpleName)])) {
                         $names[$simpleName] = true;
                     }
@@ -430,10 +430,10 @@ final readonly class SimplePhpDocParser
     /**
      * Walks one type from $position, keeping only the delimiter nesting and
      * whether an operand is due. At the top level the type ends at the first
-     * whitespace not followed by `|` or `&`: the rest is the variable name or
-     * the description. Inside delimiters everything up to the closing one is
-     * type, and has to read as one: an operator left without its operand, or
-     * two types side by side, drops the annotation.
+     * whitespace not followed by `|`, `&`, or generic arguments: the rest is
+     * the variable name or the description. Inside delimiters everything up
+     * to the closing one is type, and has to read as one: an operator left
+     * without its operand, or two types side by side, drops the annotation.
      *
      * @return array<string, true> Empty unless the type ends complete and balanced;
      *                             a description read as the signature of a callable
@@ -491,7 +491,13 @@ final readonly class SimplePhpDocParser
             if ($next !== $position && $depth === 0 && ! $expectsOperand && $char !== '|' && $char !== '&') {
                 // `callable (User) : Result`: whitespace may lead to the
                 // signature of a callable and to the colon of its return type.
-                if ($char === '(' && $position === $callableEnd) {
+                if ($char === '<') {
+                    // `Collection <User>` continues the type, but an HTML
+                    // description such as `User <p>Details</p>` does not.
+                    if ($this->isHtmlDescription($docblock, $next, $limit)) {
+                        break;
+                    }
+                } elseif ($char === '(' && $position === $callableEnd) {
                     $unreturned = true;
                     $complete   = $names;
                 } elseif ($char !== ':' || ! $signature || $docblock[$position - 1] !== ')') {
@@ -822,6 +828,28 @@ final readonly class SimplePhpDocParser
         }
 
         return $depth === 0 && ! $expectsOperand && ! $unreturned ? $names : $complete;
+    }
+
+    private function isHtmlDescription(string $docblock, int $position, int $limit): bool
+    {
+        // A tag name, then `/>`, an attribute, or `>`.
+        $pattern = '~\G<([a-z][a-z0-9-]*)(?:[ \t]*/>|[ \t]+[a-z_:][\w:.-]*[ \t]*=|(>))~i';
+        if (preg_match($pattern, $docblock, $tag, 0, $position) !== 1) {
+            return false;
+        }
+
+        $position += strlen($tag[0]);
+
+        // `<br/>` or `<a href=...>`: neither can be a generic argument.
+        if (! isset($tag[2])) {
+            return $position <= $limit;
+        }
+
+        // `<p>` is HTML only with its `</p>`: `<User>` is a generic argument.
+        $closingTag = '</' . $tag[1] . '>';
+        $closing    = strpos($docblock, $closingTag, $position);
+
+        return $closing !== false && $closing + strlen($closingTag) <= $limit;
     }
 
     /**
