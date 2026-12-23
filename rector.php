@@ -26,6 +26,6 @@ return RectorConfig::configure()
         MergePhpstanDocTagIntoNativeRector::class,
         // incorrect case on purpose
         StringClassNameToClassConstantRector::class => [
-            __DIR__ . '/tests/Analyser/Capture/AnalysisNodeCollectorTest.php'
+            __DIR__ . '/tests/Analyser/Capture/AnalysisNodeCollectorTest.php',
         ],
     ]);
