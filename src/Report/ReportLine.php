@@ -8,7 +8,7 @@ use function str_repeat;
 
 use const PHP_EOL;
 
-final class BaseLine
+final class ReportLine
 {
     public static function newLine(int $count = 1): string
     {

@@ -30,11 +30,11 @@ final class ErrorLine
         );
 
         if ($newLine) {
-            $rendered .= BaseLine::newLine();
+            $rendered .= ReportLine::newLine();
         }
 
         if ($printHelp) {
-            $rendered .= BaseLine::newLine();
+            $rendered .= ReportLine::newLine();
             $rendered .= Usage::render();
         }
 
