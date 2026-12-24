@@ -6,17 +6,20 @@ namespace Boundwize\StructArmed\Analyser\Parallel;
 
 use RuntimeException;
 
+use function array_merge_recursive;
 use function array_shift;
 use function array_slice;
+use function file_put_contents;
 use function in_array;
 use function is_array;
 use function is_int;
+use function iterator_to_array;
 use function pcntl_exec;
 use function serialize;
 use function sprintf;
 use function str_replace;
+use function strlen;
 use function trigger_error;
-use function unserialize;
 
 use const E_USER_WARNING;
 use const PCNTL_EINTR;
@@ -26,7 +29,8 @@ $GLOBALS['mock_proc_open']                 = false;
 $GLOBALS['mock_proc_open_command']         = null;
 $GLOBALS['mock_tempnam']                   = false;
 $GLOBALS['mock_stream_select']             = false;
-$GLOBALS['mock_file_get_contents_payload'] = null;
+$GLOBALS['mock_fopen']                     = false;
+$GLOBALS['mock_worker_result']             = null;
 $GLOBALS['mock_tracked_tempnam_files']     = [];
 $GLOBALS['mock_recorded_worker_results']   = null;
 $GLOBALS['mock_stream_socket_pair']        = false;
@@ -138,26 +142,46 @@ function stream_select(?array &$read, ?array &$write, ?array &$except, ?int $sec
     return \stream_select($read, $write, $except, $seconds);
 }
 
-function file_get_contents(string $filename): string|false
+/**
+ * Only the coordinator opens a tracked file for reading: the output file of a worker.
+ * A file that cannot be opened fails without the warning of the real call.
+ *
+ * @return resource|false
+ */
+function fopen(string $filename, string $mode): mixed
 {
-    // a list records what every worker wrote, as the coordinator reads it
-    if (
-        is_array($GLOBALS['mock_recorded_worker_results'])
-        && in_array(str_replace('\\', '/', $filename), (array) $GLOBALS['mock_tracked_tempnam_files'], true)
-    ) {
-        $GLOBALS['mock_recorded_worker_results'][] = unserialize((string) \file_get_contents($filename));
+    if ($GLOBALS['mock_fopen'] === true) {
+        return false;
     }
 
     if (
-        $GLOBALS['mock_file_get_contents_payload'] !== null
-        && in_array(str_replace('\\', '/', $filename), (array) $GLOBALS['mock_tracked_tempnam_files'], true)
+        $mode !== 'rb'
+        || ! in_array(str_replace('\\', '/', $filename), (array) $GLOBALS['mock_tracked_tempnam_files'], true)
     ) {
-        $payload                                   = $GLOBALS['mock_file_get_contents_payload'];
-        $GLOBALS['mock_file_get_contents_payload'] = null; // Reset after first read (outputFile)
-        return serialize($payload);
+        return \fopen($filename, $mode);
     }
 
-    return \file_get_contents($filename);
+    // a list records what every worker wrote, its chunks merged as the coordinator merges them
+    if (is_array($GLOBALS['mock_recorded_worker_results'])) {
+        $recordedResults                         = $GLOBALS['mock_recorded_worker_results'];
+        $GLOBALS['mock_recorded_worker_results'] = null; // read() below opens the file through this mock
+
+        /** @var list<array<string, mixed>> $chunks */
+        $chunks                                  = iterator_to_array(WorkerResultFile::read($filename));
+        $recordedResults[]                       = array_merge_recursive(...$chunks);
+        $GLOBALS['mock_recorded_worker_results'] = $recordedResults;
+
+        return \fopen($filename, $mode);
+    }
+
+    if ($GLOBALS['mock_worker_result'] !== null) {
+        $data                          = serialize($GLOBALS['mock_worker_result']);
+        $GLOBALS['mock_worker_result'] = null; // Reset after first read (outputFile)
+
+        file_put_contents($filename, strlen($data) . "\n" . $data);
+    }
+
+    return \fopen($filename, $mode);
 }
 
 /**

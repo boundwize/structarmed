@@ -335,7 +335,7 @@ PHP);
                 withFileReferences: $withFileReferences,
             );
 
-            return [$extractionResult->fileReferences[$file] ?? [], $extractionResult->fileInstantiations[$file] ?? []];
+            return [array_keys($extractionResult->references), array_keys($extractionResult->instantiations)];
         };
         $isCached              = static fn (bool $withFileReferences): bool
             => (new AnalysisResultCache($dir, new FileHashProvider(), $cacheDir))
@@ -353,7 +353,7 @@ PHP);
         $this->assertSame([[], []], $extract(false));
     }
 
-    public function testExtractKeepsFileReferenceMapsOfCachedFilesAsSparseAsParsedOnes(): void
+    public function testExtractKeepsReferencesSharedByParsedAndCachedFilesOnce(): void
     {
         $dir           = $this->makeTemporaryDirectory('structarmed-extractor-test');
         $cacheDir      = $this->makeTemporaryDirectory('structarmed-extractor-cache');
@@ -394,20 +394,30 @@ PHP);
                 withFileReferences: $withReferences,
             );
 
-            return [$extractionResult->fileReferences, $extractionResult->fileInstantiations];
+            return [$extractionResult->references, $extractionResult->instantiations];
         };
         $expected              = [
-            [$referenceFile => ['App\Plain'], $newFile => ['App\Plain']],
-            [$newFile => ['App\Plain']],
+            ['App\Plain' => true],
+            ['App\Plain' => true],
         ];
 
-        // Parsed: files without any stay out of both maps.
+        // Parsed: a name two files share is kept once.
         $this->assertSame($expected, $extract(true));
+
+        // The cache still holds the full list of each file.
+        foreach ([$emptyFile, $referenceFile, $newFile] as $file) {
+            $cached = (new AnalysisResultCache($dir, new FileHashProvider(), $cacheDir))
+                ->loadAnalysisNodes($file, 'config');
+
+            $this->assertIsArray($cached);
+            $this->assertSame($file === $emptyFile ? [] : ['App\Plain'], $cached['fileReferences']);
+            $this->assertSame($file === $newFile ? ['App\Plain'] : [], $cached['fileInstantiations']);
+        }
 
         // Hydrated from the cache, not requested: nothing comes back, whatever the cache holds.
         $this->assertSame([[], []], $extract(false));
 
-        // Hydrated from the cache, requested: as sparse as the parsed run.
+        // Hydrated from the cache, requested: the same as the parsed run.
         $this->assertSame($expected, $extract(true));
     }
 

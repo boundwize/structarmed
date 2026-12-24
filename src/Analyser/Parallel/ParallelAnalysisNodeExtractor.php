@@ -24,7 +24,6 @@ use function array_pop;
 use function array_push;
 use function array_search;
 use function array_sum;
-use function array_values;
 use function arsort;
 use function count;
 use function dirname;
@@ -51,7 +50,6 @@ use function serialize;
 use function sprintf;
 use function stream_set_blocking;
 use function unlink;
-use function unserialize;
 use function usleep;
 
 use const PCNTL_EINTR;
@@ -246,8 +244,8 @@ final readonly class ParallelAnalysisNodeExtractor
         $nodes                  = [];
         $fileAnalyses           = [];
         $anonymousClassNodes    = [];
-        $fileReferences         = [];
-        $fileInstantiations     = [];
+        $references             = [];
+        $instantiations         = [];
         $functionNodes          = [];
         $anonymousFunctionNodes = [];
         $failures               = [];
@@ -318,12 +316,36 @@ final readonly class ParallelAnalysisNodeExtractor
                 }
 
                 try {
-                    // phpcs:disable SlevomatCodingStandard.Namespaces.ReferenceUsedNamesOnly.ReferenceViaFallbackGlobalName
-                    $output = (string) file_get_contents($worker['outputFile']);
-                    // phpcs:enable
-                    $result = $output !== '' ? unserialize($output) : null;
+                    $result = null;
 
-                    unset($output);
+                    foreach (WorkerResultFile::read($worker['outputFile']) as $result) {
+                        if (! is_array($result) || ! is_array($result['nodes'] ?? null)) {
+                            break;
+                        }
+
+                        /** @var list<ClassNode> $workerNodes */
+                        $workerNodes = $result['nodes'];
+                        /** @var array<string, FileAnalysis> $workerFileAnalyses */
+                        $workerFileAnalyses = $result['fileAnalyses'] ?? [];
+                        /** @var list<AnonymousClassNode> $workerAnonymousClassNodes */
+                        $workerAnonymousClassNodes = $result['anonymousClassNodes'] ?? [];
+                        /** @var array<string, true> $workerReferences */
+                        $workerReferences = $result['references'] ?? [];
+                        /** @var array<string, true> $workerInstantiations */
+                        $workerInstantiations = $result['instantiations'] ?? [];
+                        /** @var list<FunctionNode> $workerFunctionNodes */
+                        $workerFunctionNodes = $result['functionNodes'] ?? [];
+                        /** @var list<AnonymousFunctionNode> $workerAnonymousFunctionNodes */
+                        $workerAnonymousFunctionNodes = $result['anonymousFunctionNodes'] ?? [];
+
+                        array_push($nodes, ...$workerNodes);
+                        array_push($anonymousClassNodes, ...$workerAnonymousClassNodes);
+                        array_push($functionNodes, ...$workerFunctionNodes);
+                        array_push($anonymousFunctionNodes, ...$workerAnonymousFunctionNodes);
+                        $fileAnalyses   += $workerFileAnalyses;
+                        $references     += $workerReferences;
+                        $instantiations += $workerInstantiations;
+                    }
 
                     // A worker that died before writing a payload (OOM, fatal error, killed process) leaves an
                     // empty output file and a non-zero exit code; report the exit failure and stderr first instead
@@ -354,43 +376,17 @@ final readonly class ParallelAnalysisNodeExtractor
 
                         throw $this->workerFailure($error, $worker['stderrFile']);
                     }
-
-                    /** @var list<ClassNode> $workerNodes */
-                    $workerNodes = $result['nodes'];
-                    /** @var array<string, FileAnalysis> $workerFileAnalyses */
-                    $workerFileAnalyses = $result['fileAnalyses'] ?? [];
-                    /** @var list<AnonymousClassNode> $workerAnonymousClassNodes */
-                    $workerAnonymousClassNodes = $result['anonymousClassNodes'] ?? [];
-                    /** @var array<string, list<string>> $workerFileReferences */
-                    $workerFileReferences = $result['fileReferences'] ?? [];
-                    /** @var array<string, list<string>> $workerFileInstantiations */
-                    $workerFileInstantiations = $result['fileInstantiations'] ?? [];
-                    /** @var list<FunctionNode> $workerFunctionNodes */
-                    $workerFunctionNodes = $result['functionNodes'] ?? [];
-                    /** @var list<AnonymousFunctionNode> $workerAnonymousFunctionNodes */
-                    $workerAnonymousFunctionNodes = $result['anonymousFunctionNodes'] ?? [];
-
-                    array_push($nodes, ...$workerNodes);
-                    array_push($anonymousClassNodes, ...$workerAnonymousClassNodes);
-                    array_push($functionNodes, ...$workerFunctionNodes);
-                    array_push($anonymousFunctionNodes, ...$workerAnonymousFunctionNodes);
-                    $fileAnalyses += $workerFileAnalyses;
-
-                    // unserialize() builds every list as a hash table about twice the size
-                    // of a packed one: array_values() repacks each before it is merged.
-                    $fileReferences     += array_map(array_values(...), $workerFileReferences);
-                    $fileInstantiations += array_map(array_values(...), $workerFileInstantiations);
                 } catch (RuntimeException $runtimeException) {
                     $failures[] = sprintf('[worker #%d] %s', $key + 1, $runtimeException->getMessage());
                 } finally {
-                    // Release the merged worker's array containers before loading the next payload.
+                    // Release the last chunk's array containers before loading the next worker's result.
                     unset(
                         $result,
                         $workerNodes,
                         $workerFileAnalyses,
                         $workerAnonymousClassNodes,
-                        $workerFileReferences,
-                        $workerFileInstantiations,
+                        $workerReferences,
+                        $workerInstantiations,
                         $workerFunctionNodes,
                         $workerAnonymousFunctionNodes,
                     );
@@ -426,8 +422,8 @@ final readonly class ParallelAnalysisNodeExtractor
             $nodes,
             $fileAnalyses,
             $anonymousClassNodes,
-            $fileReferences,
-            $fileInstantiations,
+            $references,
+            $instantiations,
             $functionNodes,
             $anonymousFunctionNodes,
         );

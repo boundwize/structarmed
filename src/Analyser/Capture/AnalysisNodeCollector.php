@@ -671,6 +671,16 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
+     * Drops the references and instantiations collected so far, once the
+     * extractor has merged them into the run-wide sets.
+     */
+    public function releaseFileReferences(): void
+    {
+        $this->fileReferences     = [];
+        $this->fileInstantiations = [];
+    }
+
+    /**
      * Marker recorded in place of a class name for `new <keyword>()` whose
      * target depends on classes not yet collected: `self`, `static`, and
      * `parent` inside a trait resolve against each class using the trait,

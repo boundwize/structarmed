@@ -9,9 +9,7 @@ use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\LayerResolver\ChainLayerResolver;
 use Throwable;
 
-use function file_put_contents;
 use function is_array;
-use function serialize;
 use function sprintf;
 
 use const STDOUT;
@@ -91,29 +89,31 @@ final readonly class AnalysisNodeWorker
                 ? $result->anonymousFunctionNodes
                 : [];
 
-            file_put_contents($outputFile, serialize([
+            WorkerResultFile::write($outputFile, [
                 'nodes'                  => $result->classNodes,
                 'fileAnalyses'           => $result->fileAnalyses,
                 'anonymousClassNodes'    => $anonymousClassNodes,
-                'fileReferences'         => $result->fileReferences,
-                'fileInstantiations'     => $result->fileInstantiations,
                 'functionNodes'          => $result->functionNodes,
                 'anonymousFunctionNodes' => $anonymousFunctionNodes,
-                'error'                  => null,
-            ]));
+            ], [
+                'references'     => $result->references,
+                'instantiations' => $result->instantiations,
+                'error'          => null,
+            ]);
 
             return 0;
         } catch (Throwable $throwable) {
-            file_put_contents($outputFile, serialize([
+            WorkerResultFile::write($outputFile, [
                 'nodes'                  => [],
                 'fileAnalyses'           => [],
                 'anonymousClassNodes'    => [],
-                'fileReferences'         => [],
-                'fileInstantiations'     => [],
                 'functionNodes'          => [],
                 'anonymousFunctionNodes' => [],
-                'error'                  => sprintf('%s: %s', $throwable::class, $throwable->getMessage()),
-            ]));
+            ], [
+                'references'     => [],
+                'instantiations' => [],
+                'error'          => sprintf('%s: %s', $throwable::class, $throwable->getMessage()),
+            ]);
 
             return 1;
         }
