@@ -34,10 +34,15 @@ Relative cache directories are resolved from the project root.
 
 ## Config-Specific Cache
 
-When a custom config defines its own cache directory, both the `analyse` and `clear-cache` commands use that same directory. Pass the same `--config` to each:
+When a config file passed with `--config` defines its own cache directory, `analyse` stores its cache in that directory:
 
 ```bash
 vendor/bin/structarmed analyse --config=path/to/structarmed.php
+```
+
+To clear that cache, pass the same `--config` to the `clear-cache` command:
+
+```bash
 vendor/bin/structarmed clear-cache --config=path/to/structarmed.php
 ```
 
