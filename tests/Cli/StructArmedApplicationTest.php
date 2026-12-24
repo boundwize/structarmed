@@ -18,6 +18,7 @@ use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
 use Boundwize\StructArmed\Version;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 use function array_filter;
@@ -146,12 +147,14 @@ PHP, $import));
         }
     }
 
-    public function testApplicationClearsCacheWithoutAnalyseCommand(): void
+    #[TestWith(['clear-cache'])]
+    #[TestWith(['--clear-cache'])]
+    public function testApplicationClearsCacheWithoutAnalyseCommand(string $command): void
     {
         $basePath = $this->createTempDirectory();
 
         try {
-            [$exitCode, $output] = $this->runApplication(['structarmed', '--clear-cache'], $basePath);
+            [$exitCode, $output] = $this->runApplication(['structarmed', $command], $basePath);
 
             $this->assertSame(0, $exitCode);
             $this->assertStringContainsString('StructArmed cache cleared.', $output);

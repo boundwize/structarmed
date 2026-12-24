@@ -63,6 +63,7 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
         yield 'after init' => [['init', '--help']];
         yield 'after append' => [['append', '--preset=psr4', '-h']];
         yield 'after clear cache' => [['--clear-cache', '--help']];
+        yield 'after clear cache command' => [['clear-cache', '--help']];
         yield 'after graph' => [['graph', '--help']];
     }
 
@@ -137,6 +138,20 @@ final class StructArmedApplicationCommandRoutingTest extends TestCase
     {
         [$exitCode, $output] = $this->runApplication(
             ['structarmed', '--basepath=missing', '--clear-cache'],
+            self::BASE_PATH
+        );
+
+        $this->assertSame(1, $exitCode);
+        $this->assertStringContainsString(
+            'Error: base path [missing] not found.',
+            $this->withoutAnsi($output)
+        );
+    }
+
+    public function testApplicationAcceptsOptionsBeforeClearCacheCommandName(): void
+    {
+        [$exitCode, $output] = $this->runApplication(
+            ['structarmed', '--basepath=missing', 'clear-cache'],
             self::BASE_PATH
         );
 

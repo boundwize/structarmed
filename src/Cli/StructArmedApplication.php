@@ -26,6 +26,7 @@ final readonly class StructArmedApplication
         'analyse',
         'analyze',
         'graph',
+        'clear-cache',
         '--clear-cache',
         '--version',
         '-V',
@@ -46,7 +47,7 @@ final readonly class StructArmedApplication
             return AnalysisNodeWorker::run(unserialize((string) file_get_contents($argv[2] ?? '')), $argv[3] ?? '');
         }
 
-        // Options may precede the command: `structarmed --basepath=../../ --clear-cache`.
+        // Options may precede the command: `structarmed --basepath=../../ clear-cache`.
         foreach ($arguments as $index => $argument) {
             if (in_array($argument, self::COMMANDS, true)) {
                 $command = $argument;
@@ -84,7 +85,7 @@ final readonly class StructArmedApplication
             return (new AppendCommand())->run($arguments, $basePath);
         }
 
-        if ($command === '--clear-cache') {
+        if (in_array($command, ['clear-cache', '--clear-cache'], true)) {
             return (new ClearCacheCommand())->run($arguments, $basePath);
         }
 
