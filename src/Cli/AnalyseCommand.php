@@ -140,7 +140,10 @@ final readonly class AnalyseCommand
         if (isset($options['no-baseline'])) {
             foreach (['generate-baseline', 'prune-baseline', 'baseline-info', 'fail-on-stale-baseline'] as $option) {
                 if (isset($options[$option])) {
-                    echo "Error: --no-baseline and --" . $option . " cannot be used together.\n";
+                    echo ErrorLine::render(
+                        sprintf("--no-baseline and --%s cannot be used together.", $option),
+                    );
+
                     return 1;
                 }
             }
