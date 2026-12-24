@@ -13,7 +13,6 @@ use Boundwize\StructArmed\Rule\RuleViolation;
 use InvalidArgumentException;
 use PhpParser\NodeVisitor;
 
-use function abs;
 use function implode;
 use function preg_match;
 use function sprintf;
@@ -85,7 +84,7 @@ final readonly class LargeNumericLiteralMustUseSeparatorRule extends AbstractPhp
 
         foreach ($fileAnalyses as $file => $fileAnalysis) {
             foreach ($fileAnalysis->largeNumericLiterals as [$line, $literal, $value]) {
-                if (abs($value) < $this->minimum || str_contains($literal, '_')) {
+                if ($value < $this->minimum || str_contains($literal, '_')) {
                     continue;
                 }
 
