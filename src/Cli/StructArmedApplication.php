@@ -47,7 +47,7 @@ final readonly class StructArmedApplication
             return AnalysisNodeWorker::run(unserialize((string) file_get_contents($argv[2] ?? '')), $argv[3] ?? '');
         }
 
-        // Options may precede the command: `structarmed --basepath=../../ --clear-cache`.
+        // Options may precede the command: `structarmed --basepath=../../ clear-cache`.
         foreach ($arguments as $index => $argument) {
             if (in_array($argument, self::COMMANDS, true)) {
                 $command = $argument;
