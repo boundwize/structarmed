@@ -3795,47 +3795,84 @@ PHP);
     }
 
     /**
-     * @return iterable<string, array{string, string}>
+     * @return iterable<string, array{string, string, bool, string|null}>
      */
     public static function provideInvalidBaselineOption(): iterable
     {
         yield 'generate baseline' => [
-            "generate-baseline",
-            '<?php return [];',
+            "--generate-baseline",
+            "",
+            false,
+            null,
         ];
 
         yield 'prune baseline' => [
-            "prune-baseline",
-            '<?php return [];',
+            "--prune-baseline",
+            "",
+            false,
+            null,
         ];
 
         yield 'baseline info' => [
-            "baseline-info",
-            '<?php return [];',
+            "--baseline-info",
+            "",
+            false,
+            null,
         ];
 
         yield 'fail on stale baseline' => [
-            "fail-on-stale-baseline",
-            '<?php return [];',
+            "--fail-on-stale-baseline",
+            "",
+            false,
+            null,
+        ];
+
+        yield 'no baseline' => [
+            "",
+            "",
+            true,
+            "Baseline file is not defined, violations are reported without baseline filtering.",
         ];
     }
 
     #[DataProvider('provideInvalidBaselineOption')]
     public function testAnalyseCommandRejectsNoBaselineUsage(
-        string $option,
-        string $configContent,
+        string $extraOptions,
+        string $baselineFile,
+        bool $analyseCommandIsSuccessful,
+        ?string $expectedOutputPattern,
     ): void {
         $basePath = $this->createTempDirectory();
 
+        $configDefinition = empty($baselineFile) ? '' : "->import($baselineFile)";
+
+        file_put_contents($basePath . '/structarmed.php', sprintf(<<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+
+return Architecture::define()
+    %s;
+PHP, $configDefinition));
+
+        $expectedOutputPattern ??= empty($extraOptions)
+            ? ''
+            : sprintf(
+                'Error: --no-baseline and %s cannot be used together.',
+                $extraOptions
+            ) . PHP_EOL;
+
         try {
             [$exitCode, $output] = $this->runApplication(
-                ['structarmed', 'analyse', '--no-baseline', '--' . $option],
+                ['structarmed', 'analyse', '--no-progress', '--no-baseline', $extraOptions],
                 $basePath
             );
 
-            $this->assertSame(1, $exitCode);
+            $this->assertSame($analyseCommandIsSuccessful ? 0 : 1, $exitCode);
             $this->assertStringContainsString(
-                sprintf('Error: --no-baseline and --%s cannot be used together.', $option),
+                $expectedOutputPattern,
                 $this->withoutAnsi($output)
             );
         } finally {

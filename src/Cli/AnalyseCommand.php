@@ -62,7 +62,8 @@ use const PHP_EOL;
  *     fix?: true,
  *     baseline-info?: true,
  *     fail-on-stale-baseline?: true,
- *     prune-baseline?: true
+ *     prune-baseline?: true,
+ *     no-baseline?: true
  * }
  * @phpstan-import-type BaselineInfo from Baseline
  */
@@ -493,6 +494,12 @@ final readonly class AnalyseCommand
             'summary' => (new SummaryReport($configFile))->render($ruleViolationCollection, $elapsed),
             default => (new ConsoleReport($withSummary, $configFile))->render($ruleViolationCollection, $elapsed),
         };
+
+        if (isset($options['no-baseline']) && $baseline === null) {
+            echo PHP_EOL . WarningLine::render(
+                'Baseline file is not defined, violations are reported without baseline filtering.'
+            ) . PHP_EOL;
+        }
 
         // Shown after the report, so it stays visible below a long violation
         // list. The json report never gets here with a missing baseline.
