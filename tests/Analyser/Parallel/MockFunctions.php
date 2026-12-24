@@ -29,6 +29,7 @@ $GLOBALS['mock_proc_open']                 = false;
 $GLOBALS['mock_proc_open_command']         = null;
 $GLOBALS['mock_tempnam']                   = false;
 $GLOBALS['mock_stream_select']             = false;
+$GLOBALS['mock_fopen']                     = false;
 $GLOBALS['mock_worker_result']             = null;
 $GLOBALS['mock_tracked_tempnam_files']     = [];
 $GLOBALS['mock_recorded_worker_results']   = null;
@@ -143,11 +144,16 @@ function stream_select(?array &$read, ?array &$write, ?array &$except, ?int $sec
 
 /**
  * Only the coordinator opens a tracked file for reading: the output file of a worker.
+ * A file that cannot be opened fails without the warning of the real call.
  *
  * @return resource|false
  */
 function fopen(string $filename, string $mode): mixed
 {
+    if ($GLOBALS['mock_fopen'] === true) {
+        return false;
+    }
+
     if (
         $mode !== 'rb'
         || ! in_array(str_replace('\\', '/', $filename), (array) $GLOBALS['mock_tracked_tempnam_files'], true)

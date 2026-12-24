@@ -88,4 +88,22 @@ final class WorkerResultFileTest extends TestCase
 
         $this->assertSame([], iterator_to_array(WorkerResultFile::read($file)));
     }
+
+    public function testFileThatCannotBeOpenedIsLeftUnwrittenAndHasNoChunk(): void
+    {
+        $file = $this->makeTemporaryFile('structarmed-worker-output');
+
+        $GLOBALS['mock_fopen'] = true;
+
+        try {
+            WorkerResultFile::write($file, ['nodes' => range(1, 4)], ['error' => null]);
+
+            $chunks = iterator_to_array(WorkerResultFile::read($file));
+        } finally {
+            $GLOBALS['mock_fopen'] = false;
+        }
+
+        $this->assertSame('', file_get_contents($file));
+        $this->assertSame([], $chunks);
+    }
 }
