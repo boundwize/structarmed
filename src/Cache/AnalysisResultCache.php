@@ -538,18 +538,18 @@ final class AnalysisResultCache
      */
     private function ruleViolationFromArray(array $violation): ?RuleViolation
     {
-        $ruleKey        = $violation['rule'] ?? null;
-        $message        = $violation['message'] ?? null;
-        $file           = $violation['file'] ?? null;
-        $line           = $violation['line'] ?? null;
-        $className      = $violation['class'] ?? null;
-        $layer          = $violation['layer'] ?? null;
-        $method         = $violation['method'] ?? null;
-        $constant       = $violation['constant'] ?? null;
-        $property       = $violation['property'] ?? null;
-        $function       = $violation['function'] ?? null;
+        $ruleKey             = $violation['rule'] ?? null;
+        $message             = $violation['message'] ?? null;
+        $file                = $violation['file'] ?? null;
+        $line                = $violation['line'] ?? null;
+        $className           = $violation['class'] ?? null;
+        $layer               = $violation['layer'] ?? null;
+        $method              = $violation['method'] ?? null;
+        $constant            = $violation['constant'] ?? null;
+        $property            = $violation['property'] ?? null;
+        $function            = $violation['function'] ?? null;
         $largeNumericLiteral = $violation['largeNumericLiteral'] ?? null;
-        $fixable        = $violation['fixable'] ?? false;
+        $fixable             = $violation['fixable'] ?? false;
 
         if (
             ! is_string($ruleKey)
@@ -1548,7 +1548,7 @@ final class AnalysisResultCache
         ] = $scalars;
 
         $nonCanonicalKeywordConstants   = $analysis['nonCanonicalKeywordConstants'] ?? [];
-        $largeNumericLiterals                = $analysis['largeNumericLiterals'] ?? [];
+        $largeNumericLiterals           = $analysis['largeNumericLiterals'] ?? [];
         $attributesWithEmptyParentheses = $analysis['attributesWithEmptyParentheses'] ?? [];
 
         if (

@@ -2124,7 +2124,7 @@ final class AnalysisResultCacheTest extends TestCase
             // Explicit empty lists hydrate just like omitted lists.
             $payload['fileAnalysis'] = $expected + [
                 'nonCanonicalKeywordConstants'   => [],
-                'largeNumericLiterals'                => [],
+                'largeNumericLiterals'           => [],
                 'attributesWithEmptyParentheses' => [],
             ];
             $this->writeCachePayload($cacheDirectory, $payload, $cacheFile);

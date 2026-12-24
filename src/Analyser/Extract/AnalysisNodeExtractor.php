@@ -91,7 +91,7 @@ final readonly class AnalysisNodeExtractor
             try {
                 $ast                            = $this->fileAnalysisProvider->ast($fileToParse, $withFileAnalysis);
                 $nonCanonicalKeywordConstants   = [];
-                $largeNumericLiterals                = [];
+                $largeNumericLiterals           = [];
                 $fileFunctions                  = [];
                 $attributesWithEmptyParentheses = [];
 
@@ -103,7 +103,7 @@ final readonly class AnalysisNodeExtractor
                     // reuses its AST instead of resolving names in a second walk.
                     if ($withFileAnalysis) {
                         $nonCanonicalKeywordConstants   = $analysisNodeCollector->getNonCanonicalKeywordConstants();
-                        $largeNumericLiterals                = $analysisNodeCollector->getLargeNumericLiterals();
+                        $largeNumericLiterals           = $analysisNodeCollector->getLargeNumericLiterals();
                         $fileFunctions                  = $analysisNodeCollector->getFileFunctions();
                         $attributesWithEmptyParentheses = $analysisNodeCollector->getAttributesWithEmptyParentheses();
 
