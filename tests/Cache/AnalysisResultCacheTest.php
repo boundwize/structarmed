@@ -2202,7 +2202,9 @@ final class AnalysisResultCacheTest extends TestCase
         yield 'numeric literals not a list' => [[...$valid, 'largeNumericLiterals' => ['bad' => [1, '10000', 10000]]]];
         yield 'numeric literal not an array' => [[...$valid, 'largeNumericLiterals' => ['bad']]];
         yield 'numeric literal not a triple' => [[...$valid, 'largeNumericLiterals' => [[1, '10000']]]];
-        yield 'numeric literal with extra entry' => [[...$valid, 'largeNumericLiterals' => [[1, '10000', 10000, 'extra']]]];
+        yield 'numeric literal with extra entry' => [
+            [...$valid, 'largeNumericLiterals' => [[1, '10000', 10000, 'extra']]],
+        ];
         yield 'numeric literal with invalid line' => [[...$valid, 'largeNumericLiterals' => [['1', '10000', 10000]]]];
         yield 'numeric literal with invalid spelling' => [[...$valid, 'largeNumericLiterals' => [[1, 10000, 10000]]]];
         yield 'numeric literal with invalid value' => [[...$valid, 'largeNumericLiterals' => [[1, '10000', '10000']]]];
