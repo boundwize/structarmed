@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function implode;
 use function sprintf;
 use function str_repeat;
 use function str_replace;
@@ -1055,6 +1056,34 @@ final class SimplePhpDocParserTest extends TestCase
         );
         $this->assertSame([], $simplePhpDocParser->extractLocalTypes('/** @return T */'));
         $this->assertSame([], $simplePhpDocParser->extractLocalTypes('/** A template-free -type of prose. */'));
+    }
+
+    /** A union of any length is read, and so are the annotations after it. */
+    #[DataProvider('provideUnionLengths')]
+    public function testExtractsFromAUnionOfAnyLength(int $length): void
+    {
+        $expected = [];
+
+        for ($index = 0; $index < $length; $index++) {
+            $expected[] = 'Acme\Member' . $index;
+        }
+
+        $docblock = sprintf(
+            "/**\n * @param \\%s \$member\n * @return \\Acme\\After\n */",
+            implode('|\\', $expected)
+        );
+
+        $expected[] = 'Acme\After';
+
+        $this->assertSame($expected, (new SimplePhpDocParser())->extractClassNames($docblock));
+    }
+
+    /** @return Iterator<string, array{int}> */
+    public static function provideUnionLengths(): Iterator
+    {
+        yield 'as many simple types as one match captures' => [32];
+        yield 'one simple type more than one match captures' => [33];
+        yield 'more simple types than a repeated match stays within its limits for' => [200_000];
     }
 
     public function testKeepsNoStateBetweenDocblocks(): void

@@ -159,23 +159,40 @@ final readonly class SimplePhpDocParser
     /**
      * An annotation at the start of a docblock line. The name also takes `\`,
      * so an annotation class (`@ORM\Column`) ends the annotation before it.
-     * Capture a simple type too, when possible: a name with an optional `?`,
-     * constant (`Status :: ACTIVE`) and `[]` suffixes. A following union or
-     * intersection still needs scanning.
+     * Capture the type too, when possible: a simple type with an optional `?`,
+     * or an unspaced union or intersection of them (`User|Admin[]|null`).
+     * Any other type still needs scanning.
+     *
+     * A simple type is a name with optional constant (`Status :: ACTIVE`) and
+     * `[]` suffixes. `not` is none: it expects another operand.
+     *
+     * The union is captured up to 32 simple types, so the work of one match
+     * stays far below `pcre.backtrack_limit` whatever the length of the
+     * annotation. A longer union is scanned like any other type.
      */
     private const TAG_PATTERN = <<<'REGEX'
         ~
         ^[ \t]*+ (?: /\*\* | \* )?+ [ \t]*+ @ ([A-Za-z0-9_\\-]++) # 1: tag name
         (?:
             [ \t]++ \??
-            (\\?+ [A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+ # 2: simple type name
-                (?: \\ [A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+ )*+)
-            (?: [ \t]*+ :: [ \t]*+ [A-Za-z0-9_\x80-\xff*]++ )?+
-            (?: \[\] )*+
+            ( (?&simple) (?: [|&] (?&simple) ){0,31}+ )           # 2: simple types
             (?= [ \t\r\n,] | \*/ | $ )
         )?
+
+        (?(DEFINE)
+            (?<simple>
+                (?! not (?! [A-Za-z0-9_\x80-\xff\\] ) )
+                \\?+ [A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+
+                (?: \\ [A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*+ )*+
+                (?: [ \t]*+ :: [ \t]*+ [A-Za-z0-9_\x80-\xff*]++ )?+
+                (?: \[\] )*+
+            )
+        )
         ~mx
         REGEX;
+
+    /** The characters that end the name of a simple type. */
+    private const SIMPLE_NAME_END = " \t:[|&";
 
     /**
      * A backslash or a possible relative name, excluding the keywords supplied
@@ -324,7 +341,7 @@ final readonly class SimplePhpDocParser
             $tagName    = $tag[1][0];
             $typeStart  = $tag[1][1] + strlen($tagName);
             $typeEnd    = $tag[0][1] + strlen($tag[0][0]);
-            $simpleName = $tag[2][0] ?? null;
+            $simpleType = $tag[2][0] ?? null;
 
             $hasTag = preg_match(self::TAG_PATTERN, $docblock, $tag, PREG_OFFSET_CAPTURE, $typeEnd);
 
@@ -336,20 +353,25 @@ final readonly class SimplePhpDocParser
                 continue;
             }
 
-            // `not` expects another operand. Whitespace can also lead to
-            // a union or intersection on the next docblock line.
-            if ($simpleName !== null && $simpleName !== 'not') {
-                $after = $this->skipWhitespace($docblock, $typeEnd, $end);
-                $char  = $docblock[$after] ?? '';
+            // Whitespace can also lead to a union or intersection on the
+            // next docblock line, to a callable signature or to generic
+            // arguments: the type is simple only when none follows.
+            $after    = $simpleType === null ? $typeEnd : $this->skipWhitespace($docblock, $typeEnd, $end);
+            $isSimple = $simpleType !== null && ! in_array($docblock[$after] ?? '', ['|', '&', '(', '<'], true);
 
-                // A callable signature or generic arguments may still follow.
-                if (! in_array($char, ['|', '&', '(', '<'], true)) {
-                    if (! isset(self::KEYWORDS[strtolower($simpleName)])) {
-                        $names[$simpleName] = true;
-                    }
-
-                    continue;
+            // A single name, without a constant or `[]` after it.
+            if ($isSimple && strcspn($simpleType, self::SIMPLE_NAME_END) === strlen($simpleType)) {
+                if (! isset(self::KEYWORDS[strtolower($simpleType)])) {
+                    $names[$simpleType] = true;
                 }
+
+                continue;
+            }
+
+            if ($isSimple) {
+                $names += $this->simpleTypeNames($simpleType);
+
+                continue;
             }
 
             $limit = $hasTag === 1 ? $tag[0][1] : $end;
@@ -416,6 +438,34 @@ final readonly class SimplePhpDocParser
         }
 
         return $localTypes;
+    }
+
+    /**
+     * The names of an unspaced union or intersection of simple types, each
+     * at the start of its type: `User[]|Status::ACTIVE|null`.
+     *
+     * @return array<string, true>
+     */
+    private function simpleTypeNames(string $simpleType): array
+    {
+        $names  = [];
+        $length = strlen($simpleType);
+        $offset = 0;
+
+        do {
+            $nameLength = strcspn($simpleType, self::SIMPLE_NAME_END, $offset);
+            $name       = substr($simpleType, $offset, $nameLength);
+
+            if (! isset(self::KEYWORDS[strtolower($name)])) {
+                $names[$name] = true;
+            }
+
+            // Skip the suffixes of the name, and the operator after them.
+            $offset += $nameLength;
+            $offset += strcspn($simpleType, '|&', $offset) + 1;
+        } while ($offset < $length);
+
+        return $names;
     }
 
     /** @return array<string, true> */
