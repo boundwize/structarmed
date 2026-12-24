@@ -7,6 +7,7 @@ namespace Boundwize\StructArmed\Tests\Analyser\Parallel;
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\Extract\AnalysisNodeExtractor;
 use Boundwize\StructArmed\Analyser\Parallel\ParallelAnalysisNodeExtractor;
+use Boundwize\StructArmed\Analyser\Parallel\WorkerResultFile;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\FileHashProvider;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
@@ -18,13 +19,13 @@ use PHPUnit\Framework\TestCase;
 use ReflectionMethod;
 use RuntimeException;
 
+use function array_keys;
 use function array_map;
 use function array_merge;
 use function array_values;
 use function bin2hex;
 use function count;
 use function end;
-use function file_get_contents;
 use function file_put_contents;
 use function getmypid;
 use function glob;
@@ -37,7 +38,6 @@ use function sprintf;
 use function str_repeat;
 use function sys_get_temp_dir;
 use function unlink;
-use function unserialize;
 
 use const PCNTL_ECHILD;
 use const PCNTL_EINTR;
@@ -333,13 +333,10 @@ PHP);
                 analysisNodeCacheNamespace: 'config',
             ))->extract([$functionsFile, $callablesFile]);
 
-            $this->assertSame(
-                ['?App\function_exists', 'App\Service', '!App\Service'],
-                $extractionResult->fileReferences[$functionsFile]
-            );
-            $this->assertSame(
-                ['App\Handler', 'Fragment', '!Fragment'],
-                $extractionResult->fileReferences[$callablesFile]
+            // Workers finish in any order, so the names are compared as a set.
+            $this->assertEqualsCanonicalizing(
+                ['?App\function_exists', 'App\Service', '!App\Service', 'App\Handler', 'Fragment', '!Fragment'],
+                array_keys($extractionResult->references)
             );
         }
     }
@@ -373,16 +370,21 @@ PHP, $name));
             workerCount: 3,
         ))->extract($files);
 
-        $this->assertCount(3, $parallel->fileReferences);
-        $this->assertCount(3, $parallel->fileInstantiations);
-
-        // Workers finish in any order, so each file's own list is compared, in its order.
-        foreach ($files as $file) {
-            $this->assertNotSame([], $sequential->fileReferences[$file]);
-            $this->assertSame($sequential->fileReferences[$file], $parallel->fileReferences[$file]);
-            $this->assertNotSame([], $sequential->fileInstantiations[$file]);
-            $this->assertSame($sequential->fileInstantiations[$file], $parallel->fileInstantiations[$file]);
-        }
+        // A name several files share is kept once. Workers finish in any order,
+        // so the names are compared as a set.
+        $this->assertEqualsCanonicalizing(
+            ['App\firstService', 'App\secondService', 'App\thirdService', 'App\Shared'],
+            array_keys($sequential->instantiations)
+        );
+        $this->assertArrayHasKey('App\Registry', $sequential->references);
+        $this->assertEqualsCanonicalizing(
+            array_keys($sequential->references),
+            array_keys($parallel->references)
+        );
+        $this->assertEqualsCanonicalizing(
+            array_keys($sequential->instantiations),
+            array_keys($parallel->instantiations)
+        );
     }
 
     #[DataProvider('anonymousNodeWorkerModeProvider')]
@@ -658,13 +660,13 @@ PHP);
     {
         // Simulates a worker whose progress lines reach the coordinator in pieces: index 10 arrives as "1" then
         // "0\n", index 3 as "3" then "\n".
-        $GLOBALS['mock_proc_open_command']         = [
+        $GLOBALS['mock_proc_open_command'] = [
             PHP_BINARY,
             '-n',
             '-r',
             'fwrite(STDOUT, "2\n1"); usleep(50000); fwrite(STDOUT, "0\n3"); usleep(50000); fwrite(STDOUT, "\n");',
         ];
-        $GLOBALS['mock_file_get_contents_payload'] = ['nodes' => [], 'error' => null];
+        $GLOBALS['mock_worker_result']     = ['nodes' => [], 'error' => null];
 
         $dir   = $this->makeTemporaryDirectory('structarmed-parallel-test');
         $files = [];
@@ -701,9 +703,9 @@ PHP);
         try {
             (new ParallelAnalysisNodeExtractor($dir, [], [], 1))->extract($files, $progress);
         } finally {
-            $GLOBALS['mock_proc_open_command']         = null;
-            $GLOBALS['mock_file_get_contents_payload'] = null;
-            $GLOBALS['mock_tracked_tempnam_files']     = [];
+            $GLOBALS['mock_proc_open_command']     = null;
+            $GLOBALS['mock_worker_result']         = null;
+            $GLOBALS['mock_tracked_tempnam_files'] = [];
         }
 
         $this->assertSame(2, $progress->total);
@@ -966,7 +968,7 @@ PHP);
 
     public function testExtractThrowsWhenPayloadIsInvalid(): void
     {
-        $GLOBALS['mock_file_get_contents_payload'] = ['invalid' => 'payload'];
+        $GLOBALS['mock_worker_result'] = ['invalid' => 'payload'];
 
         $dir  = $this->makeTemporaryDirectory('structarmed-parallel-test');
         $file = $dir . '/Foo.php';
@@ -980,8 +982,29 @@ PHP);
         try {
             $parallelAnalysisNodeExtractor->extract([$file]);
         } finally {
-            $GLOBALS['mock_file_get_contents_payload'] = null;
-            $GLOBALS['mock_tracked_tempnam_files']     = [];
+            $GLOBALS['mock_worker_result']         = null;
+            $GLOBALS['mock_tracked_tempnam_files'] = [];
+        }
+    }
+
+    public function testExtractThrowsWhenResultIsCutShortAfterACompleteChunk(): void
+    {
+        // Only the last chunk carries the error key: a worker killed between two chunks
+        // must not pass for one that found fewer nodes.
+        $GLOBALS['mock_worker_result'] = ['nodes' => []];
+
+        $dir  = $this->makeTemporaryDirectory('structarmed-parallel-test');
+        $file = $dir . '/Foo.php';
+        file_put_contents($file, '<?php class Foo {}');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Parallel analysis worker returned an invalid payload.');
+
+        try {
+            (new ParallelAnalysisNodeExtractor($dir, [], [], 2))->extract([$file]);
+        } finally {
+            $GLOBALS['mock_worker_result']         = null;
+            $GLOBALS['mock_tracked_tempnam_files'] = [];
         }
     }
 
@@ -989,7 +1012,7 @@ PHP);
     {
         // Worker exits 0 (real worker run) but the payload carries an error string; the error must be reported
         // even without a non-zero exit code.
-        $GLOBALS['mock_file_get_contents_payload'] = ['nodes' => [], 'error' => 'simulated payload error'];
+        $GLOBALS['mock_worker_result'] = ['nodes' => [], 'error' => 'simulated payload error'];
 
         $dir  = $this->makeTemporaryDirectory('structarmed-parallel-test');
         $file = $dir . '/Foo.php';
@@ -1003,14 +1026,14 @@ PHP);
         try {
             $parallelAnalysisNodeExtractor->extract([$file]);
         } finally {
-            $GLOBALS['mock_file_get_contents_payload'] = null;
-            $GLOBALS['mock_tracked_tempnam_files']     = [];
+            $GLOBALS['mock_worker_result']         = null;
+            $GLOBALS['mock_tracked_tempnam_files'] = [];
         }
     }
 
     public function testExtractThrowsWhenErrorPayloadIsInvalid(): void
     {
-        $GLOBALS['mock_file_get_contents_payload'] = ['nodes' => [], 'error' => ['not_a_string']];
+        $GLOBALS['mock_worker_result'] = ['nodes' => [], 'error' => ['not_a_string']];
 
         $dir  = $this->makeTemporaryDirectory('structarmed-parallel-test');
         $file = $dir . '/Foo.php';
@@ -1024,8 +1047,8 @@ PHP);
         try {
             $parallelAnalysisNodeExtractor->extract([$file]);
         } finally {
-            $GLOBALS['mock_file_get_contents_payload'] = null;
-            $GLOBALS['mock_tracked_tempnam_files']     = [];
+            $GLOBALS['mock_worker_result']         = null;
+            $GLOBALS['mock_tracked_tempnam_files'] = [];
         }
     }
 
@@ -1074,7 +1097,7 @@ PHP);
             /** @var list<string> $outputFiles */
             $outputFiles = $GLOBALS['mock_tracked_tempnam_files'];
             $outputFile  = (string) end($outputFiles);
-            $result      = unserialize((string) file_get_contents($outputFile));
+            $result      = WorkerResultFile::read($outputFile)->current();
 
             unlink($outputFile);
 
@@ -1120,8 +1143,8 @@ PHP);
     #[RequiresFunction('posix_kill')]
     public function testExtractReportsErrorPayloadOfForkedWorkerExitingNonZero(): void
     {
-        $GLOBALS['mock_pcntl_fork']                = [PHP_BINARY, '-n', '-r', 'exit(1);'];
-        $GLOBALS['mock_file_get_contents_payload'] = ['nodes' => [], 'error' => 'simulated payload error'];
+        $GLOBALS['mock_pcntl_fork']    = [PHP_BINARY, '-n', '-r', 'exit(1);'];
+        $GLOBALS['mock_worker_result'] = ['nodes' => [], 'error' => 'simulated payload error'];
 
         $dir  = $this->makeTemporaryDirectory('structarmed-parallel-test');
         $file = $dir . '/Foo.php';
@@ -1133,9 +1156,9 @@ PHP);
         try {
             (new ParallelAnalysisNodeExtractor($dir, [], [], 2))->extract([$file]);
         } finally {
-            $GLOBALS['mock_pcntl_fork']                = null;
-            $GLOBALS['mock_file_get_contents_payload'] = null;
-            $GLOBALS['mock_tracked_tempnam_files']     = [];
+            $GLOBALS['mock_pcntl_fork']            = null;
+            $GLOBALS['mock_worker_result']         = null;
+            $GLOBALS['mock_tracked_tempnam_files'] = [];
         }
     }
 

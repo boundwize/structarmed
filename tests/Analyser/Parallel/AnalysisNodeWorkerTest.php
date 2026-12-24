@@ -9,6 +9,7 @@ use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Analyser\Parallel\AnalysisNodeWorker;
 use Boundwize\StructArmed\Analyser\Parallel\WorkerFailedException;
 use Boundwize\StructArmed\Analyser\Parallel\WorkerProgressHandler;
+use Boundwize\StructArmed\Analyser\Parallel\WorkerResultFile;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\FileHashProvider;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
@@ -19,10 +20,10 @@ use RuntimeException;
 
 use function array_fill_keys;
 use function array_keys;
-use function file_get_contents;
+use function array_merge_recursive;
 use function file_put_contents;
 use function fopen;
-use function unserialize;
+use function iterator_to_array;
 
 #[CoversClass(AnalysisNodeWorker::class)]
 #[CoversClass(WorkerProgressHandler::class)]
@@ -35,10 +36,10 @@ final class AnalysisNodeWorkerTest extends TestCase
         'nodes',
         'fileAnalyses',
         'anonymousClassNodes',
-        'fileReferences',
-        'fileInstantiations',
         'functionNodes',
         'anonymousFunctionNodes',
+        'references',
+        'instantiations',
         'error',
     ];
 
@@ -68,9 +69,8 @@ PHP);
 
         $this->assertSame(0, $exitCode);
 
-        $result = unserialize((string) file_get_contents($outputFile));
+        $result = $this->readResult($outputFile);
 
-        $this->assertIsArray($result);
         $this->assertArrayHasKey('nodes', $result);
         $this->assertArrayHasKey('error', $result);
         $this->assertNull($result['error']);
@@ -134,9 +134,8 @@ PHP);
         foreach ([[[], 0], [['withSignatures' => true], 1]] as [$option, $signatureCount]) {
             $this->assertSame(0, AnalysisNodeWorker::run($payload + $option, $outputFile, $this->silentStream()));
 
-            $result = unserialize((string) file_get_contents($outputFile));
+            $result = $this->readResult($outputFile);
 
-            $this->assertIsArray($result);
             $this->assertIsArray($result['nodes']);
             $this->assertInstanceOf(ClassNode::class, $result['nodes'][0]);
             $this->assertCount($signatureCount, $result['nodes'][0]->signatures);
@@ -172,9 +171,8 @@ PHP);
         foreach ($options as [$option, $dependencies]) {
             $this->assertSame(0, AnalysisNodeWorker::run($payload + $option, $outputFile, $this->silentStream()));
 
-            $result = unserialize((string) file_get_contents($outputFile));
+            $result = $this->readResult($outputFile);
 
-            $this->assertIsArray($result);
             $this->assertIsArray($result['nodes']);
             $this->assertInstanceOf(ClassNode::class, $result['nodes'][0]);
             $this->assertSame($dependencies, $result['nodes'][0]->dependencies);
@@ -229,9 +227,8 @@ PHP);
 
         $this->assertSame(0, $exitCode);
 
-        $result = unserialize((string) file_get_contents($outputFile));
+        $result = $this->readResult($outputFile);
 
-        $this->assertIsArray($result);
         $this->assertSame(self::RESULT_KEYS, array_keys($result));
         $this->assertNull($result['error']);
 
@@ -273,9 +270,8 @@ PHP);
 
         $this->assertSame(1, $exitCode);
 
-        $result = unserialize((string) file_get_contents($outputFile));
+        $result = $this->readResult($outputFile);
 
-        $this->assertIsArray($result);
         $this->assertSame(self::RESULT_KEYS, array_keys($result));
         $this->assertSame(WorkerFailedException::class . ': Invalid worker payload.', $result['error']);
 
@@ -318,9 +314,8 @@ PHP);
 
         $this->assertSame(0, $exitCode);
 
-        $result = unserialize((string) file_get_contents($outputFile));
+        $result = $this->readResult($outputFile);
 
-        $this->assertIsArray($result);
         $this->assertNull($result['error']);
         $this->assertIsArray($result['nodes']);
         $this->assertCount(1, $result['nodes']);
@@ -333,5 +328,16 @@ PHP);
         $this->assertNotFalse($stream);
 
         return $stream;
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function readResult(string $outputFile): array
+    {
+        /** @var list<array<string, mixed>> $chunks */
+        $chunks = iterator_to_array(WorkerResultFile::read($outputFile));
+
+        return array_merge_recursive(...$chunks);
     }
 }

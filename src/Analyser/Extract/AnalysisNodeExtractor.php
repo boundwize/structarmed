@@ -14,6 +14,7 @@ use Boundwize\StructArmed\LayerResolver\ChainLayerResolver;
 use Boundwize\StructArmed\LayerResolver\LayerResolverInterface;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
 
+use function array_fill_keys;
 use function array_push;
 use function array_slice;
 use function count;
@@ -42,9 +43,9 @@ final readonly class AnalysisNodeExtractor
      * Only files without a valid node-cache payload are parsed, and only those
      * count towards the progress total.
      *
-     * @param bool $withFileReferences Whether the result carries the per-file references and instantiations;
+     * @param bool $withFileReferences Whether the result carries the references and instantiations;
      *                                 only the rules that track class-like or function usage read them, and
-     *                                 they are about a third of the node graph.
+     *                                 they can outweigh the rest of the node graph.
      * @param bool $withDocblockDependencies Whether docblock types count as dependencies, see
      *                                       {@see AnalysisNodeCollector}; a cached payload is only
      *                                       reused when it was built in the same mode.
@@ -81,6 +82,8 @@ final readonly class AnalysisNodeExtractor
         );
         $nodeTraverser         = new AnalysisNodeTraverser(new AnalysisNodeVisitor($analysisNodeCollector));
         $fileAnalyses          = [];
+        $references            = [];
+        $instantiations        = [];
         $storedCounts          = [0, 0, 0, 0];
         $isCacheEnabled        = $this->analysisResultCache instanceof AnalysisResultCache;
 
@@ -144,14 +147,29 @@ final readonly class AnalysisNodeExtractor
                     $withDocblockDependencies,
                 );
             }
+
+            // Only the cache needs the names per file. The result keeps each
+            // name once, so the copies other files repeat are released here.
+            if ($withFileReferences) {
+                $references     += array_fill_keys(
+                    $analysisNodeCollector->getFileReferences()[$fileToParse] ?? [],
+                    true
+                );
+                $instantiations += array_fill_keys(
+                    $analysisNodeCollector->getFileInstantiations()[$fileToParse] ?? [],
+                    true
+                );
+
+                $analysisNodeCollector->releaseFileReferences();
+            }
         }
 
         $extractionResult = new ExtractionResult(
             $analysisNodeCollector->getClassNodes(),
             $fileAnalyses,
             $analysisNodeCollector->getAnonymousClassNodes(),
-            $analysisNodeCollector->getFileReferences(),
-            $analysisNodeCollector->getFileInstantiations(),
+            $references,
+            $instantiations,
             $analysisNodeCollector->getFunctionNodes(),
             $analysisNodeCollector->getAnonymousFunctionNodes(),
         );
@@ -231,8 +249,8 @@ final readonly class AnalysisNodeExtractor
         $classNodes             = [];
         $fileAnalyses           = [];
         $anonymousClassNodes    = [];
-        $fileReferences         = [];
-        $fileInstantiations     = [];
+        $references             = [];
+        $instantiations         = [];
         $functionNodes          = [];
         $anonymousFunctionNodes = [];
         $filesToParse           = [];
@@ -257,14 +275,8 @@ final readonly class AnalysisNodeExtractor
             array_push($functionNodes, ...$cachedResult['functionNodes']);
             array_push($anonymousFunctionNodes, ...$cachedResult['anonymousFunctionNodes']);
 
-            // Sparse like the collector: a file without any is left out.
-            if ($cachedResult['fileReferences'] !== []) {
-                $fileReferences[$file] = $cachedResult['fileReferences'];
-            }
-
-            if ($cachedResult['fileInstantiations'] !== []) {
-                $fileInstantiations[$file] = $cachedResult['fileInstantiations'];
-            }
+            $references     += array_fill_keys($cachedResult['fileReferences'], true);
+            $instantiations += array_fill_keys($cachedResult['fileInstantiations'], true);
 
             if (isset($cachedResult['fileAnalysis'])) {
                 $fileAnalyses[$file] = $cachedResult['fileAnalysis'];
@@ -275,8 +287,8 @@ final readonly class AnalysisNodeExtractor
             $classNodes,
             $fileAnalyses,
             $anonymousClassNodes,
-            $fileReferences,
-            $fileInstantiations,
+            $references,
+            $instantiations,
             $functionNodes,
             $anonymousFunctionNodes,
         );

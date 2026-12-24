@@ -292,8 +292,8 @@ final readonly class Analyser
                 $classNodes,
                 [],
                 $extractionResult->anonymousClassNodes,
-                $extractionResult->fileReferences,
-                $extractionResult->fileInstantiations,
+                $extractionResult->references,
+                $extractionResult->instantiations,
                 $extractionResult->functionNodes,
                 $extractionResult->anonymousFunctionNodes,
             );
@@ -1215,28 +1215,24 @@ final readonly class Analyser
 
         // References made outside any class-like scope — procedural functions
         // and top-level statements — have no ClassNode either, so they are
-        // tracked per file.
-        foreach ($extractionResult->fileReferences as $references) {
-            foreach ($references as $reference) {
-                $used[strtolower($reference)] = true;
-            }
+        // tracked separately.
+        foreach (array_keys($extractionResult->references) as $reference) {
+            $used[strtolower($reference)] = true;
         }
 
         $instantiated    = [];
         $deferredMarkers = [];
 
-        foreach ($extractionResult->fileInstantiations as $instantiations) {
-            foreach ($instantiations as $instantiation) {
-                $deferredMarker = AnalysisNodeCollector::parseDeferredInstantiationMarker($instantiation);
+        foreach (array_keys($extractionResult->instantiations) as $instantiation) {
+            $deferredMarker = AnalysisNodeCollector::parseDeferredInstantiationMarker($instantiation);
 
-                if ($deferredMarker === null) {
-                    $instantiated[strtolower($instantiation)] = true;
+            if ($deferredMarker === null) {
+                $instantiated[strtolower($instantiation)] = true;
 
-                    continue;
-                }
-
-                $deferredMarkers[$instantiation] = $deferredMarker;
+                continue;
             }
+
+            $deferredMarkers[$instantiation] = $deferredMarker;
         }
 
         // Classes whose descendants are instantiated too (`new static()`).
@@ -1435,39 +1431,28 @@ final readonly class Analyser
         // Deduplicate call spellings across scopes before normalizing their case.
         $used = array_change_key_case($used);
 
-        $seenReferences = [];
+        foreach (array_keys($extractionResult->references) as $reference) {
+            $referenceKey      = strtolower($reference);
+            $functionReference = AnalysisNodeCollector::parseFunctionReference($referenceKey);
 
-        foreach ($extractionResult->fileReferences as $references) {
-            foreach ($references as $reference) {
-                // Files share most of their references, so each one is only
-                // resolved once per run.
-                if (isset($seenReferences[$reference])) {
-                    continue;
-                }
+            if ($functionReference !== null) {
+                $used[$functionReference] = true;
 
-                $seenReferences[$reference] = true;
-                $referenceKey               = strtolower($reference);
-                $functionReference          = AnalysisNodeCollector::parseFunctionReference($referenceKey);
+                continue;
+            }
 
-                if ($functionReference !== null) {
-                    $used[$functionReference] = true;
+            $namespacedName = AnalysisNodeCollector::parseFunctionFallbackMarker($referenceKey);
 
-                    continue;
-                }
+            // Plain names are class references. Callable-name strings
+            // also carry a function marker, collected separately.
+            if ($namespacedName === null) {
+                continue;
+            }
 
-                $namespacedName = AnalysisNodeCollector::parseFunctionFallbackMarker($referenceKey);
+            $used[$namespacedName] = true;
 
-                // Plain names are class references. Callable-name strings
-                // also carry a function marker, collected separately.
-                if ($namespacedName === null) {
-                    continue;
-                }
-
-                $used[$namespacedName] = true;
-
-                if (! isset($declared[$namespacedName])) {
-                    $used[substr((string) strrchr($namespacedName, '\\'), 1)] = true;
-                }
+            if (! isset($declared[$namespacedName])) {
+                $used[substr((string) strrchr($namespacedName, '\\'), 1)] = true;
             }
         }
 

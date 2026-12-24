@@ -19,10 +19,12 @@ final readonly class ExtractionResult
      * @param list<ClassNode>             $classNodes
      * @param array<string, FileAnalysis> $fileAnalyses
      * @param list<AnonymousClassNode>    $anonymousClassNodes
-     * @param array<string, list<string>> $fileReferences Class-like references made outside any
-     *                                                    class-like scope, per file
-     * @param array<string, list<string>> $fileInstantiations Class-like instantiations (`new X`,
-     *                                                        with self/static/parent resolved), per file
+     * @param array<string, true>         $references Class-like and function references of every file,
+     *                                                each kept once: files share most of them, and the
+     *                                                usage passes only ask whether a name is referenced
+     * @param array<string, true>         $instantiations Class-like instantiations (`new X`, with
+     *                                                    self/static/parent resolved) of every file,
+     *                                                    each kept once
      * @param list<FunctionNode>          $functionNodes
      * @param list<AnonymousFunctionNode> $anonymousFunctionNodes
      */
@@ -30,8 +32,8 @@ final readonly class ExtractionResult
         public array $classNodes,
         public array $fileAnalyses,
         public array $anonymousClassNodes = [],
-        public array $fileReferences = [],
-        public array $fileInstantiations = [],
+        public array $references = [],
+        public array $instantiations = [],
         public array $functionNodes = [],
         public array $anonymousFunctionNodes = [],
     ) {
@@ -44,8 +46,8 @@ final readonly class ExtractionResult
             [...$this->classNodes, ...$other->classNodes],
             $this->fileAnalyses + $other->fileAnalyses,
             [...$this->anonymousClassNodes, ...$other->anonymousClassNodes],
-            $this->fileReferences + $other->fileReferences,
-            $this->fileInstantiations + $other->fileInstantiations,
+            $this->references + $other->references,
+            $this->instantiations + $other->instantiations,
             [...$this->functionNodes, ...$other->functionNodes],
             [...$this->anonymousFunctionNodes, ...$other->anonymousFunctionNodes],
         );
