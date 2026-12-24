@@ -165,13 +165,17 @@ final readonly class SimplePhpDocParser
      *
      * A simple type is a name with optional constant (`Status :: ACTIVE`) and
      * `[]` suffixes. `not` is none: it expects another operand.
+     *
+     * The union is captured up to 32 simple types, so the work of one match
+     * stays far below `pcre.backtrack_limit` whatever the length of the
+     * annotation. A longer union is scanned like any other type.
      */
     private const TAG_PATTERN = <<<'REGEX'
         ~
         ^[ \t]*+ (?: /\*\* | \* )?+ [ \t]*+ @ ([A-Za-z0-9_\\-]++) # 1: tag name
         (?:
             [ \t]++ \??
-            ( (?&simple) (?: [|&] (?&simple) )*+ )                # 2: simple types
+            ( (?&simple) (?: [|&] (?&simple) ){0,31}+ )           # 2: simple types
             (?= [ \t\r\n,] | \*/ | $ )
         )?
 
