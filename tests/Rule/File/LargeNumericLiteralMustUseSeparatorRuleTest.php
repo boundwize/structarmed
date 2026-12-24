@@ -46,6 +46,7 @@ final class LargeNumericLiteralMustUseSeparatorRuleTest extends TestCase
 $value = 1000000;
 $other = 123456789;
 $float = 1000500.001;
+$negative = -1000000;
 PHP);
         $largeNumericLiteralMustUseSeparatorRule = new LargeNumericLiteralMustUseSeparatorRule(
             sourcePaths: ['src/'],
@@ -56,7 +57,7 @@ PHP);
             Architecture::define(),
         );
 
-        $this->assertCount(3, $violations);
+        $this->assertCount(4, $violations);
 
         foreach ($violations as $violation) {
             $this->assertTrue($largeNumericLiteralMustUseSeparatorRule->fix($violation));
@@ -69,6 +70,7 @@ PHP);
 $value = 1_000_000;
 $other = 123_456_789;
 $float = 1_000_500.001;
+$negative = -1_000_000;
 PHP, file_get_contents($basePath . '/src/Foo.php'));
         $this->assertSame(
             [],
@@ -137,7 +139,7 @@ PHP, file_get_contents($basePath . '/src/Foo.php'));
             $this->assertCount(1, $violations);
             $this->assertSame('numeric.separator', $violations[0]->ruleKey);
             $this->assertTrue($violations[0]->fixable);
-            $this->assertSame('1000000', $violations[0]->numericLiteral);
+            $this->assertSame('1000000', $violations[0]->largeNumericLiteral);
         }
 
         $this->assertTrue($largeNumericLiteralMustUseSeparatorRule->fix($violations[0]));

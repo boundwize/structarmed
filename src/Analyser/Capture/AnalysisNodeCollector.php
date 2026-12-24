@@ -16,6 +16,7 @@ use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\ClassSignature;
 use Boundwize\StructArmed\Analyser\ConstantNode;
 use Boundwize\StructArmed\Analyser\EnumCaseNode;
+use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Analyser\MethodNode;
 use Boundwize\StructArmed\Analyser\PhpDoc\SimplePhpDocParser;
@@ -493,7 +494,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     /**
      * @param bool $withFileAnalysis Whether to record the facts only file-analysis
      *                               rules read ({@see getNonCanonicalKeywordConstants()},
-     *                               {@see getNumericLiterals()},
+     *                               {@see getLargeNumericLiterals()},
      *                               {@see getAttributesWithEmptyParentheses()}); an
      *                               architecture-only run never reads them
      * @param bool $withFileReferences Whether to collect the per-file references and
@@ -623,14 +624,14 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * Numeric literals of the file traversed last, as [line, spelling as
-     * written, evaluated value].
+     * Numeric literals of at least {@see FileAnalysis::LARGE_NUMERIC_LITERAL_MINIMUM}
+     * of the file traversed last, as [line, spelling as written, evaluated value].
      *
      * @return list<array{int, string, int|float}>
      */
-    public function getNumericLiterals(): array
+    public function getLargeNumericLiterals(): array
     {
-        return $this->fileSyntaxAnalysis->numericLiterals;
+        return $this->fileSyntaxAnalysis->largeNumericLiterals;
     }
 
     /**
@@ -1615,6 +1616,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 return;
             }
 
+            if ($node->value < FileAnalysis::LARGE_NUMERIC_LITERAL_MINIMUM) {
+                return;
+            }
+
             $rawValue = $node->getAttribute('rawValue');
 
             // Parser-created scalar nodes always carry rawValue. Programmatic
@@ -1623,7 +1628,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 is_string($rawValue)
                 && ($node instanceof Int_ || is_finite($node->value))
             ) {
-                $this->fileSyntaxAnalysis->numericLiterals[] = [$node->getStartLine(), $rawValue, $node->value];
+                $this->fileSyntaxAnalysis->largeNumericLiterals[] = [$node->getStartLine(), $rawValue, $node->value];
             }
 
             return;
