@@ -34,10 +34,11 @@ Relative cache directories are resolved from the project root.
 
 ## Config-Specific Cache
 
-When a custom config defines its own cache directory, both `analyse` and `clear-cache` use that same directory.
+When a custom config defines its own cache directory, both the `analyse` and `clear-cache` commands use that same directory. Pass the same `--config` to each:
 
 ```bash
 vendor/bin/structarmed analyse --config=path/to/structarmed.php
+vendor/bin/structarmed clear-cache --config=path/to/structarmed.php
 ```
 
 ## Class-Based Layers And The Cache
@@ -50,19 +51,20 @@ When neither the config nor any analysed file has changed, the final result is r
 
 ## Clearing Cache
 
-Use `--clear-cache` when you need to force StructArmed to discard cached analysis data before running again.
+There are two ways to discard cached analysis data.
+
+The `clear-cache` command, or its `--clear-cache` alias, clears the cache and exits, without running an analysis:
+
+```bash
+vendor/bin/structarmed clear-cache
+vendor/bin/structarmed --clear-cache
+```
+
+The `--clear-cache` option of `analyse` clears the cache first, then runs the analysis:
 
 ```bash
 vendor/bin/structarmed analyse --clear-cache
 ```
-
-You can also clear cache directly, with the `clear-cache` command:
-
-```bash
-vendor/bin/structarmed clear-cache
-```
-
-`vendor/bin/structarmed --clear-cache` does the same.
 
 ## Disabling Cache
 
@@ -75,6 +77,6 @@ vendor/bin/structarmed analyse --no-cache
 {: .important }
 Keep in mind that every run with `--no-cache` repeats the full analysis, so similar runs will take roughly the same amount of time. With caching enabled, later runs can reuse cached results and finish faster.
 
-The existing cache is left untouched. `--no-cache` cannot be combined with `--clear-cache`; clear the cache separately with `vendor/bin/structarmed clear-cache`.
+The existing cache is left untouched. `--no-cache` cannot be combined with the `--clear-cache` option of `analyse`; to clear the cache, run the `clear-cache` command separately: `vendor/bin/structarmed clear-cache`.
 
 The [PHPUnit extension](../phpunit-extension/) supports the same behaviour through its `no-cache` parameter.
