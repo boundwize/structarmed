@@ -204,7 +204,7 @@ PHP;
         $this->assertEquals($expectedAst, $ast);
         $this->assertEquals($expectedCollector, $analysisNodeCollector);
         $this->assertSame($expectedCollector->getFileReferences(), $analysisNodeCollector->getFileReferences());
-        $this->assertSame($expectedCollector->getNumericLiterals(), $analysisNodeCollector->getNumericLiterals());
+        $this->assertSame($expectedCollector->getLargeNumericLiterals(), $analysisNodeCollector->getLargeNumericLiterals());
     }
 
     /** @return iterable<string, array{string}> */

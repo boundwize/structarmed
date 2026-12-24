@@ -23,8 +23,12 @@ final class FileSyntaxAnalysis
      */
     public array $nonCanonicalKeywordConstants = [];
 
-    /** @var list<array{int, string, int|float}> Numeric literals as [line, spelling, evaluated value] */
-    public array $numericLiterals = [];
+    /**
+     * Numeric literals of at least 1000 as [line, spelling, evaluated value].
+     *
+     * @var list<array{int, string, int|float}>
+     */
+    public array $largeNumericLiterals = [];
 
     /** @var list<array{int, string}> Empty attribute parentheses as [line, resolved attribute name] */
     public array $attributesWithEmptyParentheses = [];

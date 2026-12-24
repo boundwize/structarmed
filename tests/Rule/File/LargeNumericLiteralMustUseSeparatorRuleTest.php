@@ -137,7 +137,7 @@ PHP, file_get_contents($basePath . '/src/Foo.php'));
             $this->assertCount(1, $violations);
             $this->assertSame('numeric.separator', $violations[0]->ruleKey);
             $this->assertTrue($violations[0]->fixable);
-            $this->assertSame('1000000', $violations[0]->numericLiteral);
+            $this->assertSame('1000000', $violations[0]->largeNumericLiteral);
         }
 
         $this->assertTrue($largeNumericLiteralMustUseSeparatorRule->fix($violations[0]));

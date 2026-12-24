@@ -67,7 +67,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 33;
+    public const FORMAT_VERSION = 34;
 
     private readonly string $cacheDirectory;
 
@@ -548,7 +548,7 @@ final class AnalysisResultCache
         $constant       = $violation['constant'] ?? null;
         $property       = $violation['property'] ?? null;
         $function       = $violation['function'] ?? null;
-        $numericLiteral = $violation['numericLiteral'] ?? null;
+        $largeNumericLiteral = $violation['largeNumericLiteral'] ?? null;
         $fixable        = $violation['fixable'] ?? false;
 
         if (
@@ -562,7 +562,7 @@ final class AnalysisResultCache
             || ($constant !== null && ! is_string($constant))
             || ($property !== null && ! is_string($property))
             || ($function !== null && ! is_string($function))
-            || ($numericLiteral !== null && ! is_string($numericLiteral))
+            || ($largeNumericLiteral !== null && ! is_string($largeNumericLiteral))
             || ! is_bool($fixable)
         ) {
             return null;
@@ -580,7 +580,7 @@ final class AnalysisResultCache
             constantName: $constant,
             propertyName: $property,
             functionName: $function,
-            numericLiteral: $numericLiteral,
+            largeNumericLiteral: $largeNumericLiteral,
         );
     }
 
@@ -1517,8 +1517,8 @@ final class AnalysisResultCache
             $analysis['nonCanonicalKeywordConstants'] = $fileAnalysis->nonCanonicalKeywordConstants;
         }
 
-        if ($fileAnalysis->numericLiterals !== []) {
-            $analysis['numericLiterals'] = $fileAnalysis->numericLiterals;
+        if ($fileAnalysis->largeNumericLiterals !== []) {
+            $analysis['largeNumericLiterals'] = $fileAnalysis->largeNumericLiterals;
         }
 
         if ($fileAnalysis->attributesWithEmptyParentheses !== []) {
@@ -1548,7 +1548,7 @@ final class AnalysisResultCache
         ] = $scalars;
 
         $nonCanonicalKeywordConstants   = $analysis['nonCanonicalKeywordConstants'] ?? [];
-        $numericLiterals                = $analysis['numericLiterals'] ?? [];
+        $largeNumericLiterals                = $analysis['largeNumericLiterals'] ?? [];
         $attributesWithEmptyParentheses = $analysis['attributesWithEmptyParentheses'] ?? [];
 
         if (
@@ -1560,7 +1560,7 @@ final class AnalysisResultCache
             || ! is_bool($hasSideEffects)
             || ! is_int($sideEffectLine)
             || ! $this->isLineAndStringList($nonCanonicalKeywordConstants)
-            || ! $this->isNumericLiteralList($numericLiterals)
+            || ! $this->isLargeNumericLiteralList($largeNumericLiterals)
             || ! $this->isLineAndStringList($attributesWithEmptyParentheses)
         ) {
             return null;
@@ -1576,7 +1576,7 @@ final class AnalysisResultCache
             hasSideEffects: $hasSideEffects,
             sideEffectLine: $sideEffectLine,
             nonCanonicalKeywordConstants: $nonCanonicalKeywordConstants,
-            numericLiterals: $numericLiterals,
+            largeNumericLiterals: $largeNumericLiterals,
             attributesWithEmptyParentheses: $attributesWithEmptyParentheses,
         );
     }
@@ -1609,19 +1609,19 @@ final class AnalysisResultCache
     /**
      * @phpstan-assert-if-true list<array{int, string, int|float}> $value
      */
-    private function isNumericLiteralList(mixed $value): bool
+    private function isLargeNumericLiteralList(mixed $value): bool
     {
         if (! is_array($value) || ! array_is_list($value)) {
             return false;
         }
 
-        foreach ($value as $numericLiteral) {
+        foreach ($value as $largeNumericLiteral) {
             if (
-                ! is_array($numericLiteral)
-                || count($numericLiteral) !== 3
-                || ! is_int($numericLiteral[0] ?? null)
-                || ! is_string($numericLiteral[1] ?? null)
-                || (! is_int($numericLiteral[2] ?? null) && ! is_float($numericLiteral[2] ?? null))
+                ! is_array($largeNumericLiteral)
+                || count($largeNumericLiteral) !== 3
+                || ! is_int($largeNumericLiteral[0] ?? null)
+                || ! is_string($largeNumericLiteral[1] ?? null)
+                || (! is_int($largeNumericLiteral[2] ?? null) && ! is_float($largeNumericLiteral[2] ?? null))
             ) {
                 return false;
             }

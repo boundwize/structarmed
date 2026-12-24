@@ -53,7 +53,7 @@ final class LargeNumericLiteralMustUseSeparatorRuleUnitTest extends TestCase
         $this->assertSame(
             ['1000000', '10000000', '100000000'],
             array_map(
-                static fn (RuleViolation $ruleViolation): ?string => $ruleViolation->numericLiteral,
+                static fn (RuleViolation $ruleViolation): ?string => $ruleViolation->largeNumericLiteral,
                 $violations,
             ),
         );
@@ -102,12 +102,12 @@ final class LargeNumericLiteralMustUseSeparatorRuleUnitTest extends TestCase
         );
     }
 
-    public function testRejectsNonPositiveMinimum(): void
+    public function testRejectsMinimumBelowTheCollectedThreshold(): void
     {
         $this->expectException(InvalidArgumentException::class);
-        $this->expectExceptionMessage('The minimum must be a positive integer.');
+        $this->expectExceptionMessage('The minimum must be at least 1000.');
 
-        new LargeNumericLiteralMustUseSeparatorRule(minimum: 0);
+        new LargeNumericLiteralMustUseSeparatorRule(minimum: 999);
     }
 
     public function testIgnoresUnsupportedNumericSyntaxesAndFloats(): void
@@ -127,7 +127,7 @@ final class LargeNumericLiteralMustUseSeparatorRuleUnitTest extends TestCase
         $violations = $this->evaluate([[3, '1000000', 1000000]]);
 
         $this->assertCount(1, $violations);
-        $this->assertSame('1000000', $violations[0]->numericLiteral);
+        $this->assertSame('1000000', $violations[0]->largeNumericLiteral);
     }
 
     public function testVisitorWithoutLiteralPayloadDoesNothing(): void
@@ -139,23 +139,12 @@ final class LargeNumericLiteralMustUseSeparatorRuleUnitTest extends TestCase
         $this->assertSame('10000', $int->getAttribute('rawValue'));
     }
 
-    public function testDoesNotReportAValueTooShortToContainASeparator(): void
-    {
-        $this->assertSame(
-            [],
-            $this->evaluate(
-                [[3, '1', 1]],
-                new LargeNumericLiteralMustUseSeparatorRule(minimum: 1, sourcePaths: ['src/']),
-            ),
-        );
-    }
-
     /**
-     * @param list<array{int, string, int|float}> $numericLiterals
+     * @param list<array{int, string, int|float}> $largeNumericLiterals
      * @return list<RuleViolation>
      */
     private function evaluate(
-        array $numericLiterals,
+        array $largeNumericLiterals,
         ?LargeNumericLiteralMustUseSeparatorRule $largeNumericLiteralMustUseSeparatorRule = null,
     ): array {
         $fileAnalysis         = new FileAnalysis(
@@ -167,7 +156,7 @@ final class LargeNumericLiteralMustUseSeparatorRuleUnitTest extends TestCase
             declaresSymbols: false,
             hasSideEffects: true,
             sideEffectLine: 3,
-            numericLiterals: $numericLiterals,
+            largeNumericLiterals: $largeNumericLiterals,
         );
         $fileAnalysisProvider = FileAnalysisProvider::forScope(
             [self::FILE => $fileAnalysis],
