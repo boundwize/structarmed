@@ -3794,6 +3794,55 @@ PHP);
         }
     }
 
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function provideInvalidBaselineOption(): iterable
+    {
+        yield 'generate baseline' => [
+            "generate-baseline",
+            '<?php return [];',
+        ];
+
+        yield 'prune baseline' => [
+            "prune-baseline",
+            '<?php return [];',
+        ];
+
+        yield 'baseline info' => [
+            "baseline-info",
+            '<?php return [];',
+        ];
+
+        yield 'fail on stale baseline' => [
+            "fail-on-stale-baseline",
+            '<?php return [];',
+        ];
+    }
+
+    #[DataProvider('provideInvalidBaselineOption')]
+    public function testAnalyseCommandRejectsNoBaselineUsage(
+        string $option,
+        string $configContent,
+    ): void {
+        $basePath = $this->createTempDirectory();
+
+        try {
+            [$exitCode, $output] = $this->runApplication(
+                ['structarmed', 'analyse', '--no-baseline', '--' . $option],
+                $basePath
+            );
+
+            $this->assertSame(1, $exitCode);
+            $this->assertStringContainsString(
+                sprintf('Error: --no-baseline and --%s cannot be used together.', $option),
+                $this->withoutAnsi($output)
+            );
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
     public function testInternalWorkerRoutesDelegatestoAnalysisNodeWorker(): void
     {
         $inputFile  = (string) tempnam(sys_get_temp_dir(), 'structarmed-worker-input-');
