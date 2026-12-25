@@ -1438,7 +1438,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             hasExplicitVisibility: VisibilityFlagChecker::hasExplicitVisibilityFlag($classMethod->flags),
             line:                 $classMethod->getStartLine(),
             isMagic:              $classMethod->isMagic(),
-            overridableParameterNames: $analysis->hasOverridableMethods
+            overridableParameterNames: $analysis->shouldCollectOverridableParameterNames
                 ? $this->resolveOverridableParameterNames($classMethod)
                 : [],
             nestingDepth:         $methodAnalysis->nestingDepth ?? 0,

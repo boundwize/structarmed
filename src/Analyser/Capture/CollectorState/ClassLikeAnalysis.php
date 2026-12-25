@@ -90,7 +90,7 @@ final class ClassLikeAnalysis
          * overrides its methods and they override nothing, so their parameter
          * names are never compared.
          */
-        public readonly bool $hasOverridableMethods,
+        public readonly bool $shouldCollectOverridableParameterNames,
     ) {
     }
 }
