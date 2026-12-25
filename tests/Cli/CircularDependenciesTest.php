@@ -1,0 +1,679 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Boundwize\StructArmed\Tests\Cli;
+
+use Boundwize\StructArmed\Analyser\Analyser;
+use Boundwize\StructArmed\Analyser\AnalyserOptions;
+use Boundwize\StructArmed\Analyser\CircularDependencyDetector;
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Cache\AnalysisCacheMetadataFactory;
+use Boundwize\StructArmed\Cli\AnalyseCommand;
+use Boundwize\StructArmed\Composer\ComposerJsonProvider;
+use Boundwize\StructArmed\Exception\ViolationsFoundException;
+use Boundwize\StructArmed\PHPUnit\StructArmedExtension;
+use Boundwize\StructArmed\Rule\RuleViolation;
+use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\TestCase;
+use PHPUnit\Runner\Extension\Facade;
+use PHPUnit\Runner\Extension\ParameterCollection;
+use PHPUnit\TextUI\Configuration\Configuration;
+use ReflectionClass;
+
+use function array_map;
+use function chdir;
+use function dirname;
+use function file_put_contents;
+use function getcwd;
+use function is_dir;
+use function iterator_to_array;
+use function mkdir;
+use function ob_get_clean;
+use function ob_start;
+use function preg_match_all;
+use function sort;
+use function sprintf;
+use function touch;
+use function unlink;
+
+/**
+ * Architecture::forbidCircularDependencies() from the config down to the
+ * reported violations, in every runner and cache state.
+ */
+#[CoversClass(AnalyseCommand::class)]
+#[CoversClass(Analyser::class)]
+#[CoversClass(AnalysisCacheMetadataFactory::class)]
+#[CoversClass(Architecture::class)]
+#[CoversClass(CircularDependencyDetector::class)]
+#[CoversClass(StructArmedExtension::class)]
+final class CircularDependenciesTest extends TestCase
+{
+    use TemporaryDirectoryCleanupTrait;
+
+    private const CORE_PRODUCT_MESSAGE = 'Layers [Core] and [Storefront] depend on each other:'
+        . " [App\Core\Product] uses [App\Storefront\Cart]. Allow with except: ['Core' => 'Storefront']";
+
+    private const CORE_PRODUCT = 'circular.Core: ' . self::CORE_PRODUCT_MESSAGE;
+
+    private const CORE_REGISTRY = 'circular.Core: Layers [Core] and [Other] depend on each other:'
+        . " [App\Core\Registry] uses [App\Other\Helper]. Allow with except: ['Core' => 'Other']";
+
+    private const OTHER_HELPER = 'circular.Other: Layers [Other] and [Core] depend on each other:'
+        . " [App\Other\Helper] uses [App\Core\Registry]. Allow with except: ['Core' => 'Other']";
+
+    private const STOREFRONT_CART = 'circular.Storefront: Layers [Storefront] and [Core] depend on each other:'
+        . " [App\Storefront\Cart] uses [App\Core\Product]. Allow with except: ['Core' => 'Storefront']";
+
+    private const STOREFRONT_CHECKOUT = 'circular.Storefront: Layers [Storefront] and [Core] depend on each other:'
+        . " [App\Storefront\Checkout] uses [App\Core\Product]. Allow with except: ['Core' => 'Storefront']";
+
+    // Inherited from Checkout.
+    private const STOREFRONT_EXPRESS = 'circular.Storefront: Layers [Storefront] and [Core] depend on each other:'
+        . " [App\Storefront\ExpressCheckout] uses [App\Core\Product]."
+        . " Allow with except: ['Core' => 'Storefront']";
+
+    private const LOOP = 'circular.Billing: Layers form a circular dependency'
+        . ' [Billing → Shipping → Warehouse → Billing]: [App\Billing\Invoice] uses [App\Shipping\Parcel].'
+        . " Allow with except: ['Billing' => 'Shipping']";
+
+    private const CLASS_TEMPLATE = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+namespace App\%s;
+
+%s
+PHP;
+
+    private const IMPORTED_CONFIG = <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+
+return static function (Architecture $architecture): void {
+    %s
+};
+
+PHP;
+
+    private const CONDITIONAL_OPTION = <<<'PHP'
+if (! is_file(__DIR__ . '/enabled')) {
+        $architecture->allowCircularDependencies();
+    } elseif (is_file(__DIR__ . '/allowed')) {
+        $architecture->forbidCircularDependencies(['Storefront' => 'Core']);
+    }
+PHP;
+
+    public function testOffByDefaultAndReportedOnTheWeakerSideInEveryRunner(): void
+    {
+        $basePath = $this->makeProject();
+        $runners  = [
+            'sequential'     => [AnalyserOptions::sequential(), []],
+            'forked workers' => [AnalyserOptions::parallel(2), []],
+            "exec'd workers" => [AnalyserOptions::parallel(2), ['pcntl_fork']],
+        ];
+
+        foreach ($runners as $runner => [$analyserOptions, $missingFunctions]) {
+            $GLOBALS['mock_missing_functions'] = $missingFunctions;
+
+            try {
+                $this->assertSame([], $this->violations($basePath, $this->architecture(), $analyserOptions), $runner);
+                $this->assertSame(
+                    [],
+                    $this->violations(
+                        $basePath,
+                        $this->architecture()->forbidCircularDependencies()->allowCircularDependencies(),
+                        $analyserOptions
+                    ),
+                    $runner
+                );
+                // One reference from Core, three from Storefront.
+                $this->assertSame(
+                    [self::CORE_PRODUCT],
+                    $this->violations(
+                        $basePath,
+                        $this->architecture()->forbidCircularDependencies(),
+                        $analyserOptions
+                    ),
+                    $runner
+                );
+            } finally {
+                $GLOBALS['mock_missing_functions'] = [];
+            }
+        }
+    }
+
+    public function testLoopsOneWayDependenciesAndAllowedPairs(): void
+    {
+        $basePath = $this->makeProject();
+        $loop     = $this->architecture()
+            ->layer('Billing', 'src/Billing/')
+            ->layer('Shipping', 'src/Shipping/')
+            ->layer('Warehouse', 'src/Warehouse/');
+
+        // Billing → Shipping → Warehouse → Billing, and Warehouse → Core one way.
+        $this->assertSame(
+            [self::LOOP, self::CORE_PRODUCT],
+            $this->violations($basePath, $loop->forbidCircularDependencies())
+        );
+        $this->assertSame(
+            [self::LOOP],
+            $this->violations($basePath, $loop->forbidCircularDependencies(except: ['Core' => 'Storefront']))
+        );
+        $this->assertSame(
+            [self::CORE_PRODUCT],
+            $this->violations($basePath, $loop->forbidCircularDependencies(except: ['Warehouse' => ['Shipping']]))
+        );
+        $this->assertSame(
+            [],
+            $this->violations($basePath, $loop->forbidCircularDependencies(except: [
+                'Storefront' => 'Core',
+                'Billing'    => ['Warehouse'],
+            ]))
+        );
+
+        // A pair the ruleset allows in both directions is still a circle.
+        $allowed = $this->architecture()->ruleset(['Core' => ['Storefront'], 'Storefront' => ['Core']]);
+
+        $this->assertSame([], $this->violations($basePath, $allowed));
+        $this->assertSame(
+            [self::CORE_PRODUCT],
+            $this->violations($basePath, $allowed->forbidCircularDependencies())
+        );
+
+        // A ruleset violation of one direction stays ahead of the circular one.
+        $this->assertSame(
+            [
+                'ruleset.Core: Class [App\Core\Product] in layer [Core] must not depend on'
+                    . ' [App\Storefront\Cart] which belongs to layer [Storefront]',
+                self::CORE_PRODUCT,
+            ],
+            $this->violations(
+                $basePath,
+                $this->architecture()->ruleset(['Core' => []])->forbidCircularDependencies(),
+                sorted: false
+            )
+        );
+    }
+
+    public function testSourceNestedAndSharedLayersCauseNoFalsePositives(): void
+    {
+        $basePath = $this->makeProject();
+
+        // App\Core\Registry and App\Other\Helper use each other, and Helper is
+        // in no layer but the scan scope, synthesised or declared.
+        $this->assertSame(
+            [self::CORE_PRODUCT],
+            $this->violations(
+                $basePath,
+                $this->architecture()->layer('Source', 'src/')->forbidCircularDependencies()
+            )
+        );
+        $this->assertSame(
+            [self::CORE_PRODUCT],
+            $this->violations(
+                $basePath,
+                $this->architecture()->layer('Source[other]', 'src/Other/')->forbidCircularDependencies()
+            )
+        );
+
+        // As a layer of its own, Other forms a pair with Core, one reference each way.
+        $this->assertSame(
+            [
+                self::CORE_REGISTRY,
+                self::CORE_PRODUCT,
+                self::OTHER_HELPER,
+            ],
+            $this->violations(
+                $basePath,
+                $this->architecture()->layer('Other', 'src/Other/')->forbidCircularDependencies()
+            )
+        );
+
+        // A layer nested in Core: its classes are in Core as well.
+        $this->assertSame(
+            [self::CORE_PRODUCT],
+            $this->violations(
+                $basePath,
+                $this->architecture()->layer('Pricing', 'src/Core/Pricing/')->forbidCircularDependencies()
+            )
+        );
+
+        // A layer shared by both sides of the pair.
+        $this->assertSame(
+            [],
+            $this->violations(
+                $basePath,
+                $this->architecture()
+                    ->layerPattern('Commerce', '/^App\\\\(Core|Storefront)\\\\/')
+                    ->forbidCircularDependencies()
+            )
+        );
+        $this->assertSame(
+            [],
+            $this->violations(
+                $basePath,
+                $this->architecture()->layer('Application', 'src/')->forbidCircularDependencies()
+            )
+        );
+    }
+
+    public function testSkipsAndDocblockDependenciesShapeTheGraph(): void
+    {
+        $basePath = $this->makeProject();
+        $both     = [self::CORE_PRODUCT, self::STOREFRONT_CART];
+
+        // Without Checkout and the ExpressCheckout inheriting from it, the
+        // counts are equal.
+        $this->assertSame(
+            $both,
+            $this->violations(
+                $basePath,
+                $this->architecture()
+                    ->skipPath('src/Storefront/Checkout.php')
+                    ->skipPath('src/Storefront/Express*')
+                    ->forbidCircularDependencies()
+            )
+        );
+
+        // A skipped class is no dependency either.
+        $this->assertSame(
+            [],
+            $this->violations(
+                $basePath,
+                $this->architecture()->skipPath('src/Storefront/Cart.php')->forbidCircularDependencies()
+            )
+        );
+        $this->assertSame(
+            [],
+            $this->violations(
+                $basePath,
+                $this->architecture()->skipPath('src/Core/Product.php')->forbidCircularDependencies()
+            )
+        );
+
+        // The same with a pre-resolved file list that still holds the skipped file.
+        $analyser = new Analyser($basePath);
+        $skipped  = $this->architecture()->skipPath('src/Storefront/Cart.php')->forbidCircularDependencies();
+
+        $this->assertFalse(
+            $analyser->analyse(
+                $skipped,
+                [],
+                null,
+                AnalyserOptions::sequential(),
+                $analyser->filesForAnalysis($this->architecture())
+            )->hasViolations()
+        );
+
+        $this->assertSame(
+            $both,
+            $this->violations(
+                $basePath,
+                $this->architecture()
+                    ->skipClassViolation('App\Storefront\Checkout', 'App\Core\Product')
+                    ->skipClassViolation('App\Storefront\ExpressCheckout', 'App\Core\Product')
+                    ->forbidCircularDependencies()
+            )
+        );
+        $this->assertSame(
+            [],
+            $this->violations(
+                $basePath,
+                $this->architecture()
+                    ->skipClassViolation('App\Core\Product', 'App\Storefront\Cart')
+                    ->forbidCircularDependencies()
+            )
+        );
+
+        // Core\Pricing\Money names Cart, Checkout and ExpressCheckout in its
+        // docblocks, which leaves Storefront with fewer references than Core.
+        $this->assertSame(
+            [self::STOREFRONT_CART, self::STOREFRONT_CHECKOUT, self::STOREFRONT_EXPRESS],
+            $this->violations(
+                $basePath,
+                $this->architecture()->withDocblockDependencies()->forbidCircularDependencies()
+            )
+        );
+    }
+
+    public function testCliResultsFollowTheEffectiveOptionAndBaseline(): void
+    {
+        $basePath = $this->makeProject();
+        $enabled  = $basePath . '/enabled';
+        $allowed  = $basePath . '/allowed';
+        $reported = [self::CORE_PRODUCT_MESSAGE];
+
+        foreach ([['--no-cache'], ['--no-cache', '--disable-parallel'], ['--disable-parallel'], []] as $arguments) {
+            // Each state is analysed twice, so the second run reads the cache
+            // the first one wrote, where there is one.
+            $this->assertSame([], $this->analyse($basePath, $arguments));
+            $this->assertSame([], $this->analyse($basePath, $arguments));
+
+            touch($enabled);
+
+            $this->assertSame($reported, $this->analyse($basePath, $arguments));
+            $this->assertSame($reported, $this->analyse($basePath, $arguments));
+
+            touch($allowed);
+
+            $this->assertSame([], $this->analyse($basePath, $arguments));
+            $this->assertSame([], $this->analyse($basePath, $arguments));
+
+            unlink($allowed);
+
+            $this->assertSame($reported, $this->analyse($basePath, $arguments));
+
+            unlink($enabled);
+        }
+
+        // A baseline holds a circular dependency violation like any other.
+        file_put_contents($basePath . '/circular.php', sprintf(
+            self::IMPORTED_CONFIG,
+            '$architecture->forbidCircularDependencies();'
+        ));
+
+        $this->assertSame($reported, $this->analyse($basePath));
+
+        $this->analyse($basePath, ['--generate-baseline=' . $basePath . '/baseline.php']);
+        file_put_contents($basePath . '/circular.php', sprintf(
+            self::IMPORTED_CONFIG,
+            '$architecture->forbidCircularDependencies()->baseline(__DIR__ . \'/baseline.php\');'
+        ));
+
+        $this->assertSame([], $this->analyse($basePath));
+    }
+
+    public function testPhpUnitExtensionResultsFollowTheEffectiveOption(): void
+    {
+        $basePath     = $this->makeProject();
+        $previousPath = getcwd();
+        $this->assertIsString($previousPath);
+
+        chdir($basePath);
+
+        try {
+            $this->assertStringContainsString('No violations found', $this->bootstrap($basePath));
+
+            touch($basePath . '/enabled');
+
+            $output = $this->bootstrap($basePath, true);
+
+            $this->assertStringContainsString('circular.Core', $output);
+            $this->assertStringContainsString('[App\Core\Product] uses [App\Storefront\Cart]', $output);
+            // From the cache this time.
+            $this->assertStringContainsString(
+                '[App\Core\Product] uses [App\Storefront\Cart]',
+                $this->bootstrap($basePath, true)
+            );
+
+            touch($basePath . '/allowed');
+
+            $this->assertStringContainsString('No violations found', $this->bootstrap($basePath));
+        } finally {
+            chdir($previousPath);
+        }
+    }
+
+    private function architecture(): Architecture
+    {
+        return Architecture::define()
+            ->layer('Core', 'src/Core/')
+            ->layer('Storefront', 'src/Storefront/');
+    }
+
+    /** @return list<string> */
+    private function violations(
+        string $basePath,
+        Architecture $architecture,
+        ?AnalyserOptions $analyserOptions = null,
+        bool $sorted = true,
+    ): array {
+        $violations = array_map(
+            static fn (RuleViolation $ruleViolation): string => sprintf(
+                '%s: %s',
+                $ruleViolation->ruleKey,
+                $ruleViolation->message
+            ),
+            iterator_to_array(
+                (new Analyser($basePath))->analyse(
+                    $architecture,
+                    [],
+                    null,
+                    $analyserOptions ?? AnalyserOptions::sequential()
+                ),
+                false
+            )
+        );
+
+        if ($sorted) {
+            sort($violations);
+        }
+
+        return $violations;
+    }
+
+    private function makeProject(): string
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-circular-dependencies');
+        $files    = [
+            'composer.json'                      => '{"autoload":{"psr-4":{"App\\\\":"src/"}}}',
+            'circular.php'                       => sprintf(self::IMPORTED_CONFIG, self::CONDITIONAL_OPTION),
+            'structarmed.php'                    => <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+
+return Architecture::define()
+    ->forbidCircularDependencies()
+    ->import(__DIR__ . '/circular.php')
+    ->layer('Core', 'src/Core/')
+    ->layer('Storefront', 'src/Storefront/');
+
+PHP,
+            'src/Core/Product.php'               => $this->classSource('Core', <<<'PHP'
+use App\Storefront\Cart;
+
+final class Product
+{
+    public function __construct(public ?Cart $cart = null, public ?Product $product = null)
+    {
+    }
+}
+
+PHP),
+            'src/Core/Registry.php'              => $this->classSource('Core', <<<'PHP'
+use App\Other\Helper;
+
+use function App\Storefront\checkout;
+
+final class Registry
+{
+    public function __construct(public ?Helper $helper = null)
+    {
+    }
+
+    // A function named like the class Checkout is not that class.
+    public function checkout(): mixed
+    {
+        return checkout();
+    }
+}
+
+PHP),
+            'src/Core/Pricing/Money.php'         => $this->classSource('Core\Pricing', <<<'PHP'
+use App\Core\Product;
+
+final class Money
+{
+    /**
+     * @param \App\Storefront\Cart|\App\Storefront\Checkout $first
+     * @param \App\Storefront\ExpressCheckout|\App\Storefront\Cart $second
+     */
+    public function __construct(public mixed $first, public mixed $second, public ?Product $product = null)
+    {
+    }
+}
+
+PHP),
+            'src/Other/Helper.php'               => $this->classSource('Other', <<<'PHP'
+use App\Core\Registry;
+
+final class Helper
+{
+    public function __construct(public ?Registry $registry = null)
+    {
+    }
+}
+
+PHP),
+            'src/Storefront/Cart.php'            => $this->classSource('Storefront', <<<'PHP'
+use App\Core\Product;
+
+final class Cart
+{
+    // The second spelling is the same class, counted once.
+    public function __construct(public ?Product $product = null, public ?\app\core\product $same = null)
+    {
+    }
+}
+
+PHP),
+            'src/Storefront/Checkout.php'        => $this->classSource('Storefront', <<<'PHP'
+use App\Core\Product;
+use Vendor\Package\Client;
+
+class Checkout
+{
+    public function __construct(public ?Product $product = null, public ?Client $client = null)
+    {
+    }
+}
+
+PHP),
+            'src/Storefront/ExpressCheckout.php' => $this->classSource('Storefront', <<<'PHP'
+final class ExpressCheckout extends Checkout
+{
+}
+
+PHP),
+            'src/Billing/Invoice.php'            => $this->classSource('Billing', <<<'PHP'
+use App\Shipping\Parcel;
+
+final class Invoice
+{
+    public function __construct(public ?Parcel $parcel = null)
+    {
+    }
+}
+
+PHP),
+            'src/Shipping/Parcel.php'            => $this->classSource('Shipping', <<<'PHP'
+use App\Warehouse\Shelf;
+
+final class Parcel
+{
+    public function __construct(public ?Shelf $shelf = null)
+    {
+    }
+}
+
+PHP),
+            'src/Warehouse/Shelf.php'            => $this->classSource('Warehouse', <<<'PHP'
+use App\Billing\Invoice;
+use App\Core\Product;
+
+final class Shelf
+{
+    public function __construct(public ?Invoice $invoice = null, public ?Product $product = null)
+    {
+    }
+}
+
+PHP),
+        ];
+
+        foreach ($files as $file => $contents) {
+            $path = $basePath . '/' . $file;
+
+            if (! is_dir(dirname($path))) {
+                mkdir(dirname($path), 0777, true);
+            }
+
+            file_put_contents($path, $contents);
+        }
+
+        return $basePath;
+    }
+
+    private function classSource(string $namespace, string $body): string
+    {
+        return sprintf(self::CLASS_TEMPLATE, $namespace, $body);
+    }
+
+    /**
+     * @phpstan-impure every call analyses the project again and may rewrite its cache
+     * @param list<string> $arguments
+     * @return list<string>
+     */
+    private function analyse(string $basePath, array $arguments = []): array
+    {
+        // every CLI run is its own process, so it starts without the composer.json memo
+        (new ComposerJsonProvider())->clear();
+
+        ob_start();
+        (new AnalyseCommand())->run(
+            [...$arguments, '--no-progress', '--config=' . $basePath . '/structarmed.php'],
+            $basePath
+        );
+        $output = (string) ob_get_clean();
+
+        preg_match_all('/Layers \[[^\n]+\]/', $output, $matches);
+
+        $violations = $matches[0];
+
+        sort($violations);
+
+        return $violations;
+    }
+
+    /**
+     * @phpstan-impure every call analyses the project again and may rewrite its cache
+     */
+    private function bootstrap(string $basePath, bool $expectsViolations = false): string
+    {
+        (new ComposerJsonProvider())->clear();
+
+        $reflectionClass = new ReflectionClass(Configuration::class);
+        $configuration   = $reflectionClass->newInstanceWithoutConstructor();
+        $reflectionClass->getProperty('noProgress')->setValue($configuration, true);
+        $reflectionClass->getProperty('colors')->setValue($configuration, false);
+
+        $hasViolations = false;
+
+        ob_start();
+
+        try {
+            (new StructArmedExtension())->bootstrap(
+                $configuration,
+                new Facade(),
+                ParameterCollection::fromArray(['progress' => 'false', 'config' => $basePath . '/structarmed.php'])
+            );
+        } catch (ViolationsFoundException) {
+            $hasViolations = true;
+        } finally {
+            $output = (string) ob_get_clean();
+        }
+
+        $this->assertSame($expectsViolations, $hasViolations);
+
+        return $output;
+    }
+}

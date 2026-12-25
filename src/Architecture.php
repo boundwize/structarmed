@@ -29,8 +29,13 @@ use function is_array;
 use function is_callable;
 use function is_file;
 use function is_int;
+use function is_string;
+use function ksort;
 use function realpath;
 use function sprintf;
+use function strcmp;
+
+use const SORT_STRING;
 
 /**
  * Fluent architecture definition builder.
@@ -147,6 +152,11 @@ final class Architecture
     private ?string $baseline = null;
 
     private bool $hasDocblockDependencies = false;
+
+    private bool $forbidsCircularDependencies = false;
+
+    /** @var list<array{string, string}> layer pairs, each sorted by name */
+    private array $allowedCircularDependencyPairs = [];
 
     /** @var list<string> config files applied through import(), nested imports included */
     private array $importedFiles = [];
@@ -483,6 +493,73 @@ final class Architecture
     }
 
     /**
+     * Report layers that depend on each other in a circle. Off unless called;
+     * the allowed pairs of the last call replace those of an earlier call, and
+     * allowCircularDependencies() turns the check off again.
+     *
+     *   ->forbidCircularDependencies(except: [
+     *       'Analyser' => ['Cache', 'Rule'],
+     *       'Core'     => 'Preset',
+     *   ])
+     *
+     * Two layers that depend on each other are reported on the direction
+     * with fewer references, or on both when the counts are equal. A longer
+     * loop is reported once, on its link with the fewest references, and only
+     * when its group of connected layers holds no such pair.
+     *
+     * @param array<string, string|list<string>> $except Layer name → the layers it may form a circle with.
+     *                                                   Either layer of a pair can be the key; the references
+     *                                                   between the two layers are ignored.
+     * @phpstan-param array<mixed> $except
+     */
+    public function forbidCircularDependencies(array $except = []): self
+    {
+        $allowedPairs = [];
+
+        foreach ($except as $layer => $otherLayers) {
+            foreach (is_array($otherLayers) ? $otherLayers : [$otherLayers] as $otherLayer) {
+                if (
+                    ! is_string($layer)
+                    || $layer === ''
+                    || ! is_string($otherLayer)
+                    || $otherLayer === ''
+                    || $otherLayer === $layer
+                ) {
+                    throw new InvalidArgumentException(
+                        'forbidCircularDependencies() expects $except to map a layer name to one or more'
+                        . " other layer names, such as ['Analyser' => ['Cache', 'Rule']]."
+                    );
+                }
+
+                // Sorted, so that neither the order of the pairs nor of their
+                // names changes the analysis cache key.
+                $allowedPair = strcmp($layer, $otherLayer) < 0 ? [$layer, $otherLayer] : [$otherLayer, $layer];
+
+                $allowedPairs[$allowedPair[0] . "\0" . $allowedPair[1]] = $allowedPair;
+            }
+        }
+
+        ksort($allowedPairs, SORT_STRING);
+
+        $this->forbidsCircularDependencies    = true;
+        $this->allowedCircularDependencyPairs = array_values($allowedPairs);
+
+        return $this;
+    }
+
+    /**
+     * Turn off the check forbidCircularDependencies() turned on, such as from
+     * an imported config file. Of the two methods, the last call wins.
+     */
+    public function allowCircularDependencies(): self
+    {
+        $this->forbidsCircularDependencies    = false;
+        $this->allowedCircularDependencyPairs = [];
+
+        return $this;
+    }
+
+    /**
      * Preset management
      */
     public function withPreset(PresetInterface $preset): self
@@ -692,6 +769,21 @@ final class Architecture
     public function hasDocblockDependencies(): bool
     {
         return $this->hasDocblockDependencies;
+    }
+
+    public function forbidsCircularDependencies(): bool
+    {
+        return $this->forbidsCircularDependencies;
+    }
+
+    /**
+     * Layer pairs whose mutual references are allowed, each sorted by name.
+     *
+     * @return list<array{string, string}>
+     */
+    public function getAllowedCircularDependencyPairs(): array
+    {
+        return $this->allowedCircularDependencyPairs;
     }
 
     public function getBaseline(): ?string

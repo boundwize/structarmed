@@ -37,6 +37,7 @@ use Boundwize\StructArmed\Rule\UsedFunctionAwareRuleInterface;
 use Boundwize\StructArmed\Rule\UsedInterfaceAwareRuleInterface;
 use Boundwize\StructArmed\Rule\UsedTraitAwareRuleInterface;
 use Boundwize\StructArmed\Util\Path;
+use Boundwize\StructArmed\Util\SourceLayerName;
 
 use function array_change_key_case;
 use function array_combine;
@@ -390,9 +391,11 @@ final readonly class Analyser
         $rulesetSkipPathMatcher     = SkipPathMatcher::compile($this->basePath, $rulesetSkipPaths);
         $rulesetViolationCollection = new RuleViolationCollection();
         $hasRuleset                 = $rulesetAllowedLayerMaps !== [];
-        $scanScopeLayerMap          = $hasRuleset ? $this->scanScopeLayerMap($architecture) : [];
+        $hasCircularCheck           = $architecture->forbidsCircularDependencies();
+        $readsDependencies          = $hasRuleset || $hasCircularCheck;
+        $scanScopeLayerMap          = $readsDependencies ? $this->scanScopeLayerMap($architecture) : [];
         $hasLayerAwareRules         = $layerAwareRules !== [];
-        $classDependencyMaps        = $this->classDependencyMaps($classNodes, $hasRuleset, $hasLayerAwareRules);
+        $classDependencyMaps        = $this->classDependencyMaps($classNodes, $readsDependencies, $hasLayerAwareRules);
         $dependencyMap              = $classDependencyMaps['dependencies'];
         $inheritanceDependencyMap   = $classDependencyMaps['inheritanceDependencies'];
         $classLayerMap              = $classDependencyMaps['classLayerMap'];
@@ -404,7 +407,7 @@ final readonly class Analyser
         // Scanned class names that some class uses as a function or constant.
         $nonClassLayeredClassNames = [];
 
-        foreach ($hasRuleset ? $classNodes : [] as $classNode) {
+        foreach ($readsDependencies ? $classNodes : [] as $classNode) {
             foreach ($classNode->nonClassDependencies as $nonClassDependency) {
                 if (isset($classPrimaryLayerMap[$nonClassDependency])) {
                     $nonClassLayeredClassNames[$nonClassDependency] = $nonClassDependency;
@@ -591,9 +594,33 @@ final readonly class Analyser
             }
         }
 
+        $circularViolationCollection = new RuleViolationCollection();
+
+        if ($hasCircularCheck) {
+            $circularDependencyDetector = new CircularDependencyDetector(
+                $architecture->getAllowedCircularDependencyPairs()
+            );
+
+            $this->collectLayerReferences(
+                $circularDependencyDetector,
+                $classNodes,
+                $globalSkipPathMatcher,
+                $classViolationSkipMaps,
+                $classDependencyMaps,
+                $nonClassLayeredClassNames,
+                $scanScopeLayerMap,
+                $resolvedInheritedDependencies,
+            );
+
+            foreach ($circularDependencyDetector->violations() as $violation) {
+                $circularViolationCollection->add($violation);
+            }
+        }
+
         // Extraction order varies with cache state and parallel workers, so sort
         // to keep reports, the violation cache and baselines stable across runs.
-        // Each group is sorted on its own to keep ruleset violations last.
+        // Each group is sorted on its own to keep ruleset violations after the
+        // rule violations, and circular dependency violations last.
         if ($ruleViolationCollection->hasViolations()) {
             $ruleViolationCollection->sort();
         }
@@ -602,7 +629,12 @@ final readonly class Analyser
             $rulesetViolationCollection->sort();
         }
 
+        if ($circularViolationCollection->hasViolations()) {
+            $circularViolationCollection->sort();
+        }
+
         $ruleViolationCollection->merge($rulesetViolationCollection);
+        $ruleViolationCollection->merge($circularViolationCollection);
 
         return $ruleViolationCollection;
     }
@@ -716,6 +748,118 @@ final readonly class Analyser
             $freshViolation->ruleKey = $ruleKey;
             $freshViolation->fixable = $isFixable;
             $ruleViolationCollection->add($freshViolation);
+        }
+    }
+
+    /**
+     * Passes each distinct class → dependency reference between two layers to
+     * the detector, from the dependencies the ruleset checks read, inherited
+     * ones included.
+     *
+     * Left out: a reference within a layer or between classes sharing one, an
+     * unscanned dependency, scan-scope layers, a class under a skipped path on
+     * either end, and a reference listed in skipClassViolation().
+     *
+     * @param list<ClassNode>                     $classNodes
+     * @param array<string, array<string, true>>  $classViolationSkipMaps
+     * @param ClassDependencyMaps                 $classDependencyMaps
+     * @param array<string, string>               $nonClassLayeredClassNames
+     * @param array<string, true>                 $scanScopeLayerMap
+     * @param array<string, list<string>>         $resolvedInheritedDependencies
+     */
+    private function collectLayerReferences(
+        CircularDependencyDetector $circularDependencyDetector,
+        array $classNodes,
+        SkipPathMatcher $globalSkipPathMatcher,
+        array $classViolationSkipMaps,
+        array $classDependencyMaps,
+        array $nonClassLayeredClassNames,
+        array $scanScopeLayerMap,
+        array &$resolvedInheritedDependencies,
+    ): void {
+        $classLayerMap        = $classDependencyMaps['classLayerMap'];
+        $classPrimaryLayerMap = $classDependencyMaps['classPrimaryLayerMap'];
+        $layeredClassNameMap  = $classDependencyMaps['layeredClassNameMap'];
+
+        // Class name → its layers without the scan-scope ones, which every
+        // class of the scan shares. Only these classes take part.
+        $comparedLayerMaps = [];
+        $sourceClassNodes  = [];
+
+        foreach ($classNodes as $classNode) {
+            if ($classNode->layer === null || $globalSkipPathMatcher->isSkipped($classNode->file)) {
+                continue;
+            }
+
+            $comparedLayerMap = [];
+
+            foreach ($classNode->layers as $layer) {
+                if (! isset($scanScopeLayerMap[$layer]) && ! SourceLayerName::matches($layer)) {
+                    $comparedLayerMap[$layer] = true;
+                }
+            }
+
+            $comparedLayerMaps[$classNode->className] = $comparedLayerMap;
+
+            if (isset($comparedLayerMap[$classNode->layer])) {
+                $sourceClassNodes[] = $classNode;
+            }
+        }
+
+        foreach ($sourceClassNodes as $classNode) {
+            $comparedLayerMap    = $comparedLayerMaps[$classNode->className];
+            $skippedDepsForClass = $classViolationSkipMaps[$classNode->className] ?? [];
+            $seen                = [];
+            $dependencies        = $this->dependenciesForClass(
+                $classNode->className,
+                $classDependencyMaps['dependencies'],
+                $classDependencyMaps['inheritanceDependencies'],
+                $resolvedInheritedDependencies
+            );
+
+            foreach ($dependencies as $dependency) {
+                if (isset($skippedDepsForClass[$dependency])) {
+                    continue;
+                }
+
+                // As in the ruleset checks: a name that differs from a scanned
+                // class by letter case alone is that class, unless the class
+                // only uses it as a function or constant name.
+                $scannedName  = $dependency;
+                $declaredName = isset($classPrimaryLayerMap[$dependency])
+                    ? $nonClassLayeredClassNames[$dependency] ?? null
+                    : $layeredClassNameMap[strtolower($dependency)] ?? null;
+
+                if ($declaredName !== null) {
+                    if ($this->isNonClassDependency($dependency, $classNode->className, $classDependencyMaps)) {
+                        continue;
+                    }
+
+                    $scannedName = $declaredName;
+                }
+
+                // Unscanned, unlayered, under a skipped path, or in a scan-scope layer.
+                $dependencyLayer = $classPrimaryLayerMap[$scannedName] ?? null;
+
+                if (
+                    $dependencyLayer === null
+                    || isset($seen[$scannedName])
+                    || isset($skippedDepsForClass[$scannedName])
+                    || ! isset($comparedLayerMaps[$scannedName][$dependencyLayer])
+                ) {
+                    continue;
+                }
+
+                $seen[$scannedName] = true;
+
+                foreach ($classLayerMap[$scannedName] ?? [] as $sharedLayer) {
+                    if (isset($comparedLayerMap[$sharedLayer])) {
+                        continue 2;
+                    }
+                }
+
+                $circularDependencyDetector->addReference($classNode, $scannedName, $dependencyLayer);
+            }
         }
     }
 

@@ -31,6 +31,7 @@ use UnexpectedValueException;
 
 use function array_column;
 use function array_filter;
+use function array_unique;
 use function array_values;
 use function basename;
 use function bin2hex;
@@ -1838,6 +1839,31 @@ final class AnalysisResultCacheTest extends TestCase
                 $analysisCacheMetadataFactory->key($without),
                 $analysisCacheMetadataFactory->key($with)
             );
+
+            // The circular dependency check and its allowed pairs are part of
+            // both, so that no mode reads the violations of another.
+            $forbidden = $analysisCacheMetadataFactory->metadata(__DIR__, $sourceFile, [], [], false, true);
+            $allowing  = $analysisCacheMetadataFactory->metadata(
+                __DIR__,
+                $sourceFile,
+                [],
+                [],
+                false,
+                true,
+                [['Analyser', 'Cache']]
+            );
+
+            $this->assertSame(
+                $without,
+                $analysisCacheMetadataFactory->metadata(__DIR__, $sourceFile, [], [], false, false, [['A', 'B']])
+            );
+            $this->assertSame($without + ['circularDependencies' => []], $forbidden);
+            $this->assertSame($without + ['circularDependencies' => [['Analyser', 'Cache']]], $allowing);
+            $this->assertCount(3, array_unique([
+                $analysisCacheMetadataFactory->key($without),
+                $analysisCacheMetadataFactory->key($forbidden),
+                $analysisCacheMetadataFactory->key($allowing),
+            ]));
         } finally {
             unlink($sourceFile);
             $this->removeTempDirectory($cacheDirectory);
