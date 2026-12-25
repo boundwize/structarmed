@@ -50,7 +50,7 @@ final class FileAnalysisTest extends TestCase
     {
         yield 'none' => [[]];
         yield 'one' => [[[11, '1000000', 1_000_000]]];
-        yield 'integers and floats' => [[[11, '1_000', 1000], [11, '0x1F', 31], [14, '1.50', 1.5]]];
+        yield 'integers and floats' => [[[11, '1_000', 1000], [11, '0x1F40', 8000], [14, '1500.50', 1500.5]]];
     }
 
     public function testSerializesLargeNumericLiteralsAsOneListPerTuplePosition(): void
@@ -64,11 +64,11 @@ final class FileAnalysisTest extends TestCase
             declaresSymbols: true,
             hasSideEffects: false,
             sideEffectLine: 1,
-            largeNumericLiterals: [[11, '1_000', 1000], [14, '1.50', 1.5]],
+            largeNumericLiterals: [[11, '1_000', 1000], [14, '1500.50', 1500.5]],
         );
 
         $this->assertSame(
-            [[11, 14], ['1_000', '1.50'], [1000, 1.5]],
+            [[11, 14], ['1_000', '1500.50'], [1000, 1500.5]],
             $fileAnalysis->__serialize()['largeNumericLiterals'],
         );
     }
