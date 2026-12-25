@@ -995,6 +995,11 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'only the first segment is an alias' => ['Entity\User', 'App', $aliases, ['App\Entity\User']];
         yield 'fully qualified ignores the imports' => ['\User|\ORM\Entity', 'App', $aliases, ['User', 'ORM\Entity']];
         yield 'same class by two spellings' => ['User|\Acme\Entity\User', 'App', $aliases, ['Acme\Entity\User']];
+        yield 'description after a full stop' => ['Bar. See Baz', 'App', [], ['App\Bar']];
+        yield 'full stop after a union' => ['Bar|User.', 'App', $aliases, ['App\Bar', 'Acme\Entity\User']];
+        yield 'full stop after a keyword' => ['Bar|null. None', 'App', [], ['App\Bar']];
+        yield 'full stop inside a word' => ['e.g. Bar', 'App', [], []];
+        yield 'full stop inside delimiters' => ['list<Bar.>', 'App', [], []];
         yield 'keyword in a namespace' => ['string|self|list<int>', 'App', $aliases, []];
         yield 'class constant of an imported class after whitespace' => [
             'User:: ACTIVE|Base :: DEFAULT',
