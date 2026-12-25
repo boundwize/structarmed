@@ -85,6 +85,12 @@ final class ClassLikeAnalysis
         public readonly int $functionLikeDepthAtEntry,
         /** The direct parent class a `parent` signature type resolves to. */
         public readonly ?string $parent,
+        /**
+         * False for a final class with no parent class and no interface: nothing
+         * overrides its methods and they override nothing, so their parameter
+         * names are never compared.
+         */
+        public readonly bool $hasOverridableMethods,
     ) {
     }
 }
