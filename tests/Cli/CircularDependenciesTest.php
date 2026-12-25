@@ -181,10 +181,9 @@ PHP;
             ]))
         );
 
-        // A pair hides the longer loops of its group: with Core → Billing,
-        // the loop runs through the layers of the Core ↔ Storefront pair. A
-        // baseline holding the pair would let that new loop pass, where
-        // `except` takes the pair out of the graph and shows the loop.
+        // With Core → Billing, the loop is in one group of connected layers
+        // with the Core ↔ Storefront pair. It is reported next to the pair, so
+        // that a baseline holding the pair does not let a loop added later pass.
         file_put_contents($basePath . '/src/Core/Ledger.php', $this->classSource('Core', <<<'PHP'
 use App\Billing\Invoice;
 
@@ -198,7 +197,7 @@ final class Ledger
 PHP));
 
         $this->assertSame(
-            [self::CORE_PRODUCT],
+            [self::LOOP, self::CORE_PRODUCT],
             $this->violations($basePath, $loop->forbidCircularDependencies())
         );
         $this->assertSame(

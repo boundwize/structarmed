@@ -88,7 +88,7 @@ final class CircularDependencyDetectorTest extends TestCase
             ],
         ];
 
-        yield 'loop is left out when its group has a pair' => [
+        yield 'loop through the reported direction of a pair goes with it' => [
             ['A>B' => 1, 'B>C' => 1, 'C>A' => 1, 'B>A' => 2],
             [
                 'circular.A  Layers [A] and [B] depend on each other: [App\A\Class1] uses [App\B\Target1]'
@@ -124,10 +124,40 @@ final class CircularDependencyDetectorTest extends TestCase
             ],
         ];
 
-        yield 'loops of one length are told apart by layer name' => [
+        yield 'loops sharing a layer are each reported, by layer name' => [
             ['A>C' => 1, 'C>D' => 1, 'D>A' => 1, 'A>B' => 1, 'B>D' => 1],
             [
                 'circular.A  Layers form a circular dependency [A → B → D → A]: [App\A\Class1] uses [App\B\Target1]'
+                    . ". Allow with except: ['A' => 'B']",
+                'circular.A  Layers form a circular dependency [A → C → D → A]: [App\A\Class1] uses [App\C\Target1]'
+                    . ". Allow with except: ['A' => 'C']",
+            ],
+        ];
+
+        yield 'loop beside a pair is reported as well' => [
+            ['A>B' => 2, 'B>A' => 1, 'A>C' => 1, 'C>D' => 1, 'D>A' => 1],
+            [
+                'circular.A  Layers form a circular dependency [A → C → D → A]: [App\A\Class1] uses [App\C\Target1]'
+                    . ". Allow with except: ['A' => 'C']",
+                'circular.B  Layers [B] and [A] depend on each other: [App\B\Class1] uses [App\A\Target1]'
+                    . ". Allow with except: ['A' => 'B']",
+            ],
+        ];
+
+        yield 'loop through the other direction of a pair is reported as well' => [
+            ['A>B' => 2, 'B>A' => 1, 'B>C' => 1, 'C>A' => 1],
+            [
+                'circular.B  Layers [B] and [A] depend on each other: [App\B\Class1] uses [App\A\Target1]'
+                    . ". Allow with except: ['A' => 'B']",
+                'circular.B  Layers form a circular dependency [A → B → C → A]: [App\B\Class1] uses [App\C\Target1]'
+                    . ". Allow with except: ['B' => 'C']",
+            ],
+        ];
+
+        yield 'one reported link can open several loops' => [
+            ['A>B' => 1, 'B>C' => 2, 'C>A' => 2, 'B>D' => 2, 'D>A' => 2],
+            [
+                'circular.A  Layers form a circular dependency [A → B → C → A]: [App\A\Class1] uses [App\B\Target1]'
                     . ". Allow with except: ['A' => 'B']",
             ],
         ];

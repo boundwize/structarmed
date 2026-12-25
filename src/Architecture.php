@@ -507,8 +507,8 @@ final class Architecture
      *
      * Two layers that depend on each other are reported on the direction
      * with fewer references, or on both when the counts are equal. A longer
-     * loop is reported once, on its link with the fewest references, and only
-     * when its group of connected layers holds no such pair.
+     * loop is reported on its link with the fewest references, unless it runs
+     * through a link that is reported already.
      *
      * @param array<string, string|list<string>> $except Layer name → the layers it may form a circle with.
      *                                                   Either layer of a pair can be the key; the references

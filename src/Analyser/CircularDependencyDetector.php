@@ -6,10 +6,12 @@ namespace Boundwize\StructArmed\Analyser;
 
 use Boundwize\StructArmed\Rule\RuleViolation;
 
+use function array_diff;
 use function array_fill_keys;
 use function array_keys;
 use function array_map;
 use function array_slice;
+use function array_values;
 use function count;
 use function implode;
 use function ksort;
@@ -27,9 +29,13 @@ use const SORT_STRING;
  *
  * Two layers that depend on each other are reported on the direction with
  * fewer references, or on both directions when the counts are equal. A longer
- * loop is reported once, on its link with the fewest references, and only when
- * its group of connected layers holds no such pair: fixing the pair comes
- * first, and often removes the loop with it.
+ * loop is reported on its link with the fewest references.
+ *
+ * Every reported link is set aside before the search goes on, until no circle
+ * is left: removing the reported references leaves the layers free of
+ * circles, and a loop that does not run through a reported link is always
+ * reported on its own. A baseline holding earlier violations therefore never
+ * hides a loop added later.
  *
  * @internal
  */
@@ -90,6 +96,7 @@ final class CircularDependencyDetector
         }
 
         $violations = [];
+        $reported   = [];
 
         foreach ($targets as $layer => $layerTargets) {
             $layer = (string) $layer;
@@ -105,6 +112,8 @@ final class CircularDependencyDetector
                     continue;
                 }
 
+                $reported[] = [$layer, $target];
+
                 foreach ($this->references[$layer][$target] as [$classNode, $dependency]) {
                     $violations[] = $this->violation($classNode, $dependency, $target, sprintf(
                         'Layers [%s] and [%s] depend on each other',
@@ -115,34 +124,46 @@ final class CircularDependencyDetector
             }
         }
 
-        foreach ($this->groups($targets) as $group) {
-            $loop = $this->shortestLoop($group, $targets);
-
-            // A group with a pair has that pair as its shortest loop, and
-            // pairs are reported above.
-            if (count($loop) < 3) {
-                continue;
+        // With the reported direction of every pair set aside, what is left
+        // are longer loops. One shortest loop per group of connected layers is
+        // reported at a time, and its reported link set aside in turn, until
+        // no loop is left.
+        do {
+            foreach ($reported as [$layer, $target]) {
+                $targets[$layer] = array_values(array_diff($targets[$layer], [$target]));
             }
 
-            $links = [];
+            $reported = [];
 
-            foreach ($loop as $index => $layer) {
-                $target  = $loop[$index + 1] ?? $loop[0];
-                $links[] = [count($this->references[$layer][$target]), $layer, $target];
+            foreach ($this->groups($targets) as $group) {
+                $loop = $this->shortestLoop($group, $targets);
+
+                if ($loop === []) {
+                    continue;
+                }
+
+                $links = [];
+
+                foreach ($loop as $index => $layer) {
+                    $target  = $loop[$index + 1] ?? $loop[0];
+                    $links[] = [count($this->references[$layer][$target]), $layer, $target];
+                }
+
+                // Fewest references first, then by layer name.
+                sort($links);
+
+                [, $layer, $target] = $links[0];
+
+                $reported[] = [$layer, $target];
+
+                foreach ($this->references[$layer][$target] as [$classNode, $dependency]) {
+                    $violations[] = $this->violation($classNode, $dependency, $target, sprintf(
+                        'Layers form a circular dependency [%s]',
+                        implode(' → ', [...$loop, $loop[0]])
+                    ));
+                }
             }
-
-            // Fewest references first, then by layer name.
-            sort($links);
-
-            [, $layer, $target] = $links[0];
-
-            foreach ($this->references[$layer][$target] as [$classNode, $dependency]) {
-                $violations[] = $this->violation($classNode, $dependency, $target, sprintf(
-                    'Layers form a circular dependency [%s]',
-                    implode(' → ', [...$loop, $loop[0]])
-                ));
-            }
-        }
+        } while ($reported !== []);
 
         return $violations;
     }

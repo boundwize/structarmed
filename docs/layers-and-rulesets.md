@@ -578,9 +578,9 @@ The check is off unless `forbidCircularDependencies()` is called, and needs a ru
 | Circle | Reported |
 |---|---|
 | Two layers that depend on each other | Always, on the direction with fewer references. With equal counts, on both directions. |
-| A longer loop, such as `A → B → C → A` | Only when its group of connected layers has no pair of the kind above. One shortest loop per group is reported, on its link with the fewest references. Ties go to the layer name that sorts first. |
+| A longer loop, such as `A → B → C → A` | On its link with the fewest references, unless it runs through a link that is reported already. Ties go to the layer name that sorts first. |
 
-The direction with fewer references is the cheaper one to remove. A pair is reported before any longer loop through it because fixing the pair often removes the loop as well.
+The direction with fewer references is the cheaper one to remove. Every reported link is set aside before the search goes on, until no circle is left. So removing the reported references leaves the layers free of circles, and a loop that shares a reported link with another circle is not reported a second time.
 
 There is one violation for each class → dependency reference on the reported direction. The rule key is `circular.<Layer>`, with the layer of the reported class. A longer loop names its layers:
 
@@ -617,8 +617,7 @@ The `except` of the last `forbidCircularDependencies()` call replaces that of an
 
 Single references can also be accepted with `skipClassViolation()` or a [baseline](../baselines/).
 
-{: .warning }
-Accept a pair of layers with `except`, not with a baseline. A baseline only filters the pair's violations from the report: the pair stays in the graph and keeps hiding every longer loop of its group, so a loop added later through those layers passes unnoticed. `except` takes the pair out of the graph, and such a loop is reported.
+A baseline only filters the listed violations from the report. A loop added later is still reported, unless it runs through a link the baseline already holds.
 
 ### Turning The Check Off Again
 
