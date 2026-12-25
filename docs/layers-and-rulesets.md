@@ -521,7 +521,7 @@ This is different from `skipPaths()` and `skipPath()`, which exclude files from 
 
 ## Circular Dependencies
 
-A ruleset blocks a circle between two layers only when it allows one direction and not the other. With a ruleset that allows both directions, or with no ruleset at all, layers can depend on each other unnoticed. `forbidCircularDependencies()` reports those circles:
+A ruleset blocks a circle between two layers only when it allows one direction and not the other. When it allows both directions, or does not list the layers at all, they can depend on each other unnoticed. `forbidCircularDependencies()` reports those circles. It works on top of `ruleset()`: a config that calls it without a ruleset is rejected with an error.
 
 ```php
 return Architecture::define()
@@ -573,7 +573,7 @@ The ruleset allows both directions, so it reports nothing. The two layers still 
 circular.Core  Layers [Core] and [Storefront] depend on each other: [App\Core\Product] uses [App\Storefront\Cart]. Allow with except: ['Core' => 'Storefront']
 ```
 
-The check is off unless `forbidCircularDependencies()` is called. It builds a graph of the layers from the same dependencies a ruleset reads, inherited ones included, and [docblock dependencies](#dependencies-named-only-in-docblocks) when they are turned on. Each class counts once for each class-like it depends on.
+The check is off unless `forbidCircularDependencies()` is called, and needs a ruleset to be defined, in the config file or one it imports. Layers that are not keys of the ruleset still take part. It builds a graph of the layers from the same dependencies a ruleset reads, inherited ones included, and [docblock dependencies](#dependencies-named-only-in-docblocks) when they are turned on. Each class counts once for each class-like it depends on.
 
 | Circle | Reported |
 |---|---|

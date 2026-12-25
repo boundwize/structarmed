@@ -178,12 +178,28 @@ PHP;
         );
 
         // A pair the ruleset allows in both directions is still a circle.
-        $allowed = $this->architecture()->ruleset(['Core' => ['Storefront'], 'Storefront' => ['Core']]);
+        $allowed = $this->architecture();
 
         $this->assertSame([], $this->violations($basePath, $allowed));
         $this->assertSame(
             [self::CORE_PRODUCT],
             $this->violations($basePath, $allowed->forbidCircularDependencies())
+        );
+
+        // The check needs a ruleset: without one, or with an empty one, nothing is reported.
+        $this->assertSame(
+            [],
+            $this->violations(
+                $basePath,
+                Architecture::define()
+                    ->layer('Core', 'src/Core/')
+                    ->layer('Storefront', 'src/Storefront/')
+                    ->forbidCircularDependencies()
+            )
+        );
+        $this->assertSame(
+            [],
+            $this->violations($basePath, $this->architecture()->ruleset([])->forbidCircularDependencies())
         );
 
         // A ruleset violation of one direction stays ahead of the circular one.
@@ -422,9 +438,12 @@ PHP;
 
     private function architecture(): Architecture
     {
+        // The ruleset allows every dependency of the project, so that only
+        // circular dependency violations are left.
         return Architecture::define()
             ->layer('Core', 'src/Core/')
-            ->layer('Storefront', 'src/Storefront/');
+            ->layer('Storefront', 'src/Storefront/')
+            ->ruleset(['Core' => ['Storefront', 'Other', 'Source'], 'Storefront' => ['Core']]);
     }
 
     /** @return list<string> */
@@ -475,7 +494,8 @@ return Architecture::define()
     ->forbidCircularDependencies()
     ->import(__DIR__ . '/circular.php')
     ->layer('Core', 'src/Core/')
-    ->layer('Storefront', 'src/Storefront/');
+    ->layer('Storefront', 'src/Storefront/')
+    ->ruleset(['Core' => ['Storefront', 'Other'], 'Storefront' => ['Core']]);
 
 PHP,
             'src/Core/Product.php'               => $this->classSource('Core', <<<'PHP'

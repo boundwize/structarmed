@@ -493,7 +493,9 @@ final class Architecture
     }
 
     /**
-     * Report layers that depend on each other in a circle. Off unless called;
+     * Report layers that depend on each other in a circle, on top of a
+     * ruleset(): a config file that forbids them without a ruleset is
+     * rejected when it is loaded. Off unless called;
      * the allowed pairs of the last call replace those of an earlier call, and
      * allowCircularDependencies() turns the check off again.
      *

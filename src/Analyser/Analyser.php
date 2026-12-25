@@ -391,11 +391,9 @@ final readonly class Analyser
         $rulesetSkipPathMatcher     = SkipPathMatcher::compile($this->basePath, $rulesetSkipPaths);
         $rulesetViolationCollection = new RuleViolationCollection();
         $hasRuleset                 = $rulesetAllowedLayerMaps !== [];
-        $hasCircularCheck           = $architecture->forbidsCircularDependencies();
-        $readsDependencies          = $hasRuleset || $hasCircularCheck;
-        $scanScopeLayerMap          = $readsDependencies ? $this->scanScopeLayerMap($architecture) : [];
+        $scanScopeLayerMap          = $hasRuleset ? $this->scanScopeLayerMap($architecture) : [];
         $hasLayerAwareRules         = $layerAwareRules !== [];
-        $classDependencyMaps        = $this->classDependencyMaps($classNodes, $readsDependencies, $hasLayerAwareRules);
+        $classDependencyMaps        = $this->classDependencyMaps($classNodes, $hasRuleset, $hasLayerAwareRules);
         $dependencyMap              = $classDependencyMaps['dependencies'];
         $inheritanceDependencyMap   = $classDependencyMaps['inheritanceDependencies'];
         $classLayerMap              = $classDependencyMaps['classLayerMap'];
@@ -407,7 +405,7 @@ final readonly class Analyser
         // Scanned class names that some class uses as a function or constant.
         $nonClassLayeredClassNames = [];
 
-        foreach ($readsDependencies ? $classNodes : [] as $classNode) {
+        foreach ($hasRuleset ? $classNodes : [] as $classNode) {
             foreach ($classNode->nonClassDependencies as $nonClassDependency) {
                 if (isset($classPrimaryLayerMap[$nonClassDependency])) {
                     $nonClassLayeredClassNames[$nonClassDependency] = $nonClassDependency;
@@ -596,7 +594,9 @@ final readonly class Analyser
 
         $circularViolationCollection = new RuleViolationCollection();
 
-        if ($hasCircularCheck) {
+        // The check extends the ruleset, so it only runs when one is defined;
+        // ConfigLoader rejects a config file that forbids circles without one.
+        if ($hasRuleset && $architecture->forbidsCircularDependencies()) {
             $circularDependencyDetector = new CircularDependencyDetector(
                 $architecture->getAllowedCircularDependencyPairs()
             );
