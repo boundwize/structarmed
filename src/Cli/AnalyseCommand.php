@@ -204,6 +204,11 @@ final readonly class AnalyseCommand
         $baseline               = $architecture->getBaseline();
         $missingBaselineWarning = $this->baselineFilter->missingWarning($baseline, $basePath);
 
+        if ($baseline !== null && isset($options['no-baseline'])) {
+            $baseline = null;
+            $architecture->baseline($baseline);
+        }
+
         // Without a value, the baseline configured with ->baseline() is the one to regenerate.
         if ($baseline !== null && ($options['generate-baseline'] ?? null) === '') {
             $options['generate-baseline'] = $baseline;
@@ -495,7 +500,7 @@ final readonly class AnalyseCommand
             default => (new ConsoleReport($withSummary, $configFile))->render($ruleViolationCollection, $elapsed),
         };
 
-        if (isset($options['no-baseline']) && $baseline === null) {
+        if (isset($options['no-baseline']) && $reportType !== 'json') {
             echo PHP_EOL . WarningLine::render(
                 'Baseline file is not defined, violations are reported without baseline filtering.'
             ) . PHP_EOL;
