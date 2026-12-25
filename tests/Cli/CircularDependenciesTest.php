@@ -28,6 +28,7 @@ use function chdir;
 use function dirname;
 use function file_put_contents;
 use function getcwd;
+use function getenv;
 use function is_dir;
 use function iterator_to_array;
 use function mkdir;
@@ -35,6 +36,7 @@ use function ob_get_clean;
 use function ob_start;
 use function preg_match;
 use function preg_match_all;
+use function putenv;
 use function sort;
 use function sprintf;
 use function touch;
@@ -738,6 +740,10 @@ PHP),
 
         $hasViolations = false;
 
+        // the suite itself may run with the extension disabled, eg: on CI
+        $disabled = getenv('STRUCTARMED_DISABLED');
+        putenv('STRUCTARMED_DISABLED');
+
         ob_start();
 
         try {
@@ -750,6 +756,8 @@ PHP),
             $hasViolations = true;
         } finally {
             $output = (string) ob_get_clean();
+
+            putenv($disabled === false ? 'STRUCTARMED_DISABLED' : 'STRUCTARMED_DISABLED=' . $disabled);
         }
 
         $this->assertSame($expectsViolations, $hasViolations);
