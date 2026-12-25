@@ -9,8 +9,10 @@ interface LayerResolverInterface
     /**
      * Resolve the layer name for a given name and file.
      *
-     * The name is a fully-qualified class-like, function, or constant name, or
-     * the named scope declaring a closure or anonymous class. It may be empty.
+     * The name is the fully-qualified name of the declaration whose layer is
+     * asked for: a class-like, a function, or a constant. A closure or anonymous
+     * class has no name of its own, so the name of the class or function
+     * declaring it is passed, or an empty string at file level.
      * Returns null if it does not belong to any known layer.
      */
     public function resolve(string $name, string $filePath): ?string;

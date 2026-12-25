@@ -10,10 +10,11 @@ use function is_string;
 use function preg_match;
 
 /**
- * Resolves a layer by matching a fully-qualified name against a regex pattern.
+ * Resolves a layer by matching the fully-qualified name of a declaration against a regex pattern.
  *
- * The name is not limited to classes: named functions, constants, and the
- * named scope declaring a closure or anonymous class are matched the same way.
+ * The declaration is not limited to classes: a function or a constant is
+ * matched the same way, and a closure or anonymous class is matched by the
+ * name of the class or function declaring it.
  *
  * Useful for codebases where architecture layers are expressed through namespaces
  * (or namespace sub-trees) rather than file-system paths.
