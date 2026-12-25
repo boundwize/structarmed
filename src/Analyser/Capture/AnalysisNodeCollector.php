@@ -16,6 +16,7 @@ use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\ClassSignature;
 use Boundwize\StructArmed\Analyser\ConstantNode;
 use Boundwize\StructArmed\Analyser\EnumCaseNode;
+use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Analyser\MethodNode;
 use Boundwize\StructArmed\Analyser\PhpDoc\SimplePhpDocParser;
@@ -493,7 +494,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     /**
      * @param bool $withFileAnalysis Whether to record the facts only file-analysis
      *                               rules read ({@see getNonCanonicalKeywordConstants()},
-     *                               {@see getNumericLiterals()},
+     *                               {@see getLargeNumericLiterals()},
      *                               {@see getAttributesWithEmptyParentheses()}); an
      *                               architecture-only run never reads them
      * @param bool $withFileReferences Whether to collect the per-file references and
@@ -623,14 +624,14 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * Numeric literals of the file traversed last, as [line, spelling as
-     * written, evaluated value].
+     * Numeric literals of at least {@see FileAnalysis::LARGE_NUMERIC_LITERAL_MINIMUM}
+     * of the file traversed last, as [line, spelling as written, evaluated value].
      *
      * @return list<array{int, string, int|float}>
      */
-    public function getNumericLiterals(): array
+    public function getLargeNumericLiterals(): array
     {
-        return $this->fileSyntaxAnalysis->numericLiterals;
+        return $this->fileSyntaxAnalysis->largeNumericLiterals;
     }
 
     /**
@@ -1107,6 +1108,12 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             ? $classLike->extends->toString()
             : null;
 
+        // nothing extends it and it has no contract of its own to keep
+        $isStandaloneFinalClass = $classLike instanceof Class_
+            && $classLike->isFinal()
+            && $parent === null
+            && $classLike->implements === [];
+
         $classLikeAnalysis = new ClassLikeAnalysis(
             $classLike instanceof Interface_,
             $classLikeName,
@@ -1114,6 +1121,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $methodStaticFlags,
             count($this->activeFunctionLikeAnalyses),
             $parent,
+            ! $isStandaloneFinalClass,
         );
 
         if ($classLikeName !== null) {
@@ -1431,7 +1439,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             hasExplicitVisibility: VisibilityFlagChecker::hasExplicitVisibilityFlag($classMethod->flags),
             line:                 $classMethod->getStartLine(),
             isMagic:              $classMethod->isMagic(),
-            overridableParameterNames: $this->resolveOverridableParameterNames($classMethod),
+            overridableParameterNames: $analysis->shouldCollectOverridableParameterNames
+                ? $this->resolveOverridableParameterNames($classMethod)
+                : [],
             nestingDepth:         $methodAnalysis->nestingDepth ?? 0,
         );
 
@@ -1467,6 +1477,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      *
      * A private method and a constructor are never overridden with a
      * contract to keep, so their names are not kept.
+     *
+     * A final method keeps its names: it can itself override a parent method.
      *
      * @return list<string>
      */
@@ -1615,6 +1627,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 return;
             }
 
+            if ($node->value < FileAnalysis::LARGE_NUMERIC_LITERAL_MINIMUM) {
+                return;
+            }
+
             $rawValue = $node->getAttribute('rawValue');
 
             // Parser-created scalar nodes always carry rawValue. Programmatic
@@ -1623,7 +1639,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 is_string($rawValue)
                 && ($node instanceof Int_ || is_finite($node->value))
             ) {
-                $this->fileSyntaxAnalysis->numericLiterals[] = [$node->getStartLine(), $rawValue, $node->value];
+                $this->fileSyntaxAnalysis->largeNumericLiterals[] = [$node->getStartLine(), $rawValue, $node->value];
             }
 
             return;

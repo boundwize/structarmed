@@ -81,7 +81,7 @@ PHP);
         $this->assertTrue($extractionResult->fileAnalyses[$file]->hasSideEffects);
     }
 
-    public function testExtractRecordsNumericLiteralsInFileAnalysis(): void
+    public function testExtractRecordsLargeNumericLiteralsInFileAnalysis(): void
     {
         $dir  = $this->makeTemporaryDirectory('structarmed-extractor-test');
         $file = $dir . '/Foo.php';
@@ -93,7 +93,7 @@ PHP);
 
         $this->assertSame(
             [[3, '10000', 10000], [3, '10_000', 10000], [3, '1e10', 10000000000.0]],
-            $extractionResult->fileAnalyses[$file]->numericLiterals,
+            $extractionResult->fileAnalyses[$file]->largeNumericLiterals,
         );
     }
 

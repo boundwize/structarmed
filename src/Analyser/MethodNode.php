@@ -17,7 +17,9 @@ final readonly class MethodNode
      *                                                declaration order. Only a public or protected
      *                                                method that is not a constructor has them: a
      *                                                private method and a constructor always get
-     *                                                []. A variadic parameter is left out, since it
+     *                                                []. So does any method of a final class
+     *                                                with no parent class and no interface.
+     *                                                A variadic parameter is left out, since it
      *                                                collects named arguments instead of being
      *                                                addressed by one.
      * @param int $nestingDepth Deepest level of control structures (`if`, loops, `switch`,

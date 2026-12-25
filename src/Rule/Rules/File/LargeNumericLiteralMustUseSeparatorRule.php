@@ -13,7 +13,6 @@ use Boundwize\StructArmed\Rule\RuleViolation;
 use InvalidArgumentException;
 use PhpParser\NodeVisitor;
 
-use function abs;
 use function implode;
 use function preg_match;
 use function sprintf;
@@ -33,14 +32,16 @@ final readonly class LargeNumericLiteralMustUseSeparatorRule extends AbstractPhp
 
     /**
      * @param list<string>|null $sourcePaths
+     * @param int $minimum The minimum numeric literal value that requires separators. Must be at least
+     *                     {@see FileAnalysis::LARGE_NUMERIC_LITERAL_MINIMUM}, as smaller literals are not collected.
      */
     public function __construct(
         private int $minimum = 1_000_000,
         ?array $sourcePaths = null,
         ?PhpFileFinder $phpFileFinder = null,
     ) {
-        if ($this->minimum < 1) {
-            throw new InvalidArgumentException('The minimum must be a positive integer.');
+        if ($this->minimum < FileAnalysis::LARGE_NUMERIC_LITERAL_MINIMUM) {
+            throw new InvalidArgumentException('The minimum must be at least 1000.');
         }
 
         $this->phpFileFinder = $phpFileFinder ?? new PhpFileFinder($sourcePaths);
@@ -64,7 +65,7 @@ final readonly class LargeNumericLiteralMustUseSeparatorRule extends AbstractPhp
 
     protected function createFixerVisitor(RuleViolation $ruleViolation): NodeVisitor
     {
-        $literal = $ruleViolation->numericLiteral;
+        $literal = $ruleViolation->largeNumericLiteral;
 
         return new AddNumericLiteralSeparatorsVisitor(
             $ruleViolation->line,
@@ -82,8 +83,8 @@ final readonly class LargeNumericLiteralMustUseSeparatorRule extends AbstractPhp
         $violations = [];
 
         foreach ($fileAnalyses as $file => $fileAnalysis) {
-            foreach ($fileAnalysis->numericLiterals as [$line, $literal, $value]) {
-                if (abs($value) < $this->minimum || str_contains($literal, '_')) {
+            foreach ($fileAnalysis->largeNumericLiterals as [$line, $literal, $value]) {
+                if ($value < $this->minimum || str_contains($literal, '_')) {
                     continue;
                 }
 
@@ -102,7 +103,7 @@ final readonly class LargeNumericLiteralMustUseSeparatorRule extends AbstractPhp
                     file: $file,
                     line: $line,
                     className: '',
-                    numericLiteral: $literal,
+                    largeNumericLiteral: $literal,
                 );
             }
         }
