@@ -201,13 +201,13 @@ final readonly class AnalyseCommand
             return $this->reportError($exception);
         }
 
+        // The configured baseline is left out as a whole: a missing file is not looked for either.
+        if (isset($options['no-baseline'])) {
+            $architecture->baseline(null);
+        }
+
         $baseline               = $architecture->getBaseline();
         $missingBaselineWarning = $this->baselineFilter->missingWarning($baseline, $basePath);
-
-        if ($baseline !== null && isset($options['no-baseline'])) {
-            $baseline = null;
-            $architecture->baseline($baseline);
-        }
 
         // Without a value, the baseline configured with ->baseline() is the one to regenerate.
         if ($baseline !== null && ($options['generate-baseline'] ?? null) === '') {
@@ -499,12 +499,6 @@ final readonly class AnalyseCommand
             'summary' => (new SummaryReport($configFile))->render($ruleViolationCollection, $elapsed),
             default => (new ConsoleReport($withSummary, $configFile))->render($ruleViolationCollection, $elapsed),
         };
-
-        if (isset($options['no-baseline']) && $reportType !== 'json') {
-            echo PHP_EOL . WarningLine::render(
-                'Baseline file is not defined, violations are reported without baseline filtering.'
-            ) . PHP_EOL;
-        }
 
         // Shown after the report, so it stays visible below a long violation
         // list. The json report never gets here with a missing baseline.

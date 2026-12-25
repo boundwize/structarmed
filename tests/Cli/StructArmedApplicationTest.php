@@ -3795,86 +3795,252 @@ PHP);
     }
 
     /**
-     * @return iterable<string, array{string, string, bool, string|null}>
+     * @return iterable<string, array{string}>
      */
-    public static function provideInvalidBaselineOption(): iterable
+    public static function provideOptionConflictingWithNoBaseline(): iterable
     {
-        yield 'generate baseline' => [
-            "--generate-baseline",
-            "",
-            false,
-            null,
-        ];
-
-        yield 'prune baseline' => [
-            "--prune-baseline",
-            "",
-            false,
-            null,
-        ];
-
-        yield 'baseline info' => [
-            "--baseline-info",
-            "",
-            false,
-            null,
-        ];
-
-        yield 'fail on stale baseline' => [
-            "--fail-on-stale-baseline",
-            "",
-            false,
-            null,
-        ];
-
-        yield 'no baseline' => [
-            "",
-            "",
-            true,
-            "Baseline file is not defined, violations are reported without baseline filtering.",
-        ];
+        yield 'generate baseline' => ['--generate-baseline'];
+        yield 'prune baseline' => ['--prune-baseline'];
+        yield 'baseline info' => ['--baseline-info'];
+        yield 'fail on stale baseline' => ['--fail-on-stale-baseline'];
     }
 
-    #[DataProvider('provideInvalidBaselineOption')]
-    public function testAnalyseCommandRejectsNoBaselineUsage(
-        string $extraOptions,
-        string $baselineFile,
-        bool $analyseCommandIsSuccessful,
-        ?string $expectedOutputPattern,
-    ): void {
-        $basePath = $this->createTempDirectory();
+    #[DataProvider('provideOptionConflictingWithNoBaseline')]
+    public function testAnalyseCommandRejectsNoBaselineWithOtherBaselineOption(string $conflictingOption): void
+    {
+        $basePath = $this->createProjectDirectoryWithViolation();
 
-        $configDefinition = empty($baselineFile) ? '' : "->import($baselineFile)";
+        try {
+            [$exitCode, $output] = $this->runApplication(
+                ['structarmed', 'analyse', '--no-progress', '--no-baseline', $conflictingOption],
+                $basePath
+            );
 
-        file_put_contents($basePath . '/structarmed.php', sprintf(<<<'PHP'
+            $this->assertSame(1, $exitCode, $output);
+            $this->assertSame(
+                sprintf('Error: --no-baseline and %s cannot be used together.', $conflictingOption) . PHP_EOL,
+                $this->withoutAnsi($output)
+            );
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
+    public function testAnalyseCommandReportsBaselinedViolationsWithNoBaselineOption(): void
+    {
+        $basePath     = $this->createProjectDirectoryWithViolation();
+        $baselineFile = $basePath . '/structarmed-baseline.php';
+
+        try {
+            [$generateExitCode, $generateOutput] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyse',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--no-progress',
+                    '--generate-baseline=structarmed-baseline.php',
+                ],
+                $basePath
+            );
+
+            file_put_contents($basePath . '/structarmed.php', <<<'PHP'
 <?php
 
 declare(strict_types=1);
 
 use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Rule\Rules\Class_\MustBeFinalRule;
 
 return Architecture::define()
-    %s;
-PHP, $configDefinition));
+    ->baseline('structarmed-baseline.php')
+    ->layer('Source', 'src/')
+    ->rule('source.must_be_final', new MustBeFinalRule('Source'));
+PHP);
 
-        $expectedOutputPattern ??= empty($extraOptions)
-            ? ''
-            : sprintf(
-                'Error: --no-baseline and %s cannot be used together.',
-                $extraOptions
-            ) . PHP_EOL;
+            $baselineContent = (string) file_get_contents($baselineFile);
 
-        try {
-            [$exitCode, $output] = $this->runApplication(
-                ['structarmed', 'analyse', '--no-progress', '--no-baseline', $extraOptions],
+            [$baselinedExitCode, $baselinedOutput] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyse',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--clear-cache',
+                    '--no-progress',
+                ],
                 $basePath
             );
 
-            $this->assertSame($analyseCommandIsSuccessful ? 0 : 1, $exitCode);
-            $this->assertStringContainsString(
-                $expectedOutputPattern,
-                $this->withoutAnsi($output)
+            [$exitCode, $output] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyse',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--no-progress',
+                    '--no-baseline',
+                ],
+                $basePath
             );
+
+            [$jsonExitCode, $jsonOutput] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyse',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--report=json',
+                    '--no-baseline',
+                ],
+                $basePath
+            );
+
+            $this->assertSame(0, $generateExitCode, $generateOutput);
+            $this->assertSame(0, $baselinedExitCode, $baselinedOutput);
+            $this->assertStringContainsString('No violations found', $baselinedOutput);
+
+            $this->assertSame(1, $exitCode, $output);
+            $this->assertStringContainsString('source.must_be_final', $output);
+            $this->assertStringNotContainsString('Warning:', $this->withoutAnsi($output));
+
+            $this->assertSame(1, $jsonExitCode, $jsonOutput);
+            $this->assertJson($jsonOutput);
+            $this->assertStringContainsString('source.must_be_final', $jsonOutput);
+
+            $this->assertSame($baselineContent, file_get_contents($baselineFile));
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
+    public function testAnalyseCommandIgnoresMissingConfiguredBaselineWithNoBaselineOption(): void
+    {
+        $basePath = $this->createProjectDirectoryWithViolation();
+
+        try {
+            file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Rule\Rules\Class_\MustBeFinalRule;
+
+return Architecture::define()
+    ->baseline('missing-baseline.php')
+    ->layer('Source', 'src/')
+    ->rule('source.must_be_final', new MustBeFinalRule('Source'));
+PHP);
+
+            [$exitCode, $output] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyse',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--clear-cache',
+                    '--no-progress',
+                    '--no-baseline',
+                ],
+                $basePath
+            );
+
+            [$jsonExitCode, $jsonOutput] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyse',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--report=json',
+                    '--no-baseline',
+                ],
+                $basePath
+            );
+
+            $this->assertSame(1, $exitCode, $output);
+            $this->assertStringContainsString('source.must_be_final', $output);
+            $this->assertStringNotContainsString('missing-baseline.php', $output);
+
+            $this->assertSame(1, $jsonExitCode, $jsonOutput);
+            $this->assertJson($jsonOutput);
+            $this->assertStringContainsString('source.must_be_final', $jsonOutput);
+            $this->assertStringNotContainsString('missing-baseline.php', $jsonOutput);
+            $this->assertFileDoesNotExist($basePath . '/missing-baseline.php');
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
+    public function testAnalyseCommandFixesBaselinedViolationsWithNoBaselineOption(): void
+    {
+        $basePath     = $this->createProjectDirectoryWithImplicitMethodVisibilityViolation();
+        $baselineFile = $basePath . '/structarmed-baseline.php';
+
+        try {
+            [$generateExitCode, $generateOutput] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyse',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--no-progress',
+                    '--generate-baseline=structarmed-baseline.php',
+                ],
+                $basePath
+            );
+
+            file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\Rule\Rules\Class_\MustDeclareMethodVisibilityRule;
+
+return Architecture::define()
+    ->baseline('structarmed-baseline.php')
+    ->layer('Source', 'src/')
+    ->rule('source.must_declare_method_visibility', new MustDeclareMethodVisibilityRule('Source'));
+PHP);
+
+            $baselineContent = (string) file_get_contents($baselineFile);
+
+            [$exitCode, $output] = $this->runApplication(
+                [
+                    'structarmed',
+                    'analyse',
+                    '--config=' . $basePath . '/structarmed.php',
+                    '--clear-cache',
+                    '--no-progress',
+                    '--no-baseline',
+                    '--fix',
+                ],
+                $basePath
+            );
+
+            $this->assertSame(0, $generateExitCode, $generateOutput);
+            $this->assertStringContainsString('source.must_declare_method_visibility', $baselineContent);
+
+            $this->assertSame(0, $exitCode, $output);
+            $this->assertStringContainsString('1 violation has been fixed.', $this->withoutAnsi($output));
+            $this->assertStringContainsString(
+                '    public function handle(): void',
+                (string) file_get_contents($basePath . '/src/Foo.php')
+            );
+            $this->assertSame($baselineContent, file_get_contents($baselineFile));
+        } finally {
+            $this->removeTempDirectory($basePath);
+        }
+    }
+
+    public function testAnalyseCommandRunsAsUsualWithNoBaselineOptionAndNoConfiguredBaseline(): void
+    {
+        $basePath = $this->createProjectDirectoryWithViolation();
+
+        try {
+            $arguments = ['structarmed', 'analyse', '--config=' . $basePath . '/structarmed.php', '--no-progress'];
+
+            [$plainExitCode, $plainOutput] = $this->runApplication($arguments, $basePath);
+            [$exitCode, $output]           = $this->runApplication([...$arguments, '--no-baseline'], $basePath);
+
+            $this->assertSame(1, $plainExitCode, $plainOutput);
+            $this->assertSame(1, $exitCode, $output);
+            $this->assertStringContainsString('source.must_be_final', $output);
+            $this->assertStringNotContainsString('Warning:', $this->withoutAnsi($output));
         } finally {
             $this->removeTempDirectory($basePath);
         }
