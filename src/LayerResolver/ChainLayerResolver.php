@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\LayerResolver;
 
-use Boundwize\StructArmed\LayerResolver\Resolvers\ClassNameRegexLayerResolver;
-use Boundwize\StructArmed\LayerResolver\Resolvers\NamespaceLayerResolver;
+use Boundwize\StructArmed\LayerResolver\Resolvers\NameRegexLayerResolver;
+use Boundwize\StructArmed\LayerResolver\Resolvers\PathLayerResolver;
 
 use function array_key_exists;
 use function in_array;
@@ -43,24 +43,24 @@ final class ChainLayerResolver implements LayerResolverInterface
     ): self {
         return $layerPatterns !== []
             ? new self(
-                new ClassNameRegexLayerResolver($layerPatterns),
-                new NamespaceLayerResolver($layers, $basePath, $layerExcludePaths)
+                new NameRegexLayerResolver($layerPatterns),
+                new PathLayerResolver($layers, $basePath, $layerExcludePaths)
             )
             : new self(
-                new NamespaceLayerResolver($layers, $basePath, $layerExcludePaths)
+                new PathLayerResolver($layers, $basePath, $layerExcludePaths)
             );
     }
 
-    public function resolve(string $className, string $filePath): ?string
+    public function resolve(string $name, string $filePath): ?string
     {
-        $key = $className . "\0" . $filePath;
+        $key = $name . "\0" . $filePath;
 
         if (array_key_exists($key, $this->resolveCachedLayer)) {
             return $this->resolveCachedLayer[$key];
         }
 
         foreach ($this->resolvers as $resolver) {
-            $layer = $resolver->resolve($className, $filePath);
+            $layer = $resolver->resolve($name, $filePath);
 
             if ($layer !== null) {
                 return $this->resolveCachedLayer[$key] = $layer;
@@ -70,9 +70,9 @@ final class ChainLayerResolver implements LayerResolverInterface
         return $this->resolveCachedLayer[$key] = null;
     }
 
-    public function resolveAll(string $className, string $filePath): array
+    public function resolveAll(string $name, string $filePath): array
     {
-        $key = $className . "\0" . $filePath;
+        $key = $name . "\0" . $filePath;
 
         if (isset($this->resolveAllCachedLayers[$key])) {
             return $this->resolveAllCachedLayers[$key];
@@ -81,7 +81,7 @@ final class ChainLayerResolver implements LayerResolverInterface
         $matchedLayers = [];
 
         foreach ($this->resolvers as $resolver) {
-            foreach ($resolver->resolveAll($className, $filePath) as $singleLayer) {
+            foreach ($resolver->resolveAll($name, $filePath) as $singleLayer) {
                 if (! in_array($singleLayer, $matchedLayers, true)) {
                     $matchedLayers[] = $singleLayer;
                 }

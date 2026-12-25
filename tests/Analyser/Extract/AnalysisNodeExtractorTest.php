@@ -11,7 +11,7 @@ use Boundwize\StructArmed\Analyser\Extract\AnalysisNodeExtractor;
 use Boundwize\StructArmed\Analyser\Extract\ExtractionResult;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\FileHashProvider;
-use Boundwize\StructArmed\LayerResolver\Resolvers\NamespaceLayerResolver;
+use Boundwize\StructArmed\LayerResolver\Resolvers\PathLayerResolver;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -30,8 +30,8 @@ final class AnalysisNodeExtractorTest extends TestCase
 
     public function testExtractReturnsEmptyArrayForNoFiles(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'App\\Domain'], '/tmp');
-        $analysisNodeExtractor  = new AnalysisNodeExtractor($namespaceLayerResolver);
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'App\\Domain'], '/tmp');
+        $analysisNodeExtractor = new AnalysisNodeExtractor($pathLayerResolver);
 
         $extractionResult = $analysisNodeExtractor->extract([]);
 
@@ -54,8 +54,8 @@ final class Foo
 }
 PHP);
 
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'App\\Domain'], $dir);
-        $analysisNodeExtractor  = new AnalysisNodeExtractor($namespaceLayerResolver);
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'App\\Domain'], $dir);
+        $analysisNodeExtractor = new AnalysisNodeExtractor($pathLayerResolver);
 
         $extractionResult = $analysisNodeExtractor->extract([$file]);
 
@@ -71,8 +71,8 @@ PHP);
 
         file_put_contents($file, "<?php\n\nreturn TRUE ? \\NULL : false;\n");
 
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'App\\Domain'], $dir);
-        $extractionResult       = (new AnalysisNodeExtractor($namespaceLayerResolver))->extract([$file]);
+        $pathLayerResolver = new PathLayerResolver(['Domain' => 'App\\Domain'], $dir);
+        $extractionResult  = (new AnalysisNodeExtractor($pathLayerResolver))->extract([$file]);
 
         $this->assertSame(
             [[3, 'TRUE'], [3, '\\NULL']],
@@ -88,8 +88,8 @@ PHP);
 
         file_put_contents($file, "<?php\n\nreturn 10000 + 10_000 + 1e10;\n");
 
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'App\\Domain'], $dir);
-        $extractionResult       = (new AnalysisNodeExtractor($namespaceLayerResolver))->extract([$file]);
+        $pathLayerResolver = new PathLayerResolver(['Domain' => 'App\\Domain'], $dir);
+        $extractionResult  = (new AnalysisNodeExtractor($pathLayerResolver))->extract([$file]);
 
         $this->assertSame(
             [[3, '10000', 10000], [3, '10_000', 10000], [3, '1e10', 10000000000.0]],
@@ -104,8 +104,8 @@ PHP);
 
         file_put_contents($file, "<?php\n\n#[Foo(), Bar]\nfunction run(): void\n{\n}\n");
 
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'App\\Domain'], $dir);
-        $extractionResult       = (new AnalysisNodeExtractor($namespaceLayerResolver))->extract([$file]);
+        $pathLayerResolver = new PathLayerResolver(['Domain' => 'App\\Domain'], $dir);
+        $extractionResult  = (new AnalysisNodeExtractor($pathLayerResolver))->extract([$file]);
 
         $this->assertSame([[3, 'Foo']], $extractionResult->fileAnalyses[$file]->attributesWithEmptyParentheses);
     }
@@ -117,8 +117,8 @@ PHP);
 
         file_put_contents($file, '<?php this is not valid php !!!!!');
 
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'App\\Domain'], $dir);
-        $analysisNodeExtractor  = new AnalysisNodeExtractor($namespaceLayerResolver);
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'App\\Domain'], $dir);
+        $analysisNodeExtractor = new AnalysisNodeExtractor($pathLayerResolver);
 
         $extractionResult = $analysisNodeExtractor->extract([$file]);
 
@@ -132,8 +132,8 @@ PHP);
 
         file_put_contents($file, '<?php');
 
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'App\\Domain'], $dir);
-        $analysisNodeExtractor  = new AnalysisNodeExtractor($namespaceLayerResolver);
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'App\\Domain'], $dir);
+        $analysisNodeExtractor = new AnalysisNodeExtractor($pathLayerResolver);
 
         $extractionResult = $analysisNodeExtractor->extract([$file]);
 
@@ -147,8 +147,8 @@ PHP);
 
         file_put_contents($file, '<?php final class Foo {} echo "side effect";');
 
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Source' => ''], $dir);
-        $extractionResult       = (new AnalysisNodeExtractor($namespaceLayerResolver))
+        $pathLayerResolver = new PathLayerResolver(['Source' => ''], $dir);
+        $extractionResult  = (new AnalysisNodeExtractor($pathLayerResolver))
             ->extract([$file]);
 
         $this->assertCount(1, $extractionResult->classNodes);
@@ -180,9 +180,9 @@ final class Service
 define('FOO', 'bar');
 PHP);
 
-        $fileAnalysisProvider   = new FileAnalysisProvider();
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'App\\Domain'], $dir);
-        $extractionResult       = (new AnalysisNodeExtractor($namespaceLayerResolver, $fileAnalysisProvider))
+        $fileAnalysisProvider = new FileAnalysisProvider();
+        $pathLayerResolver    = new PathLayerResolver(['Domain' => 'App\\Domain'], $dir);
+        $extractionResult     = (new AnalysisNodeExtractor($pathLayerResolver, $fileAnalysisProvider))
             ->extract([$file]);
 
         // The imported define() resolves to Vendor\define, so it is a side effect
@@ -222,8 +222,8 @@ function define(string $name, mixed $value): void
 define('FOO', 'bar');
 PHP);
 
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'App\\Domain'], $dir);
-        $extractionResult       = (new AnalysisNodeExtractor($namespaceLayerResolver))->extract([$file]);
+        $pathLayerResolver = new PathLayerResolver(['Domain' => 'App\\Domain'], $dir);
+        $extractionResult  = (new AnalysisNodeExtractor($pathLayerResolver))->extract([$file]);
 
         // The unqualified call resolves to the local App\Domain\define(), not the
         // built-in, so it is a side effect and the file only declares that function.
@@ -245,8 +245,8 @@ PHP);
 
         file_put_contents($file, '<?php final class Foo {}');
 
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Source' => ''], $dir);
-        $extractionResult       = (new AnalysisNodeExtractor($namespaceLayerResolver))
+        $pathLayerResolver = new PathLayerResolver(['Source' => ''], $dir);
+        $extractionResult  = (new AnalysisNodeExtractor($pathLayerResolver))
             ->extract([$file], withFileAnalysis: false);
 
         $this->assertCount(1, $extractionResult->classNodes);
@@ -271,7 +271,7 @@ final class Foo
 PHP);
 
         $analysisNodeExtractor = new AnalysisNodeExtractor(
-            new NamespaceLayerResolver(['Source' => ''], $dir),
+            new PathLayerResolver(['Source' => ''], $dir),
             analysisResultCache: new AnalysisResultCache($dir, new FileHashProvider(), $cacheDir),
             analysisNodeCacheNamespace: 'config',
         );
@@ -324,7 +324,7 @@ new \App\Kernel();
 PHP);
 
         $analysisNodeExtractor = new AnalysisNodeExtractor(
-            new NamespaceLayerResolver(['Source' => ''], $dir),
+            new PathLayerResolver(['Source' => ''], $dir),
             analysisResultCache: new AnalysisResultCache($dir, new FileHashProvider(), $cacheDir),
             analysisNodeCacheNamespace: 'config',
         );
@@ -383,7 +383,7 @@ PHP);
 
         $files                 = [$emptyFile, $referenceFile, $newFile];
         $analysisNodeExtractor = new AnalysisNodeExtractor(
-            new NamespaceLayerResolver(['Source' => ''], $dir),
+            new PathLayerResolver(['Source' => ''], $dir),
             analysisResultCache: new AnalysisResultCache($dir, new FileHashProvider(), $cacheDir),
             analysisNodeCacheNamespace: 'config',
         );
@@ -436,8 +436,8 @@ final class Bar
 }
 PHP);
 
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'App\\Domain'], $dir);
-        $analysisNodeExtractor  = new AnalysisNodeExtractor($namespaceLayerResolver);
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'App\\Domain'], $dir);
+        $analysisNodeExtractor = new AnalysisNodeExtractor($pathLayerResolver);
 
         $advanced = [];
 

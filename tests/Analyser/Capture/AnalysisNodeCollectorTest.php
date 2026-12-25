@@ -14,7 +14,7 @@ use Boundwize\StructArmed\Analyser\Capture\CollectorState\NamespaceAnalysis;
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\ClassSignature;
 use Boundwize\StructArmed\Analyser\EnumCaseNode;
-use Boundwize\StructArmed\LayerResolver\Resolvers\NamespaceLayerResolver;
+use Boundwize\StructArmed\LayerResolver\Resolvers\PathLayerResolver;
 use PhpParser\Modifiers;
 use PhpParser\Node\Const_;
 use PhpParser\Node\Name;
@@ -274,15 +274,15 @@ PHP);
         bool $withSignatures = false,
         bool $withFileReferences = true,
     ): AnalysisNodeCollector {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector(
-            $namespaceLayerResolver,
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector(
+            $pathLayerResolver,
             $withFileAnalysis,
             $withSignatures,
             $withFileReferences
         );
-        $parser                 = (new ParserFactory())->createForNewestSupportedVersion();
-        $ast                    = $parser->parse($code);
+        $parser                = (new ParserFactory())->createForNewestSupportedVersion();
+        $ast                   = $parser->parse($code);
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Foo.php', $parser->getTokens());
 
@@ -1491,7 +1491,7 @@ PHP);
 
     public function testFunctionCallResolutionDoesNotLeakBetweenFiles(): void
     {
-        $analysisNodeCollector = new AnalysisNodeCollector(new NamespaceLayerResolver([], self::BASE_PATH));
+        $analysisNodeCollector = new AnalysisNodeCollector(new PathLayerResolver([], self::BASE_PATH));
         $parser                = (new ParserFactory())->createForNewestSupportedVersion();
         $nodeTraverser         = new NodeTraverser(new NameResolver(), $analysisNodeCollector);
 
@@ -2635,9 +2635,9 @@ PHP;
 
     public function testAnonymousClassParenthesesAreUnknownWithoutTokens(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
-        $parser                 = (new ParserFactory())->createForNewestSupportedVersion();
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
+        $parser                = (new ParserFactory())->createForNewestSupportedVersion();
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Foo.php');
         (new NodeTraverser(new NameResolver(), $analysisNodeCollector))
@@ -3116,9 +3116,9 @@ PHP;
      */
     public function testCollectsEachClassMethodOnce(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
-        $class                  = new Class_('Foo', [
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
+        $class                 = new Class_('Foo', [
             'stmts' => [new ClassMethod('__construct'), new ClassMethod('bar')],
         ]);
 
@@ -4581,9 +4581,9 @@ PHP;
 
     public function testIgnoresClassMethodNodesOutsideTrackedClassLike(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
-        $classMethod            = new ClassMethod('orphan');
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
+        $classMethod           = new ClassMethod('orphan');
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Foo.php');
 
@@ -4595,10 +4595,10 @@ PHP;
 
     public function testIgnoresMemberNodesOutsideTrackedClassLike(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver, withSignatures: true);
-        $property               = new Property(Modifiers::PUBLIC, [new PropertyItem('orphan')]);
-        $enumCase               = new EnumCase('Orphan');
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver, withSignatures: true);
+        $property              = new Property(Modifiers::PUBLIC, [new PropertyItem('orphan')]);
+        $enumCase              = new EnumCase('Orphan');
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Foo.php');
 

@@ -7,7 +7,7 @@ namespace Boundwize\StructArmed\Tests\Analyser\Capture;
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeCollector;
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeTraverser;
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeVisitor;
-use Boundwize\StructArmed\LayerResolver\Resolvers\NamespaceLayerResolver;
+use Boundwize\StructArmed\LayerResolver\Resolvers\PathLayerResolver;
 use PhpParser\Node;
 use PhpParser\NodeFinder;
 use PhpParser\NodeTraverser;
@@ -364,7 +364,7 @@ PHP;
         $ast    = $parser->parse($code) ?? [];
 
         $analysisNodeCollector = new AnalysisNodeCollector(
-            new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH),
+            new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH),
             withFileAnalysis: $withFileAnalysis,
             withSignatures: $withSignatures,
             withFileReferences: $withFileReferences,

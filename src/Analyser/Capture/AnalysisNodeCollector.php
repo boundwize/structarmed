@@ -2573,7 +2573,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         }
 
         // The layer of an anonymous function is resolved by its file and, for
-        // class-name pattern layers, by the named scope declaring it.
+        // name pattern layers, by the named scope declaring it.
         $scopeName        = $functionLikeAnalysis->enclosingClassName
             ?? $functionLikeAnalysis->enclosingFunctionName
             ?? '';
