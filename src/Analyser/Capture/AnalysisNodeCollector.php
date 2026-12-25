@@ -1108,6 +1108,12 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             ? $classLike->extends->toString()
             : null;
 
+        // nothing extends it and it has no contract of its own to keep
+        $isStandaloneFinalClass = $classLike instanceof Class_
+            && $classLike->isFinal()
+            && $parent === null
+            && $classLike->implements === [];
+
         $classLikeAnalysis = new ClassLikeAnalysis(
             $classLike instanceof Interface_,
             $classLikeName,
@@ -1115,6 +1121,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $methodStaticFlags,
             count($this->activeFunctionLikeAnalyses),
             $parent,
+            ! $isStandaloneFinalClass,
         );
 
         if ($classLikeName !== null) {
@@ -1432,7 +1439,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             hasExplicitVisibility: VisibilityFlagChecker::hasExplicitVisibilityFlag($classMethod->flags),
             line:                 $classMethod->getStartLine(),
             isMagic:              $classMethod->isMagic(),
-            overridableParameterNames: $this->resolveOverridableParameterNames($classMethod),
+            overridableParameterNames: $analysis->shouldCollectOverridableParameterNames
+                ? $this->resolveOverridableParameterNames($classMethod)
+                : [],
             nestingDepth:         $methodAnalysis->nestingDepth ?? 0,
         );
 
@@ -1468,6 +1477,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      *
      * A private method and a constructor are never overridden with a
      * contract to keep, so their names are not kept.
+     *
+     * A final method keeps its names: it can itself override a parent method.
      *
      * @return list<string>
      */

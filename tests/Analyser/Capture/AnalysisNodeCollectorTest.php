@@ -3044,6 +3044,61 @@ PHP;
         $this->assertSame(2, $classNode->methods[2]->paramCount);
     }
 
+    public function testSkipsOverridableParameterNamesOnlyForAFinalClassWithoutParentAndInterface(): void
+    {
+        $nodes = $this->collectNodes(<<<'PHP'
+            <?php
+
+            final class Standalone
+            {
+                use SomeTrait;
+
+                public function run(string $input): void
+                {
+                }
+            }
+
+            final class Child extends Base
+            {
+                public function run(string $input): void
+                {
+                }
+            }
+
+            final class Implementation implements Contract
+            {
+                public function run(string $input): void
+                {
+                }
+            }
+
+            class Open
+            {
+                final public function run(string $input): void
+                {
+                }
+            }
+
+            PHP);
+
+        $names = [];
+
+        foreach ($nodes as $node) {
+            $names[$node->className] = $node->methods[0]->overridableParameterNames;
+        }
+
+        // Nothing extends a final class, and without a parent it overrides nothing
+        $this->assertSame(
+            [
+                'Standalone'     => [],
+                'Child'          => ['input'],
+                'Implementation' => ['input'],
+                'Open'           => ['input'],
+            ],
+            $names
+        );
+    }
+
     public function testCollectsMagicMethodFlag(): void
     {
         $classNode = $this->collect(

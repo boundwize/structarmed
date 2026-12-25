@@ -132,6 +132,7 @@ The list has data only for a public or protected method that is not a constructo
 | Public or protected method, static or not, abstract or not, `final` or not | the parameter names |
 | Private method | always `[]`: a child class cannot override it |
 | Constructor (`__construct`), whatever its visibility | always `[]`: a child constructor may declare its own parameters |
+| Any method of a `final` class that has no parent class and implements no interface | always `[]`: nothing overrides it and it overrides nothing |
 
 A `final` method keeps its names: it cannot be overridden, but it may itself override a parent method or implement an interface method.
 
