@@ -619,13 +619,25 @@ Single references can also be accepted with `skipClassViolation()` or a [baselin
 
 ### Turning The Check Off Again
 
-`allowCircularDependencies()` turns the check off, for example from an imported config file. Of the two methods, the last call wins:
+`allowCircularDependencies()` turns the check off. Of the two methods, the last call wins, so a config can override what a file it [imports](../configuration/#importing-config-files) has set up:
 
 ```php
-// module/Legacy/structarmed.php
+// shared/structarmed.php
 return static function (Architecture $architecture): void {
-    $architecture->allowCircularDependencies();
+    $architecture
+        ->ruleset([
+            'Core'       => ['Storefront'],
+            'Storefront' => ['Core'],
+        ])
+        ->forbidCircularDependencies();
 };
+```
+
+```php
+// structarmed.php
+return Architecture::define()
+    ->import(__DIR__ . '/shared/structarmed.php')
+    ->allowCircularDependencies();
 ```
 
 ### Analysing Only Some Paths

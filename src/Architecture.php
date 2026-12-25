@@ -550,7 +550,7 @@ final class Architecture
     }
 
     /**
-     * Turn off the check forbidCircularDependencies() turned on, such as from
+     * Turn off the check forbidCircularDependencies() turned on, such as by
      * an imported config file. Of the two methods, the last call wins.
      */
     public function allowCircularDependencies(): self
