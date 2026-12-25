@@ -170,6 +170,22 @@ Info: Pruned baseline [structarmed-baseline.php]: 2 violations no longer found r
 
 The option needs a baseline configured with `->baseline()` whose file exists, and a full analysis. It stops with an error when paths are passed, as baselined violations of the files left out would be dropped too, and when combined with `--generate-baseline`.
 
+## Ignoring The Baseline
+
+To see every violation the baseline holds back, without touching the config or the baseline file, pass `--no-baseline`:
+
+```bash
+vendor/bin/structarmed analyse --no-baseline
+```
+
+The run behaves as if no baseline was configured:
+
+- Baselined violations are reported, and fail the run, like any other.
+- The baseline file is neither read nor written, so a [missing baseline file](#missing-baseline-file) gives no warning, and no error with the `json` report.
+- `--fix` can be combined with it.
+
+The option stops with an error when combined with `--generate-baseline`, `--prune-baseline`, `--baseline-info`, or `--fail-on-stale-baseline`, which all need the baseline.
+
 ## When To Use A Baseline
 
 Use a baseline when a legacy project has known architecture violations that cannot be fixed in one pass.

@@ -62,7 +62,8 @@ use const PHP_EOL;
  *     fix?: true,
  *     baseline-info?: true,
  *     fail-on-stale-baseline?: true,
- *     prune-baseline?: true
+ *     prune-baseline?: true,
+ *     no-baseline?: true
  * }
  * @phpstan-import-type BaselineInfo from Baseline
  */
@@ -86,6 +87,7 @@ final readonly class AnalyseCommand
         '--baseline-info'          => 'baseline-info',
         '--fail-on-stale-baseline' => 'fail-on-stale-baseline',
         '--prune-baseline'         => 'prune-baseline',
+        '--no-baseline'            => 'no-baseline',
     ];
 
     /**
@@ -134,6 +136,18 @@ final readonly class AnalyseCommand
             echo ErrorLine::render('--prune-baseline and --generate-baseline cannot be used together.');
 
             return 1;
+        }
+
+        if (isset($options['no-baseline'])) {
+            foreach (['generate-baseline', 'prune-baseline', 'baseline-info', 'fail-on-stale-baseline'] as $option) {
+                if (isset($options[$option])) {
+                    echo ErrorLine::render(
+                        sprintf("--no-baseline and --%s cannot be used together.", $option),
+                    );
+
+                    return 1;
+                }
+            }
         }
 
         // On a narrowed scan, a baselined violation of a file left out of the
@@ -185,6 +199,11 @@ final readonly class AnalyseCommand
             $architecture = ConfigLoader::load($configFile);
         } catch (RuntimeException | InvalidArgumentException $exception) {
             return $this->reportError($exception);
+        }
+
+        // The configured baseline is left out as a whole: a missing file is not looked for either.
+        if (isset($options['no-baseline'])) {
+            $architecture->baseline(null);
         }
 
         $baseline               = $architecture->getBaseline();
