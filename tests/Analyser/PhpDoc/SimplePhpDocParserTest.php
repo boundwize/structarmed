@@ -996,6 +996,12 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'fully qualified ignores the imports' => ['\User|\ORM\Entity', 'App', $aliases, ['User', 'ORM\Entity']];
         yield 'same class by two spellings' => ['User|\Acme\Entity\User', 'App', $aliases, ['Acme\Entity\User']];
         yield 'description after a full stop' => ['Bar. See Baz', 'App', [], ['App\Bar']];
+        yield 'qualified relative name followed by a full stop' => [
+            'Entity\User. See Baz',
+            'App',
+            [],
+            ['App\Entity\User'],
+        ];
         yield 'full stop after a union' => ['Bar|User.', 'App', $aliases, ['App\Bar', 'Acme\Entity\User']];
         yield 'full stop after a keyword' => ['Bar|null. None', 'App', [], ['App\Bar']];
         yield 'full stop inside a word' => ['e.g. Bar', 'App', [], []];
