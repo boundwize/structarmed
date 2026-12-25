@@ -6,7 +6,7 @@ namespace Boundwize\StructArmed\Tests\Rule\Usage;
 
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeCollector;
 use Boundwize\StructArmed\Analyser\ClassNode;
-use Boundwize\StructArmed\LayerResolver\Resolvers\NamespaceLayerResolver;
+use Boundwize\StructArmed\LayerResolver\Resolvers\PathLayerResolver;
 use Boundwize\StructArmed\Rule\Rules\Usage\MayNotCallFunctionRule;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use PhpParser\NodeTraverser;
@@ -153,7 +153,7 @@ final class MayNotCallFunctionRuleTest extends TestCase
     private function collectNode(string $code): ClassNode
     {
         $analysisNodeCollector = new AnalysisNodeCollector(
-            new NamespaceLayerResolver(['Domain' => 'src/Domain/'], '/fake')
+            new PathLayerResolver(['Domain' => 'src/Domain/'], '/fake')
         );
         $parser                = (new ParserFactory())->createForNewestSupportedVersion();
         $ast                   = $parser->parse($code);

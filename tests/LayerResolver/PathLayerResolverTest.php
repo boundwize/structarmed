@@ -6,8 +6,8 @@ namespace Boundwize\StructArmed\Tests\LayerResolver;
 
 use App\Domain\Entities\Order;
 use Boundwize\StructArmed\LayerResolver\ChainLayerResolver;
-use Boundwize\StructArmed\LayerResolver\Resolvers\ClassNameRegexLayerResolver;
-use Boundwize\StructArmed\LayerResolver\Resolvers\NamespaceLayerResolver;
+use Boundwize\StructArmed\LayerResolver\Resolvers\NameRegexLayerResolver;
+use Boundwize\StructArmed\LayerResolver\Resolvers\PathLayerResolver;
 use Boundwize\StructArmed\Tests\ArchitectureTest;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -15,10 +15,10 @@ use PHPUnit\Framework\TestCase;
 
 use function dirname;
 
-#[CoversClass(NamespaceLayerResolver::class)]
+#[CoversClass(PathLayerResolver::class)]
 #[CoversClass(ChainLayerResolver::class)]
 
-final class NamespaceLayerResolverTest extends TestCase
+final class PathLayerResolverTest extends TestCase
 {
     private string $basePath;
 
@@ -29,7 +29,7 @@ final class NamespaceLayerResolverTest extends TestCase
 
     public function testResolvesLayerByFilePath(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: [
                 'Domain'         => 'src/Domain/',
                 'Application'    => 'src/Application/',
@@ -39,7 +39,7 @@ final class NamespaceLayerResolverTest extends TestCase
         );
 
         // Point at a fake path that starts with src/Domain
-        $layer = $namespaceLayerResolver->resolve(
+        $layer = $pathLayerResolver->resolve(
             Order::class,
             $this->basePath . '/src/Domain/Entities/Order.php'
         );
@@ -50,12 +50,12 @@ final class NamespaceLayerResolverTest extends TestCase
 
     public function testReturnsNullForUnknownPath(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: ['Domain' => 'src/Domain/'],
             basePath: $this->basePath
         );
 
-        $layer = $namespaceLayerResolver->resolve(
+        $layer = $pathLayerResolver->resolve(
             'App\\ThirdParty\\SomeClass',
             '/vendor/third-party/SomeClass.php'
         );
@@ -65,12 +65,12 @@ final class NamespaceLayerResolverTest extends TestCase
 
     public function testResolvesLayerByAnyRegisteredPath(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: ['Source' => ['src/', 'tests/']],
             basePath: $this->basePath
         );
 
-        $layer = $namespaceLayerResolver->resolve(
+        $layer = $pathLayerResolver->resolve(
             ArchitectureTest::class,
             $this->basePath . '/tests/ArchitectureTest.php'
         );
@@ -80,21 +80,21 @@ final class NamespaceLayerResolverTest extends TestCase
 
     public function testResolvesLayerByAbsolutePath(): void
     {
-        $layerPath              = $this->basePath . '/src/Domain';
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $layerPath         = $this->basePath . '/src/Domain';
+        $pathLayerResolver = new PathLayerResolver(
             layers: ['Domain' => $layerPath],
             basePath: '/unrelated/project'
         );
 
         $this->assertSame(
             'Domain',
-            $namespaceLayerResolver->resolve(Order::class, $layerPath . '/Entities/Order.php')
+            $pathLayerResolver->resolve(Order::class, $layerPath . '/Entities/Order.php')
         );
     }
 
     public function testResolvesMostSpecificMatchingLayerPath(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: [
                 'Source'         => 'src/',
                 'Infrastructure' => 'src/Infrastructure/',
@@ -102,7 +102,7 @@ final class NamespaceLayerResolverTest extends TestCase
             basePath: $this->basePath
         );
 
-        $layer = $namespaceLayerResolver->resolve(
+        $layer = $pathLayerResolver->resolve(
             'App\\Infrastructure\\SQLAlbumRepository',
             $this->basePath . '/src/Infrastructure/Persistence/Album/SQLAlbumRepository.php'
         );
@@ -113,7 +113,7 @@ final class NamespaceLayerResolverTest extends TestCase
     #[DataProvider('provideSourceLayerNames')]
     public function testSpecificLayerWinsOverEquallySpecificSourceLayer(string $sourceLayerName): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: [
                 $sourceLayerName => ['lib/', 'src/'],
                 'Application'    => 'src/',
@@ -123,17 +123,17 @@ final class NamespaceLayerResolverTest extends TestCase
 
         $filePath = $this->basePath . '/src/PlaceOrder.php';
 
-        $this->assertSame('Application', $namespaceLayerResolver->resolve('App\\PlaceOrder', $filePath));
+        $this->assertSame('Application', $pathLayerResolver->resolve('App\\PlaceOrder', $filePath));
         $this->assertSame(
             [$sourceLayerName, 'Application'],
-            $namespaceLayerResolver->resolveAll('App\\PlaceOrder', $filePath)
+            $pathLayerResolver->resolveAll('App\\PlaceOrder', $filePath)
         );
     }
 
     #[DataProvider('provideSourceLayerNames')]
     public function testMoreSpecificSourceLayerStillWinsOverSpecificLayer(string $sourceLayerName): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: [
                 'Application'    => 'src/',
                 $sourceLayerName => 'src/Generated/',
@@ -141,7 +141,7 @@ final class NamespaceLayerResolverTest extends TestCase
             basePath: $this->basePath
         );
 
-        $layer = $namespaceLayerResolver->resolve(
+        $layer = $pathLayerResolver->resolve(
             'App\\Generated\\Proxy',
             $this->basePath . '/src/Generated/Proxy.php'
         );
@@ -159,7 +159,7 @@ final class NamespaceLayerResolverTest extends TestCase
 
     public function testFirstRegisteredLayerWinsBetweenEquallySpecificOrdinaryLayers(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: [
                 'Sourcing'    => 'src/',
                 'Application' => 'src/',
@@ -167,19 +167,19 @@ final class NamespaceLayerResolverTest extends TestCase
             basePath: $this->basePath
         );
 
-        $layer = $namespaceLayerResolver->resolve('App\\PlaceOrder', $this->basePath . '/src/PlaceOrder.php');
+        $layer = $pathLayerResolver->resolve('App\\PlaceOrder', $this->basePath . '/src/PlaceOrder.php');
 
         $this->assertSame('Sourcing', $layer);
     }
 
     public function testDoesNotResolveSiblingPathWithSamePrefix(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: ['App' => 'src/App/'],
             basePath: $this->basePath
         );
 
-        $layer = $namespaceLayerResolver->resolve(
+        $layer = $pathLayerResolver->resolve(
             'Project\\Application\\Service',
             $this->basePath . '/src/Application/Service.php'
         );
@@ -189,7 +189,7 @@ final class NamespaceLayerResolverTest extends TestCase
 
     public function testResolveAllReturnsAllMatchingLayers(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: [
                 'Application' => 'src/Controllers/',
                 'Controller'  => 'src/Controllers/',
@@ -197,7 +197,7 @@ final class NamespaceLayerResolverTest extends TestCase
             basePath: $this->basePath
         );
 
-        $layers = $namespaceLayerResolver->resolveAll(
+        $layers = $pathLayerResolver->resolveAll(
             'App\\Controllers\\AlbumController',
             $this->basePath . '/src/Controllers/AlbumController.php'
         );
@@ -208,7 +208,7 @@ final class NamespaceLayerResolverTest extends TestCase
 
     public function testExcludePathRemovesNestedLayerFromParentLayer(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: [
                 'Logger'  => 'src/Logger/',
                 'Factory' => 'src/Logger/Factory/',
@@ -222,20 +222,20 @@ final class NamespaceLayerResolverTest extends TestCase
 
         $this->assertSame(
             'Factory',
-            $namespaceLayerResolver->resolve('App\\Logger\\Factory\\LoggerFactory', $factoryFile)
+            $pathLayerResolver->resolve('App\\Logger\\Factory\\LoggerFactory', $factoryFile)
         );
         $this->assertSame(
             ['Factory'],
-            $namespaceLayerResolver->resolveAll('App\\Logger\\Factory\\LoggerFactory', $factoryFile)
+            $pathLayerResolver->resolveAll('App\\Logger\\Factory\\LoggerFactory', $factoryFile)
         );
 
-        $this->assertSame('Logger', $namespaceLayerResolver->resolve('App\\Logger\\FileLogger', $loggerFile));
-        $this->assertSame(['Logger'], $namespaceLayerResolver->resolveAll('App\\Logger\\FileLogger', $loggerFile));
+        $this->assertSame('Logger', $pathLayerResolver->resolve('App\\Logger\\FileLogger', $loggerFile));
+        $this->assertSame(['Logger'], $pathLayerResolver->resolveAll('App\\Logger\\FileLogger', $loggerFile));
     }
 
     public function testExcludePathWithoutOwnLayerResolvesToNoLayer(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: ['Logger' => 'src/Logger/'],
             basePath: $this->basePath,
             layerExcludePaths: ['Logger' => ['src/Logger/Factory/']]
@@ -243,13 +243,13 @@ final class NamespaceLayerResolverTest extends TestCase
 
         $factoryFile = $this->basePath . '/src/Logger/Factory/LoggerFactory.php';
 
-        $this->assertNull($namespaceLayerResolver->resolve('App\\Logger\\Factory\\LoggerFactory', $factoryFile));
-        $this->assertSame([], $namespaceLayerResolver->resolveAll('App\\Logger\\Factory\\LoggerFactory', $factoryFile));
+        $this->assertNull($pathLayerResolver->resolve('App\\Logger\\Factory\\LoggerFactory', $factoryFile));
+        $this->assertSame([], $pathLayerResolver->resolveAll('App\\Logger\\Factory\\LoggerFactory', $factoryFile));
     }
 
     public function testExcludedLayerWithOverlappingPathsFallsBackToParentLayer(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: [
                 'Domain' => ['src/Domain/', 'src/Domain/Generated/'],
                 'Source' => 'src/',
@@ -257,15 +257,15 @@ final class NamespaceLayerResolverTest extends TestCase
             basePath: $this->basePath,
             layerExcludePaths: ['Domain' => ['src/Domain/Generated/']]
         );
-        $filePath               = $this->basePath . '/src/Domain/Generated/Order.php';
+        $filePath          = $this->basePath . '/src/Domain/Generated/Order.php';
 
-        $this->assertSame('Source', $namespaceLayerResolver->resolve('App\\Domain\\Generated\\Order', $filePath));
-        $this->assertSame(['Source'], $namespaceLayerResolver->resolveAll('App\\Domain\\Generated\\Order', $filePath));
+        $this->assertSame('Source', $pathLayerResolver->resolve('App\\Domain\\Generated\\Order', $filePath));
+        $this->assertSame(['Source'], $pathLayerResolver->resolveAll('App\\Domain\\Generated\\Order', $filePath));
     }
 
     public function testOverlappingPathsUseMostSpecificMatchAndReturnLayerOnlyOnce(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: [
                 'Domain' => ['src/', 'src/Domain/Entities/'],
                 'Other'  => 'src/Domain/',
@@ -273,15 +273,15 @@ final class NamespaceLayerResolverTest extends TestCase
             basePath: $this->basePath,
             layerExcludePaths: ['Domain' => ['src/Domain/Generated/']]
         );
-        $filePath               = $this->basePath . '/src/Domain/Entities/Order.php';
+        $filePath          = $this->basePath . '/src/Domain/Entities/Order.php';
 
-        $this->assertSame('Domain', $namespaceLayerResolver->resolve(Order::class, $filePath));
-        $this->assertSame(['Domain', 'Other'], $namespaceLayerResolver->resolveAll(Order::class, $filePath));
+        $this->assertSame('Domain', $pathLayerResolver->resolve(Order::class, $filePath));
+        $this->assertSame(['Domain', 'Other'], $pathLayerResolver->resolveAll(Order::class, $filePath));
     }
 
     public function testExcludePathDoesNotExcludeSiblingPathWithSamePrefix(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: ['Logger' => 'src/Logger/'],
             basePath: $this->basePath,
             layerExcludePaths: ['Logger' => ['src/Logger/Factory']]
@@ -289,7 +289,7 @@ final class NamespaceLayerResolverTest extends TestCase
 
         $this->assertSame(
             'Logger',
-            $namespaceLayerResolver->resolve(
+            $pathLayerResolver->resolve(
                 'App\\Logger\\FactoryAware\\Handler',
                 $this->basePath . '/src/Logger/FactoryAware/Handler.php'
             )
@@ -298,12 +298,12 @@ final class NamespaceLayerResolverTest extends TestCase
 
     public function testResolveAllDoesNotReturnSiblingPathWithSamePrefix(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: ['App' => 'src/App/'],
             basePath: $this->basePath
         );
 
-        $layers = $namespaceLayerResolver->resolveAll(
+        $layers = $pathLayerResolver->resolveAll(
             'Project\\Application\\Service',
             $this->basePath . '/src/Application/Service.php'
         );
@@ -313,12 +313,12 @@ final class NamespaceLayerResolverTest extends TestCase
 
     public function testResolveAllReturnsEmptyForUnknownPath(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver = new PathLayerResolver(
             layers: ['Domain' => 'src/Domain/'],
             basePath: $this->basePath
         );
 
-        $layers = $namespaceLayerResolver->resolveAll(
+        $layers = $pathLayerResolver->resolveAll(
             'App\\ThirdParty\\SomeClass',
             '/vendor/third-party/SomeClass.php'
         );
@@ -406,14 +406,14 @@ final class NamespaceLayerResolverTest extends TestCase
 
     public function testChainResolverTriesResolversInOrder(): void
     {
-        $namespaceLayerResolver      = new NamespaceLayerResolver(
+        $pathLayerResolver      = new PathLayerResolver(
             layers: ['Domain' => 'src/Domain/'],
             basePath: $this->basePath
         );
-        $classNameRegexLayerResolver = new ClassNameRegexLayerResolver([
+        $nameRegexLayerResolver = new NameRegexLayerResolver([
             'FallbackLayer' => ['pattern' => '/SpecialClass$/', 'excludePattern' => null],
         ]);
-        $chainLayerResolver          = new ChainLayerResolver($namespaceLayerResolver, $classNameRegexLayerResolver);
+        $chainLayerResolver     = new ChainLayerResolver($pathLayerResolver, $nameRegexLayerResolver);
 
         $layer = $chainLayerResolver->resolve('App\\Anywhere\\SpecialClass', '/anywhere/SpecialClass.php');
         $this->assertSame('FallbackLayer', $layer);
@@ -422,7 +422,7 @@ final class NamespaceLayerResolverTest extends TestCase
     public function testChainResolverReturnsNullWhenNoneMatch(): void
     {
         $chainLayerResolver = new ChainLayerResolver(
-            new ClassNameRegexLayerResolver(['Domain' => ['pattern' => '/Entity$/', 'excludePattern' => null]])
+            new NameRegexLayerResolver(['Domain' => ['pattern' => '/Entity$/', 'excludePattern' => null]])
         );
 
         $layer = $chainLayerResolver->resolve('App\\Foo\\OrderService', '/fake.php');
@@ -431,14 +431,14 @@ final class NamespaceLayerResolverTest extends TestCase
 
     public function testChainResolverResolveAllMergesResultsFromAllResolvers(): void
     {
-        $namespaceLayerResolver      = new NamespaceLayerResolver(
+        $pathLayerResolver      = new PathLayerResolver(
             layers: ['Source' => 'src/'],
             basePath: $this->basePath
         );
-        $classNameRegexLayerResolver = new ClassNameRegexLayerResolver([
+        $nameRegexLayerResolver = new NameRegexLayerResolver([
             'Entity' => ['pattern' => '/Entity$/', 'excludePattern' => null],
         ]);
-        $chainLayerResolver          = new ChainLayerResolver($namespaceLayerResolver, $classNameRegexLayerResolver);
+        $chainLayerResolver     = new ChainLayerResolver($pathLayerResolver, $nameRegexLayerResolver);
 
         $layers = $chainLayerResolver->resolveAll(
             'App\\Domain\\OrderEntity',
@@ -452,7 +452,7 @@ final class NamespaceLayerResolverTest extends TestCase
     public function testChainResolverResolveAllReturnsEmptyWhenNoneMatch(): void
     {
         $chainLayerResolver = new ChainLayerResolver(
-            new ClassNameRegexLayerResolver(['Domain' => ['pattern' => '/Entity$/', 'excludePattern' => null]])
+            new NameRegexLayerResolver(['Domain' => ['pattern' => '/Entity$/', 'excludePattern' => null]])
         );
 
         $layers = $chainLayerResolver->resolveAll('App\\Foo\\OrderService', '/fake.php');

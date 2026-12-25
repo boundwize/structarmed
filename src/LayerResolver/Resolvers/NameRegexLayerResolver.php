@@ -10,12 +10,15 @@ use function is_string;
 use function preg_match;
 
 /**
- * Resolves a layer by matching the fully-qualified class name against a regex pattern.
+ * Resolves a layer by matching a fully-qualified name against a regex pattern.
+ *
+ * The name is not limited to classes: named functions, constants, and the
+ * named scope declaring a closure or anonymous class are matched the same way.
  *
  * Useful for codebases where architecture layers are expressed through namespaces
  * (or namespace sub-trees) rather than file-system paths.
  *
- * Supports optional exclude patterns which prevent a class from being assigned
+ * Supports optional exclude patterns which prevent a name from being assigned
  * to the layer even when the primary pattern matches.
  *
  * Example:
@@ -23,7 +26,7 @@ use function preg_match;
  *   A class 'App\HTTP\Request' resolves to 'HTTP'.
  *   A class 'App\HTTP\URI'     does NOT resolve to 'HTTP' (excluded).
  */
-final readonly class ClassNameRegexLayerResolver implements LayerResolverInterface
+final readonly class NameRegexLayerResolver implements LayerResolverInterface
 {
     /**
      * @param array<string, array<string, mixed>> $layerPatterns
@@ -37,14 +40,14 @@ final readonly class ClassNameRegexLayerResolver implements LayerResolverInterfa
     {
     }
 
-    public function resolve(string $className, string $filePath): ?string
+    public function resolve(string $name, string $filePath): ?string
     {
         foreach ($this->layerPatterns as $layerName => $config) {
-            if (! $this->matchesPattern($config['pattern'], $className)) {
+            if (! $this->matchesPattern($config['pattern'], $name)) {
                 continue;
             }
 
-            if ($config['excludePattern'] !== null && $this->matchesPattern($config['excludePattern'], $className)) {
+            if ($config['excludePattern'] !== null && $this->matchesPattern($config['excludePattern'], $name)) {
                 continue;
             }
 
@@ -57,16 +60,16 @@ final readonly class ClassNameRegexLayerResolver implements LayerResolverInterfa
     /**
      * @return int[]|string[]
      */
-    public function resolveAll(string $className, string $filePath): array
+    public function resolveAll(string $name, string $filePath): array
     {
         $matched = [];
 
         foreach ($this->layerPatterns as $layerName => $config) {
-            if (! $this->matchesPattern($config['pattern'], $className)) {
+            if (! $this->matchesPattern($config['pattern'], $name)) {
                 continue;
             }
 
-            if ($config['excludePattern'] !== null && $this->matchesPattern($config['excludePattern'], $className)) {
+            if ($config['excludePattern'] !== null && $this->matchesPattern($config['excludePattern'], $name)) {
                 continue;
             }
 
@@ -79,10 +82,10 @@ final readonly class ClassNameRegexLayerResolver implements LayerResolverInterfa
     /**
      * @param string|list<string|null> $patterns
      */
-    private function matchesPattern(string|array $patterns, string $className): bool
+    private function matchesPattern(string|array $patterns, string $name): bool
     {
         if (is_string($patterns)) {
-            return (bool) preg_match($patterns, $className);
+            return (bool) preg_match($patterns, $name);
         }
 
         foreach ($patterns as $pattern) {
@@ -90,7 +93,7 @@ final readonly class ClassNameRegexLayerResolver implements LayerResolverInterfa
                 continue;
             }
 
-            if ((bool) preg_match($pattern, $className)) {
+            if ((bool) preg_match($pattern, $name)) {
                 return true;
             }
         }
