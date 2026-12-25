@@ -11,6 +11,7 @@ use function implode;
 use function in_array;
 use function min;
 use function preg_match;
+use function rtrim;
 use function sprintf;
 use function str_contains;
 use function str_ends_with;
@@ -851,6 +852,10 @@ final readonly class SimplePhpDocParser
                 } elseif (str_contains($word, '...')) {
                     $name = substr($word, 0, (int) strpos($word, '...'));
                 }
+            } elseif (str_ends_with($word, '.')) {
+                // `User. See the registry`: the full stop of a sentence ends
+                // a top-level type, like it does after `\App\User`.
+                $name = rtrim($word, '.');
             }
 
             // `callable<T of User, U>(T): U`: the first name of each template
