@@ -676,6 +676,11 @@ final class ArchitectureTest extends TestCase
             $architecture->getAllowedCircularDependencyPairs()
         );
 
+        // A numeric layer name is an integer as an array key.
+        $architecture->forbidCircularDependencies(except: ['1' => '2', 'Core' => ['10']]);
+
+        $this->assertSame([['1', '2'], ['10', 'Core']], $architecture->getAllowedCircularDependencyPairs());
+
         // The last call wins.
         $architecture->forbidCircularDependencies(['Core' => 'Preset']);
 
@@ -722,6 +727,9 @@ final class ArchitectureTest extends TestCase
         yield 'layer paired with itself' => [['Analyser' => ['Cache', 'Analyser']]];
         yield 'other layer is not a name' => [['Analyser' => [['Cache']]]];
         yield 'other layer is null' => [['Analyser' => null]];
+        yield 'no other layers' => [['Analyser' => []]];
+        yield 'no other layers after a valid entry' => [['Analyser' => 'Cache', 'Core' => []]];
+        yield 'empty layer name without other layers' => [['' => []]];
     }
 
     public function testImportedConfigurationSetsDocblockDependencies(): void

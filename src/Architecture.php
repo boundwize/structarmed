@@ -21,6 +21,7 @@ use Boundwize\StructArmed\Rule\RuleInterface;
 use Boundwize\StructArmed\Util\SourceLayerName;
 use InvalidArgumentException;
 
+use function array_is_list;
 use function array_key_exists;
 use function array_merge;
 use function array_unique;
@@ -518,19 +519,20 @@ final class Architecture
     {
         $allowedPairs = [];
 
-        foreach ($except as $layer => $otherLayers) {
-            foreach (is_array($otherLayers) ? $otherLayers : [$otherLayers] as $otherLayer) {
-                if (
-                    ! is_string($layer)
-                    || $layer === ''
-                    || ! is_string($otherLayer)
-                    || $otherLayer === ''
-                    || $otherLayer === $layer
-                ) {
-                    throw new InvalidArgumentException(
-                        'forbidCircularDependencies() expects $except to map a layer name to one or more'
-                        . " other layer names, such as ['Analyser' => ['Cache', 'Rule']]."
-                    );
+        // A list has no layer names as keys: it is a list of names or of pairs.
+        $isValid = $except === [] || ! array_is_list($except);
+
+        foreach ($isValid ? $except : [] as $layer => $otherLayers) {
+            // A numeric layer name is an integer as an array key.
+            $layer       = (string) $layer;
+            $otherLayers = is_array($otherLayers) ? $otherLayers : [$otherLayers];
+            $isValid     = $layer !== '' && $otherLayers !== [];
+
+            foreach ($isValid ? $otherLayers : [] as $otherLayer) {
+                if (! is_string($otherLayer) || $otherLayer === '' || $otherLayer === $layer) {
+                    $isValid = false;
+
+                    break;
                 }
 
                 // Sorted, so that neither the order of the pairs nor of their
@@ -539,6 +541,17 @@ final class Architecture
 
                 $allowedPairs[$allowedPair[0] . "\0" . $allowedPair[1]] = $allowedPair;
             }
+
+            if (! $isValid) {
+                break;
+            }
+        }
+
+        if (! $isValid) {
+            throw new InvalidArgumentException(
+                'forbidCircularDependencies() expects $except to map a layer name to one or more'
+                . " other layer names, such as ['Analyser' => ['Cache', 'Rule']]."
+            );
         }
 
         ksort($allowedPairs, SORT_STRING);

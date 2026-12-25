@@ -617,6 +617,9 @@ The `except` of the last `forbidCircularDependencies()` call replaces that of an
 
 Single references can also be accepted with `skipClassViolation()` or a [baseline](../baselines/).
 
+{: .warning }
+Accept a pair of layers with `except`, not with a baseline. A baseline only filters the pair's violations from the report: the pair stays in the graph and keeps hiding every longer loop of its group, so a loop added later through those layers passes unnoticed. `except` takes the pair out of the graph, and such a loop is reported.
+
 ### Turning The Check Off Again
 
 `allowCircularDependencies()` turns the check off. Of the two methods, the last call wins, so a config can override what a file it [imports](../configuration/#importing-config-files) has set up:

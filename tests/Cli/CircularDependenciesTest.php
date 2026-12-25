@@ -7,6 +7,7 @@ namespace Boundwize\StructArmed\Tests\Cli;
 use Boundwize\StructArmed\Analyser\Analyser;
 use Boundwize\StructArmed\Analyser\AnalyserOptions;
 use Boundwize\StructArmed\Analyser\CircularDependencyDetector;
+use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Cache\AnalysisCacheMetadataFactory;
 use Boundwize\StructArmed\Cli\AnalyseCommand;
@@ -32,6 +33,7 @@ use function iterator_to_array;
 use function mkdir;
 use function ob_get_clean;
 use function ob_start;
+use function preg_match;
 use function preg_match_all;
 use function sort;
 use function sprintf;
@@ -177,6 +179,33 @@ PHP;
             ]))
         );
 
+        // A pair hides the longer loops of its group: with Core → Billing,
+        // the loop runs through the layers of the Core ↔ Storefront pair. A
+        // baseline holding the pair would let that new loop pass, where
+        // `except` takes the pair out of the graph and shows the loop.
+        file_put_contents($basePath . '/src/Core/Ledger.php', $this->classSource('Core', <<<'PHP'
+use App\Billing\Invoice;
+
+final class Ledger
+{
+    public function __construct(public ?Invoice $invoice = null)
+    {
+    }
+}
+
+PHP));
+
+        $this->assertSame(
+            [self::CORE_PRODUCT],
+            $this->violations($basePath, $loop->forbidCircularDependencies())
+        );
+        $this->assertSame(
+            [self::LOOP],
+            $this->violations($basePath, $loop->forbidCircularDependencies(except: ['Core' => 'Storefront']))
+        );
+
+        unlink($basePath . '/src/Core/Ledger.php');
+
         // A pair the ruleset allows in both directions is still a circle.
         $allowed = $this->architecture();
 
@@ -215,6 +244,37 @@ PHP;
                 sorted: false
             )
         );
+    }
+
+    public function testSuggestedExceptEntryIsAccepted(): void
+    {
+        foreach ([['Storefront', 'Core'], ['2', '1'], ['10', 'Core']] as [$layer, $dependencyLayer]) {
+            $circularDependencyDetector = new CircularDependencyDetector();
+
+            foreach ([[$layer, $dependencyLayer], [$dependencyLayer, $layer]] as [$from, $to]) {
+                $circularDependencyDetector->addReference(
+                    new ClassNode('App\\' . $from . '\\Foo', '/src/Foo.php', 1, $from, null, false, true, false, false),
+                    'App\\' . $to . '\\Foo',
+                    $to
+                );
+            }
+
+            foreach ($circularDependencyDetector->violations() as $violation) {
+                $this->assertSame(
+                    1,
+                    preg_match("/ Allow with except: \\['(.+)' => '(.+)'\\]$/", $violation->message, $matches)
+                );
+
+                // The suggestion is PHP code: as an array literal, a numeric
+                // layer name becomes an integer key.
+                $allowedPairs = Architecture::define()
+                    ->forbidCircularDependencies(except: [$matches[1] ?? '' => $matches[2] ?? ''])
+                    ->getAllowedCircularDependencyPairs();
+
+                $this->assertCount(1, $allowedPairs);
+                $this->assertEqualsCanonicalizing([$layer, $dependencyLayer], $allowedPairs[0]);
+            }
+        }
     }
 
     public function testSourceNestedAndSharedLayersCauseNoFalsePositives(): void
@@ -443,7 +503,7 @@ PHP;
         return Architecture::define()
             ->layer('Core', 'src/Core/')
             ->layer('Storefront', 'src/Storefront/')
-            ->ruleset(['Core' => ['Storefront', 'Other', 'Source'], 'Storefront' => ['Core']]);
+            ->ruleset(['Core' => ['Storefront', 'Other', 'Source', 'Billing'], 'Storefront' => ['Core']]);
     }
 
     /** @return list<string> */
