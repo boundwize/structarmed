@@ -355,10 +355,12 @@ final readonly class Analyser
             $this->markFunctionUsage($classNodes, $extractionResult);
         }
 
+        $functionNodes = $extractionResult->functionNodes;
+
         // Class rules first, so their violations stay ahead of the others.
         $nodeRuleGroups = [
             [$classNodes, $classNodeRules],
-            [$extractionResult->functionNodes, $functionNodeRules],
+            [$functionNodes, $functionNodeRules],
             [$extractionResult->anonymousFunctionNodes, $anonymousFunctionNodeRules],
             [$extractionResult->anonymousClassNodes, $anonymousClassNodeRules],
         ];
@@ -385,6 +387,12 @@ final readonly class Analyser
             $classViolationSkipMaps[$skipClassName] = array_fill_keys($skippedDependencies, true);
         }
 
+        $functionViolationSkipMaps = [];
+
+        foreach ($architecture->getFunctionViolationSkips() as $skipFunctionName => $skippedDependencies) {
+            $functionViolationSkipMaps[$skipFunctionName] = array_fill_keys($skippedDependencies, true);
+        }
+
         $globalSkipPathMatcher      = SkipPathMatcher::compile($this->basePath, $globalSkipPaths);
         $ruleSkipMatchers           = $this->ruleSkipMatchers($nodeRules, $ruleSkipPaths);
         $rulesetSkipPaths           = $architecture->getRulesetSkipPaths();
@@ -402,13 +410,23 @@ final readonly class Analyser
 
         $resolvedInheritedDependencies = [];
 
-        // Scanned class names that some class uses as a function or constant.
+        // Scanned class names that some class or named function uses as a
+        // function or constant.
         $nonClassLayeredClassNames = [];
 
         foreach ($hasRuleset ? $classNodes : [] as $classNode) {
             foreach ($classNode->nonClassDependencies as $nonClassDependency) {
                 if (isset($classPrimaryLayerMap[$nonClassDependency])) {
                     $nonClassLayeredClassNames[$nonClassDependency] = $nonClassDependency;
+                }
+            }
+        }
+
+        // A named function records the functions it calls.
+        foreach ($hasRuleset ? $functionNodes : [] as $functionNode) {
+            foreach ($functionNode->functionCalls as $functionCall) {
+                if (isset($classPrimaryLayerMap[$functionCall])) {
+                    $nonClassLayeredClassNames[$functionCall] = $functionCall;
                 }
             }
         }
@@ -431,9 +449,8 @@ final readonly class Analyser
         // Class nodes, function-likes and anonymous classes go through one
         // evaluation: a rule only sees the node kind whose interface it
         // implements, so each node collection is paired with the rules grouped
-        // for its kind above. Function-likes and anonymous classes are not part
-        // of the class hierarchy, so they take no part in the declarative
-        // ruleset below.
+        // for its kind above. Anonymous functions and classes take no part in
+        // the declarative ruleset below on their own.
         try {
             $this->evaluateNodeRules(
                 $nodeRuleGroups,
@@ -449,44 +466,58 @@ final readonly class Analyser
             }
         }
 
-        // Function-like and anonymous class nodes are referenced only from
-        // here; the ruleset checks below read class nodes alone, which
-        // $classNodes still holds.
+        // Anonymous function and class nodes are referenced only from here;
+        // the ruleset checks below read class and named function nodes alone.
         unset($nodeRuleGroups);
 
-        // Declarative ruleset dependency checks, per class node.
-        foreach ($hasRuleset ? $classNodes : [] as $classNode) {
-            if ($globalSkipPathMatcher->isSkipped($classNode->file)) {
+        // Named functions are checked after the class nodes, by their own
+        // dependencies alone: they take no part in the class hierarchy.
+        $rulesetNodes = $hasRuleset ? [...$classNodes, ...$functionNodes] : [];
+
+        unset($functionNodes);
+
+        // Declarative ruleset dependency checks, per class and function node.
+        foreach ($rulesetNodes as $rulesetNode) {
+            if ($globalSkipPathMatcher->isSkipped($rulesetNode->file)) {
                 continue;
             }
 
-            if ($classNode->layer === null) {
+            if ($rulesetNode->layer === null) {
                 continue;
             }
 
-            if ($rulesetSkipPaths !== [] && $rulesetSkipPathMatcher->isSkipped($classNode->file)) {
+            if ($rulesetSkipPaths !== [] && $rulesetSkipPathMatcher->isSkipped($rulesetNode->file)) {
                 continue;
             }
 
-            $allowedLayerMap = $rulesetAllowedLayerMaps[$classNode->layer] ?? null;
+            $allowedLayerMap = $rulesetAllowedLayerMaps[$rulesetNode->layer] ?? null;
 
             if ($allowedLayerMap === null) {
                 // Layer not listed in ruleset — no restriction.
                 continue;
             }
 
-            $skippedDepsForClass = $classViolationSkipMaps[$classNode->className] ?? [];
-            $dependencies        = $this->dependenciesForClass(
-                $classNode->className,
-                $dependencyMap,
-                $inheritanceDependencyMap,
-                $resolvedInheritedDependencies
-            );
+            if ($rulesetNode instanceof ClassNode) {
+                $nodeName           = $rulesetNode->className;
+                $functionCalls      = null;
+                $skippedDepsForNode = $classViolationSkipMaps[$nodeName] ?? [];
+                $dependencies       = $this->dependenciesForClass(
+                    $nodeName,
+                    $dependencyMap,
+                    $inheritanceDependencyMap,
+                    $resolvedInheritedDependencies
+                );
+            } else {
+                $nodeName           = $rulesetNode->functionName;
+                $functionCalls      = $rulesetNode->functionCalls;
+                $skippedDepsForNode = $functionViolationSkipMaps[$nodeName] ?? [];
+                $dependencies       = $rulesetNode->dependencies;
+            }
 
             foreach ($dependencies as $dependency) {
                 if (
-                    isset($skippedDepsForClass[$dependency])
-                    || isset($allowedDependencies[$classNode->layer][$dependency])
+                    isset($skippedDepsForNode[$dependency])
+                    || isset($allowedDependencies[$rulesetNode->layer][$dependency])
                 ) {
                     continue;
                 }
@@ -507,7 +538,12 @@ final readonly class Analyser
                     $isMemoised   = false;
                     $primaryLayer = null;
 
-                    if (! $this->isNonClassDependency($dependency, $classNode->className, $classDependencyMaps)) {
+                    // A function node records its calls, not its constant fetches.
+                    $isNonClassDependency = $functionCalls === null
+                        ? $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps)
+                        : in_array($dependency, $functionCalls, true);
+
+                    if (! $isNonClassDependency) {
                         $scannedName  = $declaredName;
                         $primaryLayer = $classPrimaryLayerMap[$declaredName];
                     }
@@ -517,9 +553,9 @@ final readonly class Analyser
                 // with the loop below: for a dep whose primary layer is a PSR-4
                 // catch-all, $depLayers is re-resolved without its file path and
                 // therefore need not contain the primary layer.
-                if ($primaryLayer === $classNode->layer) {
+                if ($primaryLayer === $rulesetNode->layer) {
                     if ($isMemoised) {
-                        $allowedDependencies[$classNode->layer][$dependency] = true;
+                        $allowedDependencies[$rulesetNode->layer][$dependency] = true;
                     }
 
                     continue;
@@ -545,7 +581,9 @@ final readonly class Analyser
 
                     if (
                         $excludedLayers !== []
-                        && ! $this->isNonClassDependency($dependency, $classNode->className, $classDependencyMaps)
+                        && ! ($functionCalls === null
+                            ? $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps)
+                            : in_array($dependency, $functionCalls, true))
                     ) {
                         $depLayers = array_values(array_diff($depLayers, $excludedLayers));
                     }
@@ -558,7 +596,7 @@ final readonly class Analyser
                 // layer (shared secondary layer) or is explicitly allowed, regardless
                 // of whether the dependency was scanned or resolved without a file path.
                 foreach ($depLayers as $depLayer) {
-                    if ($classNode->layer === $depLayer || isset($allowedLayerMap[$depLayer])) {
+                    if ($rulesetNode->layer === $depLayer || isset($allowedLayerMap[$depLayer])) {
                         $isAllowed = true;
                         break;
                     }
@@ -566,7 +604,7 @@ final readonly class Analyser
 
                 if ($isAllowed) {
                     if ($isMemoised) {
-                        $allowedDependencies[$classNode->layer][$dependency] = true;
+                        $allowedDependencies[$rulesetNode->layer][$dependency] = true;
                     }
 
                     continue;
@@ -575,19 +613,20 @@ final readonly class Analyser
                 $violatingLayer = $primaryLayer ?? $depLayers[0];
 
                 $rulesetViolationCollection->add(new RuleViolation(
-                    message:   sprintf(
+                    message:      sprintf(
                         '%s [%s] in layer [%s] must not depend on [%s] which belongs to layer [%s]',
-                        $classNode->getType(),
-                        $classNode->className,
-                        $classNode->layer,
+                        $functionCalls === null ? $rulesetNode->getType() : 'Function',
+                        $functionCalls === null ? $nodeName : $nodeName . '()',
+                        $rulesetNode->layer,
                         $dependency,
                         $violatingLayer
                     ),
-                    file:      $classNode->file,
-                    line:      $classNode->line,
-                    className: $classNode->className,
-                    layer:     $classNode->layer,
-                    ruleKey:   'ruleset.' . $classNode->layer,
+                    file:         $rulesetNode->file,
+                    line:         $rulesetNode->line,
+                    className:    $nodeName,
+                    layer:        $rulesetNode->layer,
+                    ruleKey:      'ruleset.' . $rulesetNode->layer,
+                    functionName: $functionCalls === null ? null : $nodeName,
                 ));
             }
         }

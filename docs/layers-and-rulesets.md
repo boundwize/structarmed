@@ -398,14 +398,15 @@ Same-layer dependencies are always allowed regardless of the ruleset.
 
 ### What A Ruleset Checks
 
-A ruleset checks the dependencies recorded for each named class-like: a class, interface, trait, or enum. The ruleset entry for its primary layer determines which dependencies are allowed. This holds however the layer is defined: by path, by name, or by a matcher.
+A ruleset checks the dependencies recorded for each named class-like (a class, interface, trait, or enum) and each named function. The ruleset entry for its primary layer determines which dependencies are allowed. This holds however the layer is defined: by path, by name, or by a matcher.
 
 | Code whose primary layer the ruleset restricts | Checked |
 |---|---|
 | A class, interface, trait, or enum | Yes |
 | A closure, arrow function, or anonymous class declared inside one of those | Its dependencies are checked as part of the enclosing class, using that class's primary layer |
-| A named function | Not independently; if declared inside a class method, its dependencies are checked as part of the enclosing class, using that class's primary layer |
-| A closure, arrow function, or anonymous class declared outside any named class-like, such as in a function or at file level | No |
+| A named function | Yes, using its own primary layer; if declared inside a class method, its dependencies are also checked as part of the enclosing class |
+| A closure, arrow function, or anonymous class declared inside a named function | Its dependencies are checked as part of the enclosing function, using that function's primary layer |
+| A closure, arrow function, or anonymous class declared at file level | No |
 
 Dependency targets do not have to be scanned class-likes. An unscanned dependency can resolve to a layer through `layerPattern()`. Recorded function calls and constant references, including imported functions and constants, can also break the ruleset when their names match a layer pattern. Their declaration files are not used to resolve path-based dependency layers. Dependencies that resolve to no layer are allowed.
 
@@ -431,14 +432,21 @@ final class Invoice
     }
 }
 
-// Not checked: a named function.
+// Violation, reported for send_invoice().
 function send_invoice(): void
 {
     new Mailer();
 }
 ```
 
-To constrain functions, closures, and anonymous classes on their own, register a rule that receives them. See [Analysing Functions, Closures, And Anonymous Classes](../custom-rules-and-presets/#analysing-functions-closures-and-anonymous-classes).
+A class-like is also checked for the dependencies it inherits from its parents, interfaces, and traits. A named function is checked for its own dependencies only. Its violation names the function:
+
+```text
+ruleset.Domain
+  Function [App\Domain\send_invoice()] in layer [Domain] must not depend on [App\Infrastructure\Mailer] which belongs to layer [Infrastructure]
+```
+
+To constrain closures and anonymous classes on their own, or functions beyond their layer dependencies, register a rule that receives them. See [Analysing Functions, Closures, And Anonymous Classes](../custom-rules-and-presets/#analysing-functions-closures-and-anonymous-classes).
 
 ### Dependencies Named Only In Docblocks
 
@@ -503,6 +511,19 @@ When a specific class-to-class dependency is a known exception, suppress it with
 ```
 
 The first argument is the fully-qualified violating class name. The second argument is one or more dependency FQNs to ignore for that class.
+
+### Skipping Function-Level Violations
+
+`skipFunctionViolation()` does the same for a named function:
+
+```php
+->skipFunctionViolation('App\\Domain\\send_invoice', [
+    'App\\Infrastructure\\Mailer',
+    'App\\Infrastructure\\send_mail',
+])
+```
+
+The first argument is the fully-qualified name of the violating function, without parentheses. The second argument is one or more class, function, or constant FQNs to ignore for that function.
 
 ### Excluding Paths From Ruleset Checks Only
 
@@ -573,7 +594,7 @@ The ruleset allows both directions, so it reports nothing. The two layers still 
 circular.Core  Layers [Core] and [Storefront] depend on each other: [App\Core\Product] uses [App\Storefront\Cart]. Allow with except: ['Core' => 'Storefront']
 ```
 
-The check is off unless `forbidCircularDependencies()` is called, and needs a ruleset to be defined, in the config file or one it imports. Layers that are not keys of the ruleset still take part. It builds a graph of the layers from the same dependencies a ruleset reads, inherited ones included, and [docblock dependencies](#dependencies-named-only-in-docblocks) when they are turned on. Each class counts once for each class-like it depends on.
+The check is off unless `forbidCircularDependencies()` is called, and needs a ruleset to be defined, in the config file or one it imports. Layers that are not keys of the ruleset still take part. It builds a graph of the layers from the same dependencies a ruleset reads, inherited ones included, and [docblock dependencies](#dependencies-named-only-in-docblocks) when they are turned on. Each class counts once for each class-like it depends on. Named functions take no part in this check.
 
 | Circle | Reported |
 |---|---|
