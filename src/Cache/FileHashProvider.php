@@ -9,8 +9,6 @@ use function array_intersect_key;
 use function file_get_contents;
 use function hash;
 use function hash_file;
-use function max;
-use function memory_get_usage;
 use function strlen;
 
 /**
@@ -19,6 +17,8 @@ use function strlen;
  */
 final class FileHashProvider
 {
+    private const READ_BUFFER_SIZE = 65_536;
+
     /** @var array<string, string> */
     private array $hashes = [];
 
@@ -28,17 +28,15 @@ final class FileHashProvider
             return $this->hashes[$file];
         }
 
-        // Use spare space in PHP's allocated heap as the read budget.
-        // Files that fill it fall back to streaming hashing.
-        $bufferSize = max(1, memory_get_usage(true) - memory_get_usage());
-        $contents   = @file_get_contents($file, length: $bufferSize);
+        // Bound the temporary allocation; larger files use streaming hashing.
+        $contents = @file_get_contents($file, length: self::READ_BUFFER_SIZE);
 
         if ($contents === false) {
             return '';
         }
 
         // An empty read may also be a directory; hash_file preserves its failure.
-        $hash = $contents === '' || strlen($contents) === $bufferSize
+        $hash = $contents === '' || strlen($contents) === self::READ_BUFFER_SIZE
             ? @hash_file('xxh128', $file)
             : hash('xxh128', $contents);
 

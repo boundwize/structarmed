@@ -7,15 +7,22 @@ namespace Boundwize\StructArmed\Tests\Cache;
 use Boundwize\StructArmed\Cache\FileHashProvider;
 use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 use function fclose;
+use function file_get_contents;
 use function file_put_contents;
 use function fopen;
 use function fseek;
+use function ftruncate;
 use function fwrite;
 use function hash_file;
-use function memory_get_usage;
+use function proc_close;
+use function proc_open;
+use function stream_get_contents;
+
+use const PHP_BINARY;
 
 #[CoversClass(FileHashProvider::class)]
 final class FileHashProviderTest extends TestCase
@@ -47,11 +54,11 @@ final class FileHashProviderTest extends TestCase
     public function testHashesContentsBeyondReadBuffer(): void
     {
         $file   = $this->makeTemporaryFile('structarmed-file-hash');
-        $offset = memory_get_usage(true);
+        $offset = 65_536;
         $stream = fopen($file, 'w+b');
         $this->assertIsResource($stream);
 
-        // A sparse file exceeds the spare heap without allocating its contents.
+        // A sparse file exceeds the read buffer without allocating its contents.
         fseek($stream, $offset);
         fwrite($stream, 'first');
         fclose($stream);
@@ -69,6 +76,40 @@ final class FileHashProviderTest extends TestCase
 
         $this->assertSame(hash_file('xxh128', $file), $provider->hash($file));
         $this->assertNotSame($originalHash, $provider->hash($file));
+    }
+
+    /** @param positive-int $size */
+    #[DataProvider('largeFileSizes')]
+    public function testHashesWithFragmentedHeap(int $size): void
+    {
+        $file   = $this->makeTemporaryFile('structarmed-fragmented-hash');
+        $stream = fopen($file, 'wb');
+        $this->assertIsResource($stream);
+        $this->assertTrue(ftruncate($stream, $size));
+        fclose($stream);
+
+        $errorFile = $this->makeTemporaryFile('structarmed-fragmented-error');
+        $process   = proc_open([
+            PHP_BINARY,
+            '-d',
+            'memory_limit=128M',
+            __DIR__ . '/../Fixtures/cache/hash_fragmented_heap.php',
+            __DIR__ . '/../../src/Cache/FileHashProvider.php',
+            $file,
+        ], [1 => ['pipe', 'w'], 2 => ['file', $errorFile, 'w']], $pipes);
+        $this->assertIsResource($process);
+        $output = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+
+        $this->assertSame(0, proc_close($process), $output . file_get_contents($errorFile));
+        $this->assertSame(hash_file('xxh128', $file), $output);
+    }
+
+    /** @return iterable<string, array{positive-int}> */
+    public static function largeFileSizes(): iterable
+    {
+        yield '4 MiB' => [4 * 1024 * 1024];
+        yield '64 MiB' => [64 * 1024 * 1024];
     }
 
     public function testMemoisesHashUntilCleared(): void
