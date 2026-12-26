@@ -647,6 +647,143 @@ PHP,
         );
     }
 
+    public function testUnqualifiedAndInheritedFunctionCallsAreReferences(): void
+    {
+        $architecture = Architecture::define()
+            ->layer('A', 'src/A/')
+            ->layer('B', 'src/B/')
+            ->ruleset(['A' => ['B'], 'B' => ['A']])
+            ->forbidCircularDependencies();
+
+        // One namespace in two layers: an unqualified call to a function of
+        // another file is resolved once every file is read.
+        $unqualified = $this->makeTemporaryDirectory('structarmed-circular-functions');
+
+        $this->writeSources($unqualified, [
+            'src/A/functions.php' => [
+                'Shared',
+                <<<'PHP'
+function first(): void
+{
+    second();
+}
+
+PHP,
+            ],
+            'src/A/Caller.php'    => [
+                'Shared',
+                <<<'PHP'
+final class Caller
+{
+    public function call(): void
+    {
+        second();
+    }
+}
+
+PHP,
+            ],
+            'src/B/functions.php' => [
+                'Shared',
+                <<<'PHP'
+function second(): void
+{
+    first();
+    new Caller();
+}
+
+PHP,
+            ],
+        ]);
+
+        $this->assertSame(
+            [
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\Shared\Caller] uses [App\Shared\second()]. Allow with except: ['A' => 'B']",
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\Shared\\first()] uses [App\Shared\second()]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\Shared\second()] uses [App\Shared\Caller]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\Shared\second()] uses [App\Shared\\first()]. Allow with except: ['A' => 'B']",
+            ],
+            $this->violations($unqualified, $architecture)
+        );
+
+        // A class calls what its traits and parents call.
+        $inherited = $this->makeTemporaryDirectory('structarmed-circular-functions');
+
+        $this->writeSources($inherited, [
+            'src/A/SendsMail.php' => [
+                'A',
+                <<<'PHP'
+trait SendsMail
+{
+    public function send(): void
+    {
+        \App\B\send_mail();
+    }
+}
+
+PHP,
+            ],
+            'src/A/Invoice.php'   => [
+                'A',
+                <<<'PHP'
+class Invoice
+{
+    use SendsMail;
+}
+
+PHP,
+            ],
+            'src/A/Reminder.php'  => [
+                'A',
+                <<<'PHP'
+final class Reminder extends Invoice
+{
+    // Reached a second time through Invoice.
+    use SendsMail;
+
+    public function send(): void
+    {
+        \App\B\send_mail();
+    }
+}
+
+PHP,
+            ],
+            'src/B/functions.php' => [
+                'B',
+                <<<'PHP'
+function send_mail(): array
+{
+    return [\App\A\Invoice::class, \App\A\Reminder::class, \App\A\SendsMail::class];
+}
+
+PHP,
+            ],
+        ]);
+
+        $this->assertSame(
+            [
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\A\Invoice] uses [App\B\send_mail()]. Allow with except: ['A' => 'B']",
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\A\Reminder] uses [App\B\send_mail()]. Allow with except: ['A' => 'B']",
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\A\SendsMail] uses [App\B\send_mail()]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\B\send_mail()] uses [App\A\Invoice]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\B\send_mail()] uses [App\A\Reminder]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\B\send_mail()] uses [App\A\SendsMail]. Allow with except: ['A' => 'B']",
+            ],
+            $this->violations($inherited, $architecture)
+        );
+    }
+
     public function testCliResultsFollowTheEffectiveOptionAndBaseline(): void
     {
         $basePath = $this->makeProject();
@@ -930,6 +1067,24 @@ PHP),
         }
 
         return $basePath;
+    }
+
+    /**
+     * @param array<string, array{string, string}> $files Path → namespace below App and body
+     */
+    private function writeSources(string $basePath, array $files): void
+    {
+        file_put_contents($basePath . '/composer.json', '{"autoload":{"psr-4":{"App\\\\":"src/"}}}');
+
+        foreach ($files as $file => [$namespace, $body]) {
+            $path = $basePath . '/' . $file;
+
+            if (! is_dir(dirname($path))) {
+                mkdir(dirname($path), 0777, true);
+            }
+
+            file_put_contents($path, $this->classSource($namespace, $body));
+        }
     }
 
     private function classSource(string $namespace, string $body): string

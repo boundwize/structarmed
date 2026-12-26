@@ -49,6 +49,7 @@ use function array_intersect_key;
 use function array_key_exists;
 use function array_keys;
 use function array_pop;
+use function array_push;
 use function array_unique;
 use function array_values;
 use function count;
@@ -331,7 +332,8 @@ final readonly class Analyser
             );
         }
 
-        // Node rules may query resolved function calls.
+        // Node rules may query resolved function calls. The circular
+        // dependency check reads those of the class and named function nodes.
         if ($nodeRules !== []) {
             $this->resolveFunctionFallbackCalls(
                 [
@@ -340,6 +342,11 @@ final readonly class Analyser
                     $extractionResult->anonymousFunctionNodes,
                     $extractionResult->anonymousClassNodes,
                 ],
+                $extractionResult->functionNodes,
+            );
+        } elseif ($architecture->forbidsCircularDependencies() && $extractionResult->functionNodes !== []) {
+            $this->resolveFunctionFallbackCalls(
+                [$classNodes, $extractionResult->functionNodes],
                 $extractionResult->functionNodes,
             );
         }
@@ -795,7 +802,9 @@ final readonly class Analyser
      * Passes each distinct class or named function → dependency reference
      * between two layers to the detector, from the dependencies the ruleset
      * checks read, inherited ones included. The dependency is a scanned
-     * class-like, or a scanned named function the class or function calls.
+     * class-like, or a scanned named function the class or function calls:
+     * calls are read from the resolved function calls, as an unqualified call
+     * to a function of another file is no recorded dependency.
      *
      * Left out: a reference within a layer or between nodes sharing one, an
      * unscanned dependency, scan-scope layers, a node under a skipped path on
@@ -836,7 +845,15 @@ final readonly class Analyser
         // case-insensitive.
         $calledFunctionNodes = [];
 
+        // Lowercase class-like name → the functions it calls, whatever its
+        // layer: a class inherits the calls of its parents and traits.
+        $classFunctionCallMap = [];
+
         foreach ($rulesetNodes as $rulesetNode) {
+            if ($rulesetNode instanceof ClassNode && $rulesetNode->functionCalls !== []) {
+                $classFunctionCallMap[strtolower($rulesetNode->className)] = $rulesetNode->functionCalls;
+            }
+
             if ($rulesetNode->layer === null || $globalSkipPathMatcher->isSkipped($rulesetNode->file)) {
                 continue;
             }
@@ -881,32 +898,50 @@ final readonly class Analyser
                 $dependencies       = $sourceNode->dependencies;
             }
 
-            foreach ($dependencies as $dependency) {
-                if (isset($skippedDepsForNode[$dependency])) {
+            // Calls to scanned functions. A name may be that of a class the
+            // node uses as well, which the dependencies below tell.
+            $functionCalls = match (true) {
+                $calledFunctionNodes === []       => [],
+                $sourceNode instanceof ClassNode  => $this->functionCallsForClass(
+                    $nodeName,
+                    $classFunctionCallMap,
+                    $classDependencyMaps['inheritanceDependencies']
+                ),
+                default                           => $sourceNode->functionCalls,
+            };
+
+            foreach ($functionCalls as $functionCall) {
+                $calledFunctionNode = $calledFunctionNodes[strtolower($functionCall)] ?? null;
+
+                if ($calledFunctionNode === null) {
                     continue;
                 }
 
-                $calledFunctionNode = $calledFunctionNodes === []
-                    ? null
-                    : $calledFunctionNodes[strtolower($dependency)] ?? null;
+                $calledFunctionName = $calledFunctionNode->functionName;
+                $calledName         = $calledFunctionName . '()';
 
-                // A call to a scanned function. The name may be that of a
-                // class the node uses as well, which is looked at below.
-                if ($calledFunctionNode !== null && in_array($dependency, $sourceNode->functionCalls, true)) {
-                    $calledFunctionName = $calledFunctionNode->functionName;
-                    $calledName         = $calledFunctionName . '()';
+                if (
+                    isset($seen[$calledName])
+                    || isset($skippedDepsForNode[$functionCall])
+                    || isset($skippedDepsForNode[$calledFunctionName])
+                ) {
+                    continue;
+                }
 
-                    if (! isset($seen[$calledName]) && ! isset($skippedDepsForNode[$calledFunctionName])) {
-                        $seen[$calledName] = true;
+                $seen[$calledName] = true;
 
-                        if (array_intersect_key($comparedLayerMap, array_flip($calledFunctionNode->layers)) === []) {
-                            $circularDependencyDetector->addReference(
-                                $sourceNode,
-                                $calledName,
-                                (string) $calledFunctionNode->layer
-                            );
-                        }
-                    }
+                if (array_intersect_key($comparedLayerMap, array_flip($calledFunctionNode->layers)) === []) {
+                    $circularDependencyDetector->addReference(
+                        $sourceNode,
+                        $calledName,
+                        (string) $calledFunctionNode->layer
+                    );
+                }
+            }
+
+            foreach ($dependencies as $dependency) {
+                if (isset($skippedDepsForNode[$dependency])) {
+                    continue;
                 }
 
                 // As in the ruleset checks: a name that differs from a scanned
@@ -952,6 +987,48 @@ final readonly class Analyser
                 $circularDependencyDetector->addReference($sourceNode, $scannedName, $dependencyLayer);
             }
         }
+    }
+
+    /**
+     * The functions a class-like calls, with those of the class-likes it
+     * inherits from. A function called at several levels is listed for each.
+     *
+     * @param array<string, string[]>              $classFunctionCallMap     Keyed by lowercase class-like name
+     * @param array<string, array<string, string>> $inheritanceDependencyMap Keyed by lowercase class-like name
+     * @return string[]
+     */
+    private function functionCallsForClass(
+        string $className,
+        array $classFunctionCallMap,
+        array $inheritanceDependencyMap
+    ): array {
+        $classNameKey = strtolower($className);
+
+        if (($inheritanceDependencyMap[$classNameKey] ?? []) === []) {
+            return $classFunctionCallMap[$classNameKey] ?? [];
+        }
+
+        $functionCalls = [];
+        $classNameKeys = [$classNameKey];
+        $seen          = [];
+
+        while ($classNameKeys !== []) {
+            $classNameKey = array_pop($classNameKeys);
+
+            if (isset($seen[$classNameKey])) {
+                continue;
+            }
+
+            $seen[$classNameKey] = true;
+
+            array_push($functionCalls, ...$classFunctionCallMap[$classNameKey] ?? []);
+
+            foreach ($inheritanceDependencyMap[$classNameKey] ?? [] as $inheritedKey => $inherited) {
+                $classNameKeys[] = $inheritedKey;
+            }
+        }
+
+        return $functionCalls;
     }
 
     /**
