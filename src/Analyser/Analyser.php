@@ -930,7 +930,7 @@ final readonly class Analyser
 
                 $seen[$calledName] = true;
 
-                if (array_intersect_key($comparedLayerMap, array_flip($calledFunctionNode->layers)) === []) {
+                if (array_intersect_key($comparedLayerMap, $functionComparedLayerMaps[$calledFunctionName]) === []) {
                     $circularDependencyDetector->addReference(
                         $sourceNode,
                         $calledName,
