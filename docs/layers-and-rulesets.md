@@ -518,3 +518,130 @@ return Architecture::define()
 ```
 
 This is different from `skipPaths()` and `skipPath()`, which exclude files from all analysis.
+
+## Circular Dependencies
+
+A ruleset blocks a circle between two layers only when it allows one direction and not the other. When it allows both directions, or does not list the layers at all, they can depend on each other unnoticed. `forbidCircularDependencies()` reports those circles. It works on top of `ruleset()`: a config that calls it without a ruleset is rejected with an error.
+
+```php
+return Architecture::define()
+    ->layer('Core',       'src/Core/')
+    ->layer('Storefront', 'src/Storefront/')
+    ->ruleset([
+        'Core'       => ['Storefront'],
+        'Storefront' => ['Core'],
+    ])
+    ->forbidCircularDependencies();
+```
+
+```php
+namespace App\Core;
+
+use App\Storefront\Cart;
+
+final class Product
+{
+    public function __construct(public ?Cart $cart = null)
+    {
+    }
+}
+```
+
+```php
+namespace App\Storefront;
+
+use App\Core\Product;
+
+final class Cart
+{
+    public function add(Product $product): void
+    {
+    }
+}
+
+final class Checkout
+{
+    public function __construct(public Product $product)
+    {
+    }
+}
+```
+
+The ruleset allows both directions, so it reports nothing. The two layers still depend on each other: `Core` uses `Storefront` once, and `Storefront` uses `Core` twice. The circle is reported on the direction with fewer references:
+
+```text
+circular.Core  Layers [Core] and [Storefront] depend on each other: [App\Core\Product] uses [App\Storefront\Cart]. Allow with except: ['Core' => 'Storefront']
+```
+
+The check is off unless `forbidCircularDependencies()` is called, and needs a ruleset to be defined, in the config file or one it imports. Layers that are not keys of the ruleset still take part. It builds a graph of the layers from the same dependencies a ruleset reads, inherited ones included, and [docblock dependencies](#dependencies-named-only-in-docblocks) when they are turned on. Each class counts once for each class-like it depends on.
+
+| Circle | Reported |
+|---|---|
+| Two layers that depend on each other | Always, on the direction with fewer references. With equal counts, on both directions. |
+| A longer loop, such as `A → B → C → A` | On its link with the fewest references, unless it runs through a link that is reported already. Ties go to the layer name that sorts first. |
+
+The direction with fewer references is the cheaper one to remove. Every reported link is set aside before the search goes on, until no circle is left. So removing the reported references leaves the layers free of circles, and a loop that shares a reported link with another circle is not reported a second time.
+
+There is one violation for each class → dependency reference on the reported direction. The rule key is `circular.<Layer>`, with the layer of the reported class. A longer loop names its layers:
+
+```text
+circular.Billing  Layers form a circular dependency [Billing → Shipping → Warehouse → Billing]: [App\Billing\Invoice] uses [App\Shipping\Parcel]. Allow with except: ['Billing' => 'Shipping']
+```
+
+### What Counts As A Reference
+
+Each class is counted in its primary layer. A reference is left out when:
+
+- both classes are in the same layer, or share any layer, as with nested and overlapping layers
+- the dependency is not a scanned class-like, or is in no layer
+- either class is only in a scan-scope layer (`Source` or `Source[...]`)
+- either class is under a path excluded by `skipPath()` or `skipPaths()`
+- it is listed in [`skipClassViolation()`](#skipping-class-level-violations)
+
+`skipPathsForRuleset()` applies to ruleset checks only and does not change this check.
+
+### Allowing A Circle
+
+Each violation ends with the `except` entry that allows it, keyed by the layer name that sorts first so that the entries of one layer can share a key. `except` maps a layer to the layers it may form a circle with. Either layer of a pair can be the key. All references between the two layers are then ignored, which also opens any longer loop that runs through them:
+
+```php
+->forbidCircularDependencies(except: [
+    'Analyser' => ['Cache', 'Rule'],
+    'Core'     => 'Preset',
+])
+```
+
+A pair that `ruleset()` allows in both directions is still reported. `except` is the way to accept it. An entry that is not a layer name mapped to one or more other layer names throws `InvalidArgumentException`.
+
+The `except` of the last `forbidCircularDependencies()` call replaces that of an earlier one, also across [imported config files](../configuration/#importing-config-files).
+
+Single references can also be accepted with `skipClassViolation()` or a [baseline](../baselines/).
+
+A baseline only filters the listed violations from the report. A loop added later is still reported, unless it runs through a link the baseline already holds.
+
+### Turning The Check Off Again
+
+`allowCircularDependencies()` turns the check off. Of the two methods, the last call wins, so a config can override what a file it [imports](../configuration/#importing-config-files) has set up:
+
+```php
+// shared/structarmed.php
+return static function (Architecture $architecture): void {
+    $architecture
+        ->ruleset([
+            'Core'       => ['Storefront'],
+            'Storefront' => ['Core'],
+        ])
+        ->forbidCircularDependencies();
+};
+```
+
+```php
+// structarmed.php
+return Architecture::define()
+    ->import(__DIR__ . '/shared/structarmed.php')
+    ->allowCircularDependencies();
+```
+
+### Analysing Only Some Paths
+
+The graph holds only the classes of the current run. When analysing a subset of paths, a circle can be missed because one of its directions was not scanned, and the direction with fewer references can change. Run the check on the whole project.
