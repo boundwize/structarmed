@@ -9,8 +9,13 @@ use Boundwize\StructArmed\Tests\Support\TemporaryDirectoryCleanupTrait;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
+use function fclose;
 use function file_put_contents;
+use function fopen;
+use function fseek;
+use function fwrite;
 use function hash_file;
+use function memory_get_usage;
 
 #[CoversClass(FileHashProvider::class)]
 final class FileHashProviderTest extends TestCase
@@ -23,6 +28,47 @@ final class FileHashProviderTest extends TestCase
         file_put_contents($file, '<?php echo "original";');
 
         $this->assertSame(hash_file('xxh128', $file), (new FileHashProvider())->hash($file));
+    }
+
+    public function testHashesEmptyFile(): void
+    {
+        $file = $this->makeTemporaryFile('structarmed-file-hash');
+
+        $this->assertSame(hash_file('xxh128', $file), (new FileHashProvider())->hash($file));
+    }
+
+    public function testRejectsDirectory(): void
+    {
+        $directory = $this->makeTemporaryDirectory('structarmed-file-hash');
+
+        $this->assertSame('', (new FileHashProvider())->hash($directory));
+    }
+
+    public function testHashesContentsBeyondReadBuffer(): void
+    {
+        $file   = $this->makeTemporaryFile('structarmed-file-hash');
+        $offset = memory_get_usage(true);
+        $stream = fopen($file, 'w+b');
+        $this->assertIsResource($stream);
+
+        // A sparse file exceeds the spare heap without allocating its contents.
+        fseek($stream, $offset);
+        fwrite($stream, 'first');
+        fclose($stream);
+
+        $provider     = new FileHashProvider();
+        $originalHash = $provider->hash($file);
+        $this->assertSame(hash_file('xxh128', $file), $originalHash);
+
+        $stream = fopen($file, 'r+b');
+        $this->assertIsResource($stream);
+        fseek($stream, $offset);
+        fwrite($stream, 'other');
+        fclose($stream);
+        $provider->clear();
+
+        $this->assertSame(hash_file('xxh128', $file), $provider->hash($file));
+        $this->assertNotSame($originalHash, $provider->hash($file));
     }
 
     public function testMemoisesHashUntilCleared(): void
