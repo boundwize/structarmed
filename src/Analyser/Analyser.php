@@ -535,11 +535,13 @@ final readonly class Analyser
                 $dependencies       = $rulesetNode->dependencies;
             }
 
+            // Nearly every dependency is a memoised one, so the node's layer
+            // is looked up once here rather than per dependency.
+            $allowedDependencies[$rulesetNode->layer] ??= [];
+            $allowedLayerDependencies                   = &$allowedDependencies[$rulesetNode->layer];
+
             foreach ($dependencies as $dependency) {
-                if (
-                    isset($skippedDepsForNode[$dependency])
-                    || isset($allowedDependencies[$rulesetNode->layer][$dependency])
-                ) {
+                if (isset($skippedDepsForNode[$dependency]) || isset($allowedLayerDependencies[$dependency])) {
                     continue;
                 }
 
@@ -577,7 +579,7 @@ final readonly class Analyser
                 // therefore need not contain the primary layer.
                 if ($primaryLayer === $rulesetNode->layer) {
                     if ($isMemoised) {
-                        $allowedDependencies[$rulesetNode->layer][$dependency] = true;
+                        $allowedLayerDependencies[$dependency] = true;
                     }
 
                     continue;
@@ -626,7 +628,7 @@ final readonly class Analyser
 
                 if ($isAllowed) {
                     if ($isMemoised) {
-                        $allowedDependencies[$rulesetNode->layer][$dependency] = true;
+                        $allowedLayerDependencies[$dependency] = true;
                     }
 
                     continue;
@@ -833,7 +835,7 @@ final readonly class Analyser
      * @param ClassDependencyMaps                 $classDependencyMaps
      * @param array<string, string>               $nonClassLayeredClassNames
      * @param array<string, true>                 $scanScopeLayerMap
-     * @param array<string, list<string>>         $resolvedInheritedDependencies
+     * @param array<string, array<string, string>> $resolvedInheritedDependencies
      * @param array<int, array<string, true>>     $fallbackOnlyCalls See resolveFunctionFallbackCalls()
      */
     private function collectLayerReferences(
@@ -1361,7 +1363,7 @@ final readonly class Analyser
     /**
      * @param array<string, list<string>>          $dependencyMap            Keyed by lowercase class-like name
      * @param array<string, array<string, string>> $inheritanceDependencyMap Keyed by lowercase class-like name
-     * @param array<string, list<string>>          $resolvedInheritedDependencies
+     * @param array<string, array<string, string>> $resolvedInheritedDependencies
      * @return list<string>
      */
     private function dependenciesForClass(
@@ -1374,8 +1376,9 @@ final readonly class Analyser
         $dependencies = $dependencyMap[$classNameKey] ?? [];
         $inherited    = $inheritanceDependencyMap[$classNameKey] ?? [];
 
+        // The collector lists each dependency of a class-like once.
         if ($inherited === []) {
-            return array_values(array_unique($dependencies));
+            return $dependencies;
         }
 
         // Deduplicate while merging shared ancestors, retaining first-seen
@@ -1394,28 +1397,26 @@ final readonly class Analyser
                 $cycleDetected
             );
 
-            $dependencies[$dependency] = $dependency;
-
-            foreach ($resolved as $resolvedDependency) {
-                $dependencies[$resolvedDependency] = $resolvedDependency;
-            }
+            $dependencies[$dependency] ??= $dependency;
+            $dependencies               += $resolved;
         }
 
         return array_values($dependencies);
     }
 
     /**
-     * Returns the dependencies the inheritance target brings in, without the
-     * target itself: each caller adds the target in the spelling it was
-     * written with, so the cached list is shared as is.
+     * Returns the dependencies the inheritance target brings in, keyed by
+     * themselves so each caller merges them with one array union, and without
+     * the target itself: each caller adds the target in the spelling it was
+     * written with, so the cached map is shared as is.
      *
      * `$dependencyKey` is the lowercase lookup key of the inheritance target.
      *
      * @param array<string, list<string>>          $dependencyMap            Keyed by lowercase class-like name
      * @param array<string, array<string, string>> $inheritanceDependencyMap Keyed by lowercase class-like name
-     * @param array<string, list<string>>          $resolvedInheritedDependencies
+     * @param array<string, array<string, string>> $resolvedInheritedDependencies
      * @param array<string, true>                  $seen
-     * @return list<string>
+     * @return array<string, string>
      */
     private function dependenciesForInheritanceDependency(
         string $dependencyKey,
@@ -1453,18 +1454,13 @@ final readonly class Analyser
                 $childHasCycle
             );
 
-            $resolvedDependencies[$inheritedDependency] = $inheritedDependency;
-
-            foreach ($resolved as $resolvedDependency) {
-                $resolvedDependencies[$resolvedDependency] = $resolvedDependency;
-            }
+            $resolvedDependencies[$inheritedDependency] ??= $inheritedDependency;
+            $resolvedDependencies                        += $resolved;
 
             $hasCycle = $hasCycle || $childHasCycle;
         }
 
         unset($seen[$dependencyKey]);
-
-        $resolvedDependencies = array_values($resolvedDependencies);
 
         if (! $hasCycle) {
             $resolvedInheritedDependencies[$dependencyKey] = $resolvedDependencies;
