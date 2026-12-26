@@ -47,7 +47,8 @@ final class PathCanonicalisationTest extends TestCase
 
     public function testCanonicalPathIsNormalisedAndRemembered(): void
     {
-        $directory = sys_get_temp_dir() . '/structarmed-path-' . bin2hex(random_bytes(6));
+        // Windows gives the temporary directory with backslashes, which normalisation replaces
+        $directory = Path::normalise(sys_get_temp_dir()) . '/structarmed-path-' . bin2hex(random_bytes(6));
         $path      = $directory . '/./kept.php';
 
         mkdir($directory);
