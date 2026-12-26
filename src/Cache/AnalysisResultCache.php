@@ -67,7 +67,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 35;
+    public const FORMAT_VERSION = 36;
 
     private readonly string $cacheDirectory;
 
@@ -749,8 +749,8 @@ final class AnalysisResultCache
         ];
 
         // Left out when empty, as the lists of the body are.
-        if ($functionNode->nonClassDependencies !== []) {
-            $node['nonClassDependencies'] = $functionNode->nonClassDependencies;
+        if ($functionNode->classDependencies !== []) {
+            $node['classDependencies'] = $functionNode->classDependencies;
         }
 
         return $node + $this->functionLikeBodyToArray(
@@ -851,9 +851,9 @@ final class AnalysisResultCache
             $isConditional = $rawNode['isConditional'] ?? null;
             $body          = $this->functionLikeBodyFromArray($rawNode, $file);
 
-            $nonClassDependencies = $rawNode['nonClassDependencies'] ?? [];
+            $classDependencies = $rawNode['classDependencies'] ?? [];
 
-            if (! $this->isStringArray($attributes) || ! $this->isStringArray($nonClassDependencies)) {
+            if (! $this->isStringArray($attributes) || ! $this->isStringArray($classDependencies)) {
                 return null;
             }
 
@@ -878,7 +878,7 @@ final class AnalysisResultCache
                 isConditional:        $isConditional,
                 attributes: array_values($attributes),
                 nestingDepth:         $body['nestingDepth'],
-                nonClassDependencies: array_values($nonClassDependencies),
+                classDependencies:    array_values($classDependencies),
             );
         }
 
