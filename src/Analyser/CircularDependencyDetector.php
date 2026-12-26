@@ -42,6 +42,12 @@ use const SORT_STRING;
 final class CircularDependencyDetector
 {
     /**
+     * Loops are searched once the reported direction of every pair is set
+     * aside, which leaves none of two layers.
+     */
+    private const LAYERS_IN_SHORTEST_LOOP = 3;
+
+    /**
      * Source layer → target layer → the references between them.
      *
      * @var array<string, array<string, list<array{ClassNode, string}>>>
@@ -308,6 +314,12 @@ final class CircularDependencyDetector
 
             if ($loop !== [] && ($shortest === [] || count($loop) < count($shortest))) {
                 $shortest = $loop;
+            }
+
+            // No later layer can start a shorter loop, and one of the same
+            // length would sort after this one.
+            if (count($shortest) === self::LAYERS_IN_SHORTEST_LOOP) {
+                break;
             }
         }
 

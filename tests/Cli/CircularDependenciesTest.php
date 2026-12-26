@@ -26,6 +26,7 @@ use ReflectionClass;
 use function array_map;
 use function chdir;
 use function dirname;
+use function file_get_contents;
 use function file_put_contents;
 use function getcwd;
 use function getenv;
@@ -78,9 +79,11 @@ final class CircularDependenciesTest extends TestCase
         . " [App\Storefront\ExpressCheckout] uses [App\Core\Product]."
         . " Allow with except: ['Core' => 'Storefront']";
 
-    private const LOOP = 'circular.Billing: Layers form a circular dependency'
+    private const LOOP_MESSAGE = 'Layers form a circular dependency'
         . ' [Billing → Shipping → Warehouse → Billing]: [App\Billing\Invoice] uses [App\Shipping\Parcel].'
         . " Allow with except: ['Billing' => 'Shipping']";
+
+    private const LOOP = 'circular.Billing: ' . self::LOOP_MESSAGE;
 
     private const CLASS_TEMPLATE = <<<'PHP'
 <?php
@@ -449,21 +452,31 @@ PHP));
             unlink($enabled);
         }
 
-        // A baseline holds a circular dependency violation like any other.
-        file_put_contents($basePath . '/circular.php', sprintf(
-            self::IMPORTED_CONFIG,
-            '$architecture->forbidCircularDependencies();'
-        ));
+        // A baseline holds a circular dependency violation like any other,
+        // and a loop that is added afterwards is still reported.
+        $shelf       = $basePath . '/src/Warehouse/Shelf.php';
+        $shelfSource = (string) file_get_contents($shelf);
+        $layers      = "\$architecture->layer('Billing', 'src/Billing/')->layer('Shipping', 'src/Shipping/')"
+            . "->layer('Warehouse', 'src/Warehouse/')->forbidCircularDependencies()";
+
+        // Without Shelf, nothing leads from Warehouse back to Billing.
+        unlink($shelf);
+        file_put_contents($basePath . '/circular.php', sprintf(self::IMPORTED_CONFIG, $layers . ';'));
 
         $this->assertSame($reported, $this->analyse($basePath));
 
         $this->analyse($basePath, ['--generate-baseline=' . $basePath . '/baseline.php']);
         file_put_contents($basePath . '/circular.php', sprintf(
             self::IMPORTED_CONFIG,
-            '$architecture->forbidCircularDependencies()->baseline(__DIR__ . \'/baseline.php\');'
+            $layers . "->baseline(__DIR__ . '/baseline.php');"
         ));
 
         $this->assertSame([], $this->analyse($basePath));
+
+        file_put_contents($shelf, $shelfSource);
+
+        $this->assertSame([self::LOOP_MESSAGE], $this->analyse($basePath));
+        $this->assertSame([self::LOOP_MESSAGE], $this->analyse($basePath, ['--no-cache', '--disable-parallel']));
     }
 
     public function testPhpUnitExtensionResultsFollowTheEffectiveOption(): void
@@ -716,7 +729,7 @@ PHP),
         );
         $output = (string) ob_get_clean();
 
-        preg_match_all('/Layers \[[^\n]+\]/', $output, $matches);
+        preg_match_all('/Layers (?:\[|form )[^\n]+\]/', $output, $matches);
 
         $violations = $matches[0];
 
