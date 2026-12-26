@@ -73,7 +73,9 @@ final readonly class PhpFileCollector
                 continue;
             }
 
-            if ($skipPathMatcher->isSkipped($path, $isCanonical)) {
+            $normalisedPath = Path::normalise($path, canonicalise: ! $isCanonical);
+
+            if ($skipPathMatcher->isSkippedNormalised($normalisedPath)) {
                 continue;
             }
 
@@ -83,7 +85,7 @@ final readonly class PhpFileCollector
                 continue;
             }
 
-            $files[] = $isCanonical ? Path::normaliseCanonical($path) : Path::normalise($path, canonicalise: true);
+            $files[] = $normalisedPath;
         }
     }
 }

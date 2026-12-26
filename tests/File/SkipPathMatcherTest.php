@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Tests\File;
 
 use Boundwize\StructArmed\File\SkipPathMatcher;
+use Boundwize\StructArmed\Util\Path;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
@@ -160,12 +161,18 @@ final class SkipPathMatcherTest extends TestCase
             // a trailing slash compiles a separate instance, so neither side reads the other's memoised decision
             $canonicalMatcher      = SkipPathMatcher::compile($basePath, $skipPaths);
             $canonicalisingMatcher = SkipPathMatcher::compile($basePath . '/', $skipPaths);
+            $normalisedMatcher     = SkipPathMatcher::compile($basePath . '//', $skipPaths);
             $this->assertNotSame($canonicalMatcher, $canonicalisingMatcher);
 
             foreach ($paths as $path) {
                 $this->assertSame(
                     $canonicalisingMatcher->isSkipped($path),
                     $canonicalMatcher->isSkipped($path, isCanonical: true),
+                    $path
+                );
+                $this->assertSame(
+                    $canonicalisingMatcher->isSkipped($path),
+                    $normalisedMatcher->isSkippedNormalised(Path::normalise($path)),
                     $path
                 );
             }
@@ -175,6 +182,7 @@ final class SkipPathMatcherTest extends TestCase
         $this->assertTrue($skipPathMatcher->isSkipped('C:\\project\\src\\Foo.php', isCanonical: true));
         $this->assertFalse($skipPathMatcher->isSkipped('C:\\project\\src-extra\\Foo.php', isCanonical: true));
         $this->assertFalse(SkipPathMatcher::compile('/project', [])->isSkipped('/project/src', isCanonical: true));
+        $this->assertFalse(SkipPathMatcher::compile('/project', [])->isSkippedNormalised('/project/src'));
     }
 
     /**

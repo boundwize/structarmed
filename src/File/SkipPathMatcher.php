@@ -152,6 +152,20 @@ final class SkipPathMatcher
         );
     }
 
+    /**
+     * Match a path that the caller has already canonicalised and normalised.
+     *
+     * @internal
+     */
+    public function isSkippedNormalised(string $path): bool
+    {
+        if (! $this->hasMatchers) {
+            return false;
+        }
+
+        return $this->results[$path] ??= $this->computeIsSkipped($path);
+    }
+
     private function computeIsSkipped(string $normalisedPath): bool
     {
         $pathWithSlash = $normalisedPath . '/';

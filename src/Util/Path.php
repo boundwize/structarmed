@@ -32,7 +32,19 @@ final class Path
     public static function normalise(string $path, bool $canonicalise = false): string
     {
         if ($canonicalise) {
-            return self::$normalisedPaths[$path] ??= self::normalise(realpath($path) ?: $path);
+            if (isset(self::$normalisedPaths[$path])) {
+                return self::$normalisedPaths[$path];
+            }
+
+            $normalisedPath = self::normalise(realpath($path) ?: $path);
+
+            // Reuse the input string when it is already normalised, so the cache
+            // does not retain a second copy of every collected file path.
+            if ($normalisedPath === $path) {
+                $normalisedPath = $path;
+            }
+
+            return self::$normalisedPaths[$path] = $normalisedPath;
         }
 
         $isUnc = str_starts_with($path, '\\\\') || str_starts_with($path, '//');
@@ -55,17 +67,6 @@ final class Path
         }
 
         return rtrim($path, '/');
-    }
-
-    /**
-     * Normalise a path the caller guarantees is already canonical, and remember it,
-     * so a later canonicalising normalise() of the same path needs no realpath().
-     *
-     * @internal
-     */
-    public static function normaliseCanonical(string $path): string
-    {
-        return self::$normalisedPaths[$path] ??= self::normalise($path);
     }
 
     public static function resolve(string $path, string $basePath): string

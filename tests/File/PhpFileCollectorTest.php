@@ -191,6 +191,27 @@ final class PhpFileCollectorTest extends TestCase
         (new PhpFileCollector())->collect($basePath . '/missing', SkipPathMatcher::compile($basePath, []));
     }
 
+    public function testNormalisationDoesNotChangeTheDirectoryBeingTraversed(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('Backslashes are directory separators on Windows.');
+        }
+
+        $basePath = $this->makeTemporaryDirectory('structarmed-collector-backslash');
+        $this->createFile($basePath . '/src/Odd\\Directory/Kept.php');
+        $this->createFile($basePath . '/src/Odd\\Directory/Skipped.php');
+
+        $collected = (new PhpFileCollector())->collect(
+            $basePath . '/src',
+            SkipPathMatcher::compile($basePath, ['src/Odd/Directory/Skipped.php'])
+        );
+
+        $this->assertSame(
+            [Path::normalise($basePath . '/src/Odd\\Directory/Kept.php', canonicalise: true)],
+            $collected
+        );
+    }
+
     public function testCollectsEmptyFiles(): void
     {
         $basePath = $this->makeTemporaryDirectory('structarmed-collector-empty');
