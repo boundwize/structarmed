@@ -827,7 +827,8 @@ class Caller
 {
     public function call(): int
     {
-        return STRLEN('caller');
+        // The native call stays a call of the class.
+        return STRLEN('caller') + \count([]);
     }
 }
 
