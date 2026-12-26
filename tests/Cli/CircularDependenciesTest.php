@@ -422,6 +422,92 @@ PHP));
         );
     }
 
+    public function testNamedFunctionsCountAsReferences(): void
+    {
+        $basePath = $this->makeProject();
+
+        file_put_contents($basePath . '/src/Core/functions.php', $this->classSource('Core', <<<'PHP'
+use App\Storefront\Cart;
+use App\Storefront\ExpressCheckout;
+
+// The second spelling of Cart is the same class, counted once, and a call to
+// a function named like the class Checkout is not that class.
+function make_cart(?\app\storefront\cart $same = null, ?ExpressCheckout $expressCheckout = null): Cart
+{
+    \App\Storefront\checkout();
+
+    return new Cart();
+}
+
+PHP));
+        // In no layer but the scan scope.
+        file_put_contents($basePath . '/src/Other/functions.php', $this->classSource('Other', <<<'PHP'
+use App\Core\Registry;
+
+function make_registry(): Registry
+{
+    return new Registry();
+}
+
+PHP));
+
+        $makeCart        = 'circular.Core: Layers [Core] and [Storefront] depend on each other:'
+            . ' [App\Core\make_cart()] uses [App\Storefront\Cart].'
+            . " Allow with except: ['Core' => 'Storefront']";
+        $makeCartExpress = 'circular.Core: Layers [Core] and [Storefront] depend on each other:'
+            . ' [App\Core\make_cart()] uses [App\Storefront\ExpressCheckout].'
+            . " Allow with except: ['Core' => 'Storefront']";
+
+        // The function brings Core to the three references of Storefront.
+        $this->assertSame(
+            [
+                self::CORE_PRODUCT,
+                $makeCart,
+                $makeCartExpress,
+                self::STOREFRONT_CART,
+                self::STOREFRONT_CHECKOUT,
+                self::STOREFRONT_EXPRESS,
+            ],
+            $this->violations($basePath, $this->architecture()->forbidCircularDependencies())
+        );
+
+        $this->assertSame(
+            [self::CORE_PRODUCT, $makeCart],
+            $this->violations(
+                $basePath,
+                $this->architecture()
+                    ->skipFunctionViolation('App\Core\make_cart', 'App\Storefront\ExpressCheckout')
+                    ->forbidCircularDependencies()
+            )
+        );
+        $this->assertSame(
+            [self::CORE_PRODUCT],
+            $this->violations(
+                $basePath,
+                $this->architecture()
+                    ->skipFunctionViolation(
+                        'App\Core\make_cart',
+                        ['App\Storefront\Cart', 'App\Storefront\ExpressCheckout']
+                    )
+                    ->forbidCircularDependencies()
+            )
+        );
+        $this->assertSame(
+            [self::CORE_PRODUCT],
+            $this->violations(
+                $basePath,
+                $this->architecture()->skipPath('src/Core/functions.php')->forbidCircularDependencies()
+            )
+        );
+        $this->assertSame(
+            [],
+            $this->violations(
+                $basePath,
+                $this->architecture()->forbidCircularDependencies(['Core' => 'Storefront'])
+            )
+        );
+    }
+
     public function testCliResultsFollowTheEffectiveOptionAndBaseline(): void
     {
         $basePath = $this->makeProject();

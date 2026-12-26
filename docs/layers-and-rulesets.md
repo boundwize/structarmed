@@ -594,7 +594,7 @@ The ruleset allows both directions, so it reports nothing. The two layers still 
 circular.Core  Layers [Core] and [Storefront] depend on each other: [App\Core\Product] uses [App\Storefront\Cart]. Allow with except: ['Core' => 'Storefront']
 ```
 
-The check is off unless `forbidCircularDependencies()` is called, and needs a ruleset to be defined, in the config file or one it imports. Layers that are not keys of the ruleset still take part. It builds a graph of the layers from the same dependencies a ruleset reads, inherited ones included, and [docblock dependencies](#dependencies-named-only-in-docblocks) when they are turned on. Each class counts once for each class-like it depends on. Named functions take no part in this check.
+The check is off unless `forbidCircularDependencies()` is called, and needs a ruleset to be defined, in the config file or one it imports. Layers that are not keys of the ruleset still take part. It builds a graph of the layers from the same dependencies a ruleset reads, inherited ones included, and [docblock dependencies](#dependencies-named-only-in-docblocks) when they are turned on. Each class and each named function counts once for each class-like it depends on. A named function is only ever the using end of a reference: a call to it is no dependency on its layer.
 
 | Circle | Reported |
 |---|---|
@@ -603,7 +603,7 @@ The check is off unless `forbidCircularDependencies()` is called, and needs a ru
 
 The direction with fewer references is the cheaper one to remove. Every reported link is set aside before the search goes on, until no circle is left. So removing the reported references leaves the layers free of circles, and a loop that shares a reported link with another circle is not reported a second time.
 
-There is one violation for each class → dependency reference on the reported direction. The rule key is `circular.<Layer>`, with the layer of the reported class. A longer loop names its layers:
+There is one violation for each class or named function → dependency reference on the reported direction. The rule key is `circular.<Layer>`, with the layer of the reported class or function. A named function is written with parentheses, as in `[App\Core\make_cart()] uses [App\Storefront\Cart]`. A longer loop names its layers:
 
 ```text
 circular.Billing  Layers form a circular dependency [Billing → Shipping → Warehouse → Billing]: [App\Billing\Invoice] uses [App\Shipping\Parcel]. Allow with except: ['Billing' => 'Shipping']
@@ -611,13 +611,13 @@ circular.Billing  Layers form a circular dependency [Billing → Shipping → Wa
 
 ### What Counts As A Reference
 
-Each class is counted in its primary layer. A reference is left out when:
+Each class and named function is counted in its primary layer. A reference is left out when:
 
-- both classes are in the same layer, or share any layer, as with nested and overlapping layers
+- both ends are in the same layer, or share any layer, as with nested and overlapping layers
 - the dependency is not a scanned class-like, or is in no layer
-- either class is only in a scan-scope layer (`Source` or `Source[...]`)
-- either class is under a path excluded by `skipPath()` or `skipPaths()`
-- it is listed in [`skipClassViolation()`](#skipping-class-level-violations)
+- either end is only in a scan-scope layer (`Source` or `Source[...]`)
+- either end is under a path excluded by `skipPath()` or `skipPaths()`
+- it is listed in [`skipClassViolation()`](#skipping-class-level-violations) or [`skipFunctionViolation()`](#skipping-function-level-violations)
 
 `skipPathsForRuleset()` applies to ruleset checks only and does not change this check.
 
@@ -636,7 +636,7 @@ A pair that `ruleset()` allows in both directions is still reported. `except` is
 
 The `except` of the last `forbidCircularDependencies()` call replaces that of an earlier one, also across [imported config files](../configuration/#importing-config-files).
 
-Single references can also be accepted with `skipClassViolation()` or a [baseline](../baselines/).
+Single references can also be accepted with `skipClassViolation()`, `skipFunctionViolation()` or a [baseline](../baselines/).
 
 A baseline only filters the listed violations from the report. A loop added later is still reported, unless it runs through a link the baseline already holds.
 
