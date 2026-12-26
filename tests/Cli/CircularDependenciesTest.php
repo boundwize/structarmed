@@ -784,6 +784,213 @@ PHP,
         );
     }
 
+    public function testNativeFunctionShadowsAreNoReferences(): void
+    {
+        $architecture = Architecture::define()
+            ->layer('A', 'src/A/')
+            ->layer('B', 'src/B/')
+            ->ruleset(['A' => ['B'], 'B' => ['A']])
+            ->forbidCircularDependencies();
+
+        $shadow = [
+            'Shared',
+            <<<'PHP'
+function strlen(string $string): int
+{
+    first();
+
+    return (new Caller())->call();
+}
+
+PHP,
+        ];
+
+        // One namespace in two layers: strlen() only reaches App\Shared\strlen()
+        // where its file is loaded, as a test mock is.
+        $shadowed = $this->makeTemporaryDirectory('structarmed-circular-shadows');
+
+        $this->writeSources($shadowed, [
+            'src/A/functions.php' => [
+                'Shared',
+                <<<'PHP'
+function first(): int
+{
+    return strlen('first');
+}
+
+PHP,
+            ],
+            'src/A/Caller.php'    => [
+                'Shared',
+                <<<'PHP'
+class Caller
+{
+    public function call(): int
+    {
+        return STRLEN('caller');
+    }
+}
+
+PHP,
+            ],
+            // The inherited call is no reference either.
+            'src/A/Child.php'     => [
+                'Shared',
+                <<<'PHP'
+final class Child extends Caller
+{
+}
+
+PHP,
+            ],
+            'src/B/functions.php' => $shadow,
+        ]);
+
+        $this->assertSame([], $this->violations($shadowed, $architecture));
+
+        // An imported or fully qualified call names the function, whatever
+        // else the caller calls.
+        $explicit = $this->makeTemporaryDirectory('structarmed-circular-shadows');
+
+        $this->writeSources($explicit, [
+            'src/A/functions.php' => [
+                'Shared',
+                <<<'PHP'
+use function App\Shared\strlen;
+
+function first(): int
+{
+    return strlen('first');
+}
+
+PHP,
+            ],
+            'src/A/Caller.php'    => [
+                'Shared',
+                <<<'PHP'
+final class Caller
+{
+    public function call(): int
+    {
+        return strlen('caller') + \App\Shared\strlen('caller');
+    }
+}
+
+PHP,
+            ],
+            'src/B/functions.php' => $shadow,
+        ]);
+
+        $this->assertSame(
+            [
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\Shared\Caller] uses [App\Shared\strlen()]. Allow with except: ['A' => 'B']",
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\Shared\\first()] uses [App\Shared\strlen()]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\Shared\strlen()] uses [App\Shared\Caller]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\Shared\strlen()] uses [App\Shared\\first()]. Allow with except: ['A' => 'B']",
+            ],
+            $this->violations($explicit, $architecture)
+        );
+
+        // A function declared in the calling file is the one called.
+        $sameFile = $this->makeTemporaryDirectory('structarmed-circular-shadows');
+
+        $this->writeSources($sameFile, [
+            'src/functions.php' => [
+                'Shared',
+                <<<'PHP'
+function strlen(string $string): int
+{
+    return measure();
+}
+
+function measure(): int
+{
+    return strlen('measure');
+}
+
+PHP,
+            ],
+        ]);
+
+        $this->assertSame(
+            [
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\Shared\measure()] uses [App\Shared\strlen()]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\Shared\strlen()] uses [App\Shared\measure()]. Allow with except: ['A' => 'B']",
+            ],
+            $this->violations(
+                $sameFile,
+                Architecture::define()
+                    ->layerPattern('A', '/\\\\measure$/')
+                    ->layerPattern('B', '/\\\\strlen$/')
+                    ->ruleset(['A' => ['B'], 'B' => ['A']])
+                    ->forbidCircularDependencies()
+            )
+        );
+
+        // A production call the mock of a test replaces: the test uses the
+        // production class, which does not use the test.
+        $mocked = $this->makeTemporaryDirectory('structarmed-circular-shadows');
+
+        $this->writeSources($mocked, [
+            'src/Analyser/Parallel/Extractor.php'       => [
+                'Analyser\Parallel',
+                <<<'PHP'
+final class Extractor
+{
+    public function extract(): bool
+    {
+        return proc_open('php', [], $pipes) !== false;
+    }
+}
+
+PHP,
+            ],
+            'tests/Analyser/Parallel/MockFunctions.php' => [
+                'Analyser\Parallel',
+                <<<'PHP'
+function proc_open(string $command, array $descriptorSpec, mixed &$pipes): mixed
+{
+    return $GLOBALS['mock_proc_open'] ? false : \proc_open($command, $descriptorSpec, $pipes);
+}
+
+PHP,
+            ],
+            'tests/Analyser/Parallel/ExtractorTest.php' => [
+                'Tests\Analyser\Parallel',
+                <<<'PHP'
+use App\Analyser\Parallel\Extractor;
+
+final class ExtractorTest
+{
+    public function testExtract(): bool
+    {
+        return (new Extractor())->extract();
+    }
+}
+
+PHP,
+            ],
+        ]);
+
+        $this->assertSame(
+            [],
+            $this->violations(
+                $mocked,
+                Architecture::define()
+                    ->layer('Analyser', 'src/Analyser/')
+                    ->layer('Tests', 'tests/')
+                    ->ruleset(['Analyser' => ['Tests'], 'Tests' => ['Analyser']])
+                    ->forbidCircularDependencies()
+            )
+        );
+    }
+
     public function testCliResultsFollowTheEffectiveOptionAndBaseline(): void
     {
         $basePath = $this->makeProject();
