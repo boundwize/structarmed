@@ -593,12 +593,12 @@ final class ArchitectureTest extends TestCase
     public function testSkipFunctionViolationAccumulatesAcrossCalls(): void
     {
         $architecture = Architecture::define()
-            ->skipFunctionViolation('App\\foo', 'App\\Bar')
-            ->skipFunctionViolation('App\\foo', ['App\\Baz', 'App\\qux'])
+            ->skipFunctionViolation('App\\helper', 'App\\Bar')
+            ->skipFunctionViolation('App\\helper', ['App\\Baz', 'App\\qux'])
             ->skipFunctionViolation('App\\bar', 'App\\Bar');
 
         $this->assertSame(
-            ['App\\foo' => ['App\\Bar', 'App\\Baz', 'App\\qux'], 'App\\bar' => ['App\\Bar']],
+            ['App\\helper' => ['App\\Bar', 'App\\Baz', 'App\\qux'], 'App\\bar' => ['App\\Bar']],
             $architecture->getFunctionViolationSkips()
         );
     }
