@@ -18,7 +18,7 @@ use function strlen;
  *   'Domain' → 'src/Domain/'
  *   A file at 'src/Domain/Entities/Order.php' resolves to 'Domain'
  */
-final readonly class NamespaceLayerResolver implements LayerResolverInterface
+final readonly class PathLayerResolver implements LayerResolverInterface
 {
     /**
      * Layer paths stored with a trailing '/' so a single str_starts_with()
@@ -49,7 +49,7 @@ final readonly class NamespaceLayerResolver implements LayerResolverInterface
         $this->normalisedLayerExcludePaths = $this->normalisePaths($layerExcludePaths, $basePath);
     }
 
-    public function resolve(string $className, string $filePath): ?string
+    public function resolve(string $name, string $filePath): ?string
     {
         $pathWithSlash = Path::normalise($filePath, canonicalise: true) . '/';
         $matchedLayer  = null;
@@ -91,7 +91,7 @@ final readonly class NamespaceLayerResolver implements LayerResolverInterface
     /**
      * @return int[]|string[]
      */
-    public function resolveAll(string $className, string $filePath): array
+    public function resolveAll(string $name, string $filePath): array
     {
         $pathWithSlash = Path::normalise($filePath, canonicalise: true) . '/';
         $matched       = [];

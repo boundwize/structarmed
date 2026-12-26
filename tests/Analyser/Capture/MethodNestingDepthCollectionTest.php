@@ -8,7 +8,7 @@ use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeCollector;
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeTraverser;
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeVisitor;
 use Boundwize\StructArmed\Analyser\Capture\CollectorState\MethodAnalysis;
-use Boundwize\StructArmed\LayerResolver\Resolvers\NamespaceLayerResolver;
+use Boundwize\StructArmed\LayerResolver\Resolvers\PathLayerResolver;
 use PhpParser\ParserFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -506,7 +506,7 @@ final class MethodNestingDepthCollectionTest extends TestCase
         $ast    = $parser->parse($code) ?? [];
 
         $analysisNodeCollector = new AnalysisNodeCollector(
-            new NamespaceLayerResolver(['Source' => 'src/'], '/structarmed-test-project')
+            new PathLayerResolver(['Source' => 'src/'], '/structarmed-test-project')
         );
         $analysisNodeCollector->setCurrentFile('/structarmed-test-project/src/Subject.php', $parser->getTokens());
 

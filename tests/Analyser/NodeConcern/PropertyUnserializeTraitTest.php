@@ -13,14 +13,18 @@ use Boundwize\StructArmed\Analyser\EnumCaseNode;
 use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Analyser\MethodNode;
 use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
+use Boundwize\StructArmed\Analyser\NodeConcern\SharedStrings;
 use Boundwize\StructArmed\Analyser\PropertyNode;
+use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\CoversTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function array_values;
 use function serialize;
 use function unserialize;
 
+#[CoversClass(SharedStrings::class)]
 #[CoversTrait(PropertyUnserializeTrait::class)]
 final class PropertyUnserializeTraitTest extends TestCase
 {
@@ -35,6 +39,51 @@ final class PropertyUnserializeTraitTest extends TestCase
 
         $this->assertInstanceOf($node::class, $copy);
         $this->assertEquals($node, $copy);
+    }
+
+    #[DataProvider('nodes')]
+    public function testNodeSurvivesSerializeRoundTripWhileStringsAreShared(object $node): void
+    {
+        SharedStrings::start();
+
+        try {
+            $copy = unserialize(serialize([$node, $node, clone $node]));
+        } finally {
+            SharedStrings::stop();
+        }
+
+        $this->assertEquals([$node, $node, $node], $copy);
+    }
+
+    public function testSharedStringsAreKeptOnceAcrossNodes(): void
+    {
+        $data = serialize(new FunctionNode(
+            functionName: 'App\format',
+            file: '/src/functions.php',
+            line: 3,
+            layer: 'Support',
+            dependencies: ['App\Money', 'App\LIMIT'],
+        ));
+
+        SharedStrings::start();
+
+        try {
+            unserialize($data);
+            $strings = SharedStrings::$strings;
+            unserialize($data);
+
+            $this->assertEqualsCanonicalizing(
+                ['App\format', '/src/functions.php', 'Support', 'App\Money', 'App\LIMIT'],
+                array_values($strings ?? [])
+            );
+            $this->assertSame($strings, SharedStrings::$strings);
+        } finally {
+            SharedStrings::stop();
+        }
+
+        unserialize($data);
+
+        $this->assertNull(SharedStrings::$strings);
     }
 
     /** @return iterable<string, array{object}> */

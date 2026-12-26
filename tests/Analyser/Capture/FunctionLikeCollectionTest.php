@@ -8,7 +8,7 @@ use Boundwize\StructArmed\Analyser\AnonymousFunctionNode;
 use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeCollector;
 use Boundwize\StructArmed\Analyser\Capture\CollectorState\FunctionLikeAnalysis;
 use Boundwize\StructArmed\Analyser\FunctionNode;
-use Boundwize\StructArmed\LayerResolver\Resolvers\NamespaceLayerResolver;
+use Boundwize\StructArmed\LayerResolver\Resolvers\PathLayerResolver;
 use Boundwize\StructArmed\Util\PhpParser\ObjectBoundAnonymousFunction;
 use PhpParser\Node\Expr\Closure;
 use PhpParser\NodeTraverser;
@@ -38,10 +38,10 @@ final class FunctionLikeCollectionTest extends TestCase
 
     private function makeCollector(string $code, string $file = self::FILE): AnalysisNodeCollector
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
-        $parser                 = (new ParserFactory())->createForNewestSupportedVersion();
-        $ast                    = $parser->parse($code);
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
+        $parser                = (new ParserFactory())->createForNewestSupportedVersion();
+        $ast                   = $parser->parse($code);
 
         $analysisNodeCollector->setCurrentFile($file);
 
@@ -103,13 +103,13 @@ final class FunctionLikeCollectionTest extends TestCase
 
     public function testSelectsMostSpecificLayerWhenMultipleLayersMatch(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(
+        $pathLayerResolver     = new PathLayerResolver(
             ['Source' => 'src/', 'Domain' => 'src/Domain/'],
             self::BASE_PATH
         );
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
-        $parser                 = (new ParserFactory())->createForNewestSupportedVersion();
-        $ast                    = $parser->parse('<?php namespace App\Domain; function helper(): void {}');
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
+        $parser                = (new ParserFactory())->createForNewestSupportedVersion();
+        $ast                   = $parser->parse('<?php namespace App\Domain; function helper(): void {}');
 
         $analysisNodeCollector->setCurrentFile(self::FILE);
 
@@ -120,6 +120,39 @@ final class FunctionLikeCollectionTest extends TestCase
 
         $this->assertSame('Domain', $functionNode->layer);
         $this->assertSame(['Source', 'Domain'], $functionNode->layers);
+    }
+
+    public function testClassDependenciesPreserveOrderAndIgnoreCase(): void
+    {
+        $functionNode = $this->collectFunction(<<<'PHP'
+            <?php
+
+            function run(): void
+            {
+                \Vendor\helper();
+                \Vendor\SHARED();
+                new \Vendor\Shared();
+                echo \Vendor\VALUE;
+                (static fn (): \Vendor\Money => new \Vendor\Money())();
+            }
+            PHP);
+
+        $this->assertSame(
+            ['Vendor\helper', 'Vendor\SHARED', 'Vendor\Shared', 'Vendor\VALUE', 'Vendor\Money'],
+            $functionNode->dependencies
+        );
+        $this->assertSame(
+            ['Vendor\SHARED', 'Vendor\Shared', 'Vendor\Money'],
+            $functionNode->classDependencies
+        );
+    }
+
+    public function testClassDependenciesAreEmptyWithoutClassLikeNames(): void
+    {
+        $functionNode = $this->collectFunction('<?php function run(): void { \Vendor\helper(); echo \Vendor\VALUE; }');
+
+        $this->assertSame(['Vendor\helper', 'Vendor\VALUE'], $functionNode->dependencies);
+        $this->assertSame([], $functionNode->classDependencies);
     }
 
     public function testCollectsFunctionDependenciesWithoutSeedingNamespaceImports(): void
@@ -749,8 +782,8 @@ final class FunctionLikeCollectionTest extends TestCase
 
     public function testIgnoresFunctionLikeExitWithoutMatchingEntry(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
 
         $analysisNodeCollector->leaveNode(new Closure());
 
@@ -770,10 +803,10 @@ final class FunctionLikeCollectionTest extends TestCase
 
     public function testResetsFunctionLikeStateBetweenFiles(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
-        $parser                 = (new ParserFactory())->createForNewestSupportedVersion();
-        $nodeTraverser          = new NodeTraverser(new NameResolver(), $analysisNodeCollector);
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
+        $parser                = (new ParserFactory())->createForNewestSupportedVersion();
+        $nodeTraverser         = new NodeTraverser(new NameResolver(), $analysisNodeCollector);
 
         $analysisNodeCollector->setCurrentFile(self::BASE_PATH . '/src/Domain/a.php');
         $nodeTraverser->traverse($parser->parse('<?php function a() { $f = fn () => 1; }') ?? []);

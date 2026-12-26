@@ -6,6 +6,7 @@ namespace Boundwize\StructArmed\Tests\Analyser\Parallel;
 
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\Extract\AnalysisNodeExtractor;
+use Boundwize\StructArmed\Analyser\NodeConcern\SharedStrings;
 use Boundwize\StructArmed\Analyser\Parallel\ParallelAnalysisNodeExtractor;
 use Boundwize\StructArmed\Analyser\Parallel\WorkerResultFile;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
@@ -511,6 +512,52 @@ PHP);
 
         $this->assertSame(6, $progress->total);
         $this->assertSame($files, $progress->files);
+    }
+
+    #[RequiresFunction('pcntl_waitpid')]
+    public function testSharedStringsAreReleasedWhenProgressHandlerThrows(): void
+    {
+        $dir   = $this->makeTemporaryDirectory('structarmed-parallel-shared-strings');
+        $files = [];
+
+        for ($index = 0; $index < 6; ++$index) {
+            $file = sprintf('%s/Foo%d.php', $dir, $index);
+            file_put_contents($file, sprintf('<?php namespace App; final class Foo%d {}', $index));
+
+            $files[] = $file;
+        }
+
+        $progress = new class implements ProgressHandlerInterface {
+            public function start(int $total): void
+            {
+            }
+
+            public function advance(string $file): void
+            {
+                throw new RuntimeException('progress failed');
+            }
+
+            public function finish(): void
+            {
+            }
+        };
+
+        $parallelAnalysisNodeExtractor = new ParallelAnalysisNodeExtractor($dir, [], [], 3);
+
+        try {
+            $parallelAnalysisNodeExtractor->extract($files, $progress);
+            $this->fail('Expected the progress handler exception.');
+        } catch (RuntimeException $runtimeException) {
+            $this->assertSame('progress failed', $runtimeException->getMessage());
+        } finally {
+            // the workers are abandoned with the loop: reap them here, so
+            // that no later test finds a child of this one
+            do {
+                $pid = pcntl_waitpid(-1, $status);
+            } while ($pid > 0);
+        }
+
+        $this->assertNull(SharedStrings::$strings);
     }
 
     public function testBucketsSpreadZeroByteFilesEvenlyAcrossWorkers(): void

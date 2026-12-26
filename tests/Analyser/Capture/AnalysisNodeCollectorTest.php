@@ -14,7 +14,7 @@ use Boundwize\StructArmed\Analyser\Capture\CollectorState\NamespaceAnalysis;
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\ClassSignature;
 use Boundwize\StructArmed\Analyser\EnumCaseNode;
-use Boundwize\StructArmed\LayerResolver\Resolvers\NamespaceLayerResolver;
+use Boundwize\StructArmed\LayerResolver\Resolvers\PathLayerResolver;
 use PhpParser\Modifiers;
 use PhpParser\Node\Const_;
 use PhpParser\Node\Name;
@@ -113,7 +113,7 @@ PHP);
         $this->assertSame([], $analysisNodeCollector->getNonCanonicalKeywordConstants());
     }
 
-    public function testCollectsNumericLiteralSpellingsAndValues(): void
+    public function testCollectsLargeNumericLiteralSpellingsAndValues(): void
     {
         $analysisNodeCollector = $this->makeCollector(<<<'PHP'
 <?php
@@ -123,6 +123,9 @@ PHP);
 0xFFFFFF;
 1e10;
 10000.5;
+999;
+999.9;
+1000;
 PHP);
 
         $this->assertSame(
@@ -132,13 +135,14 @@ PHP);
                 [5, '0xFFFFFF', 16777215],
                 [6, '1e10', 10000000000.0],
                 [7, '10000.5', 10000.5],
+                [10, '1000', 1000],
             ],
-            $analysisNodeCollector->getNumericLiterals(),
+            $analysisNodeCollector->getLargeNumericLiterals(),
         );
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Bar.php');
 
-        $this->assertSame([], $analysisNodeCollector->getNumericLiterals());
+        $this->assertSame([], $analysisNodeCollector->getLargeNumericLiterals());
     }
 
     public function testCollectsAttributesSpellingEmptyParentheses(): void
@@ -185,7 +189,7 @@ final class Foo
 PHP, withFileAnalysis: false);
 
         $this->assertSame([], $analysisNodeCollector->getNonCanonicalKeywordConstants());
-        $this->assertSame([], $analysisNodeCollector->getNumericLiterals());
+        $this->assertSame([], $analysisNodeCollector->getLargeNumericLiterals());
         $this->assertSame([], $analysisNodeCollector->getAttributesWithEmptyParentheses());
 
         $classNodes = $analysisNodeCollector->getClassNodes();
@@ -270,15 +274,15 @@ PHP);
         bool $withSignatures = false,
         bool $withFileReferences = true,
     ): AnalysisNodeCollector {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector(
-            $namespaceLayerResolver,
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector(
+            $pathLayerResolver,
             $withFileAnalysis,
             $withSignatures,
             $withFileReferences
         );
-        $parser                 = (new ParserFactory())->createForNewestSupportedVersion();
-        $ast                    = $parser->parse($code);
+        $parser                = (new ParserFactory())->createForNewestSupportedVersion();
+        $ast                   = $parser->parse($code);
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Foo.php', $parser->getTokens());
 
@@ -325,7 +329,7 @@ $runtime = __NAMESPACE__ . '\Runtime' . $handler;
 (new ReflectionClass('App\Reflected'))->run();
 
 #[\App\Attribute\Top()]
-const LIMIT = 10;
+const LIMIT = 1000;
 
 #[\App\Attribute\Marker]
 final class Service implements Handler
@@ -333,7 +337,7 @@ final class Service implements Handler
     public const NAME = self::class . 'Suffix';
 
     #[\App\Attribute\Route()]
-    public function run(Handler $next, int $count = 0x10): ?object
+    public function run(Handler $next, int $count = 0x1000): ?object
     {
         if (function_exists('App\optional')) {
             return (new ReflectionClass(self::class))->newInstanceWithoutConstructor();
@@ -356,7 +360,7 @@ PHP;
             $analysisNodeCollector->getAnonymousFunctionNodes(),
             $analysisNodeCollector->getFileFunctions(),
             $analysisNodeCollector->getNonCanonicalKeywordConstants(),
-            $analysisNodeCollector->getNumericLiterals(),
+            $analysisNodeCollector->getLargeNumericLiterals(),
             $analysisNodeCollector->getAttributesWithEmptyParentheses(),
         ];
 
@@ -378,7 +382,7 @@ PHP;
         $this->assertCount(1, $with->getAnonymousFunctionNodes());
         $this->assertSame(['app\local' => true], $with->getFileFunctions());
         $this->assertSame([[51, 'TRUE']], $with->getNonCanonicalKeywordConstants());
-        $this->assertSame([[35, '10', 10], [43, '0x10', 16]], $with->getNumericLiterals());
+        $this->assertSame([[35, '1000', 1000], [43, '0x1000', 4096]], $with->getLargeNumericLiterals());
         $this->assertSame(
             [[34, 'App\Attribute\Top'], [42, 'App\Attribute\Route']],
             $with->getAttributesWithEmptyParentheses()
@@ -1301,7 +1305,7 @@ PHP;
                 public function run(): void
                 {
                     helper(?);
-                    \Other\qualified('value', ?, 123);
+                    \Other\qualified('value', ?, 1234);
                     \strlen(string: ?);
                 }
             }
@@ -1314,7 +1318,7 @@ PHP;
             ['?App\helper', 'Other\qualified', 'strlen'],
             $analysisNodeCollector->getClassNodes()[0]->functionCalls
         );
-        $this->assertSame([[10, '123', 123]], $analysisNodeCollector->getNumericLiterals());
+        $this->assertSame([[10, '1234', 1234]], $analysisNodeCollector->getLargeNumericLiterals());
     }
 
     public function testCollectsTopLevelUnqualifiedFunctionCallAsFallbackMarker(): void
@@ -1487,7 +1491,7 @@ PHP);
 
     public function testFunctionCallResolutionDoesNotLeakBetweenFiles(): void
     {
-        $analysisNodeCollector = new AnalysisNodeCollector(new NamespaceLayerResolver([], self::BASE_PATH));
+        $analysisNodeCollector = new AnalysisNodeCollector(new PathLayerResolver([], self::BASE_PATH));
         $parser                = (new ParserFactory())->createForNewestSupportedVersion();
         $nodeTraverser         = new NodeTraverser(new NameResolver(), $analysisNodeCollector);
 
@@ -2631,9 +2635,9 @@ PHP;
 
     public function testAnonymousClassParenthesesAreUnknownWithoutTokens(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
-        $parser                 = (new ParserFactory())->createForNewestSupportedVersion();
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
+        $parser                = (new ParserFactory())->createForNewestSupportedVersion();
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Foo.php');
         (new NodeTraverser(new NameResolver(), $analysisNodeCollector))
@@ -2824,12 +2828,12 @@ PHP;
             namespace App;
             use Vendor\Imported;
             #[Marker()]
-            function helper(): void { TRUE; 42; }
+            function helper(): void { TRUE; 4200; }
             new Created();
             PHP);
 
         $this->assertSame([[5, 'TRUE']], $collector->getNonCanonicalKeywordConstants());
-        $this->assertSame([[5, '42', 42]], $collector->getNumericLiterals());
+        $this->assertSame([[5, '4200', 4200]], $collector->getLargeNumericLiterals());
         $this->assertSame([[4, 'App\Marker']], $collector->getAttributesWithEmptyParentheses());
         $this->assertSame(['app\helper' => true], $collector->getFileFunctions());
         $references     = $collector->getFileReferences();
@@ -2842,7 +2846,7 @@ PHP;
         $traverser->traverse([]);
 
         $this->assertSame([], $collector->getNonCanonicalKeywordConstants());
-        $this->assertSame([], $collector->getNumericLiterals());
+        $this->assertSame([], $collector->getLargeNumericLiterals());
         $this->assertSame([], $collector->getAttributesWithEmptyParentheses());
         $this->assertSame([], $collector->getFileFunctions());
         $this->assertSame($references, $collector->getFileReferences());
@@ -3112,9 +3116,9 @@ PHP;
      */
     public function testCollectsEachClassMethodOnce(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
-        $class                  = new Class_('Foo', [
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
+        $class                 = new Class_('Foo', [
             'stmts' => [new ClassMethod('__construct'), new ClassMethod('bar')],
         ]);
 
@@ -4577,9 +4581,9 @@ PHP;
 
     public function testIgnoresClassMethodNodesOutsideTrackedClassLike(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
-        $classMethod            = new ClassMethod('orphan');
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
+        $classMethod           = new ClassMethod('orphan');
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Foo.php');
 
@@ -4591,10 +4595,10 @@ PHP;
 
     public function testIgnoresMemberNodesOutsideTrackedClassLike(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver, withSignatures: true);
-        $property               = new Property(Modifiers::PUBLIC, [new PropertyItem('orphan')]);
-        $enumCase               = new EnumCase('Orphan');
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver, withSignatures: true);
+        $property              = new Property(Modifiers::PUBLIC, [new PropertyItem('orphan')]);
+        $enumCase              = new EnumCase('Orphan');
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Foo.php');
 

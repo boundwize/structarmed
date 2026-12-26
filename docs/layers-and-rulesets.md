@@ -398,16 +398,19 @@ Same-layer dependencies are always allowed regardless of the ruleset.
 
 ### What A Ruleset Checks
 
-A ruleset checks the dependencies recorded for each named class-like: a class, interface, trait, or enum. The ruleset entry for its primary layer determines which dependencies are allowed. This holds however the layer is defined: by path, by name, or by a matcher.
+A ruleset checks the dependencies recorded for each named class-like (a class, interface, trait, or enum) and each named function. The ruleset entry for its primary layer determines which dependencies are allowed. This holds however the layer is defined: by path, by name, or by a matcher.
 
 | Code whose primary layer the ruleset restricts | Checked |
 |---|---|
 | A class, interface, trait, or enum | Yes |
 | A closure, arrow function, or anonymous class declared inside one of those | Its dependencies are checked as part of the enclosing class, using that class's primary layer |
-| A named function | Not independently; if declared inside a class method, its dependencies are checked as part of the enclosing class, using that class's primary layer |
-| A closure, arrow function, or anonymous class declared outside any named class-like, such as in a function or at file level | No |
+| A named function | Yes, using its own primary layer; if declared inside a class method, its dependencies are also checked as part of the enclosing class |
+| A closure, arrow function, or anonymous class declared inside a named function | Its dependencies are checked as part of the enclosing function, using that function's primary layer |
+| A closure, arrow function, or anonymous class declared at file level | No |
 
 Dependency targets do not have to be scanned class-likes. An unscanned dependency can resolve to a layer through `layerPattern()`. Recorded function calls and constant references, including imported functions and constants, can also break the ruleset when their names match a layer pattern. Their declaration files are not used to resolve path-based dependency layers. Dependencies that resolve to no layer are allowed.
+
+A scanned class-like can share its name with a function or a constant. Inside one class or named function, a name that is only called or only fetched as a constant is not that class-like. A name that is also used as a class-like there, such as with `new`, is the class-like.
 
 ```php
 namespace App\Domain;
@@ -431,14 +434,21 @@ final class Invoice
     }
 }
 
-// Not checked: a named function.
+// Violation, reported for send_invoice().
 function send_invoice(): void
 {
     new Mailer();
 }
 ```
 
-To constrain functions, closures, and anonymous classes on their own, register a rule that receives them. See [Analysing Functions, Closures, And Anonymous Classes](../custom-rules-and-presets/#analysing-functions-closures-and-anonymous-classes).
+A class-like is also checked for the dependencies it inherits from its parents, interfaces, and traits. A named function is checked for its own dependencies only. Its violation names the function:
+
+```text
+ruleset.Domain
+  Function [App\Domain\send_invoice()] in layer [Domain] must not depend on [App\Infrastructure\Mailer] which belongs to layer [Infrastructure]
+```
+
+To constrain closures and anonymous classes on their own, or functions beyond their layer dependencies, register a rule that receives them. See [Analysing Functions, Closures, And Anonymous Classes](../custom-rules-and-presets/#analysing-functions-closures-and-anonymous-classes).
 
 ### Dependencies Named Only In Docblocks
 
@@ -504,6 +514,19 @@ When a specific class-to-class dependency is a known exception, suppress it with
 
 The first argument is the fully-qualified violating class name. The second argument is one or more dependency FQNs to ignore for that class.
 
+### Skipping Function-Level Violations
+
+`skipFunctionViolation()` does the same for a named function:
+
+```php
+->skipFunctionViolation('App\\Domain\\send_invoice', [
+    'App\\Infrastructure\\Mailer',
+    'App\\Infrastructure\\send_mail',
+])
+```
+
+The first argument is the fully-qualified name of the violating function, without parentheses. The second argument is one or more class, function, or constant FQNs to ignore for that function.
+
 ### Excluding Paths From Ruleset Checks Only
 
 Test files often cross layer boundaries by design. Use `skipPathsForRuleset()` to exclude paths from ruleset evaluation while still scanning them for all other rules, such as PSR-4 namespace checks.
@@ -518,3 +541,133 @@ return Architecture::define()
 ```
 
 This is different from `skipPaths()` and `skipPath()`, which exclude files from all analysis.
+
+## Circular Dependencies
+
+A ruleset blocks a circle between two layers only when it allows one direction and not the other. When it allows both directions, or does not list the layers at all, they can depend on each other unnoticed. `forbidCircularDependencies()` reports those circles. It works on top of `ruleset()`: a config that calls it without a ruleset is rejected with an error.
+
+```php
+return Architecture::define()
+    ->layer('Core',       'src/Core/')
+    ->layer('Storefront', 'src/Storefront/')
+    ->ruleset([
+        'Core'       => ['Storefront'],
+        'Storefront' => ['Core'],
+    ])
+    ->forbidCircularDependencies();
+```
+
+```php
+namespace App\Core;
+
+use App\Storefront\Cart;
+
+final class Product
+{
+    public function __construct(public ?Cart $cart = null)
+    {
+    }
+}
+```
+
+```php
+namespace App\Storefront;
+
+use App\Core\Product;
+
+final class Cart
+{
+    public function add(Product $product): void
+    {
+    }
+}
+
+final class Checkout
+{
+    public function __construct(public Product $product)
+    {
+    }
+}
+```
+
+The ruleset allows both directions, so it reports nothing. The two layers still depend on each other: `Core` uses `Storefront` once, and `Storefront` uses `Core` twice. The circle is reported on the direction with fewer references:
+
+```text
+circular.Core  Layers [Core] and [Storefront] depend on each other: [App\Core\Product] uses [App\Storefront\Cart]. Allow with except: ['Core' => 'Storefront']
+```
+
+The check is off unless `forbidCircularDependencies()` is called, and needs a ruleset to be defined, in the config file or one it imports. Layers that are not keys of the ruleset still take part. It builds a graph of the layers from the same dependencies a ruleset reads, inherited ones included, and [docblock dependencies](#dependencies-named-only-in-docblocks) when they are turned on. Each class and each named function counts once for each class-like it depends on and for each named function it calls. So a circle can run through classes, through functions, or through both: a function that uses a class, a class that calls a function, or a function that calls another function. Unlike a ruleset check, a called function is looked up among the scanned functions, so its path-based layers count as well. This includes the calls a class inherits from its parents and traits.
+
+An unqualified call such as `send_mail()` to a function of the same namespace declared in another file does not count. PHP falls back to the global function when the file of the namespaced one is not loaded, as with a test mock `App\strlen()` that replaces `strlen()` in the tests alone. Import the function with `use function` or call it by its fully qualified name to have it counted.
+
+| Circle | Reported |
+|---|---|
+| Two layers that depend on each other | Always, on the direction with fewer references. With equal counts, on both directions. |
+| A longer loop, such as `A → B → C → A` | On its link with the fewest references, unless it runs through a link that is reported already. Ties go to the layer name that sorts first. |
+
+The direction with fewer references is the cheaper one to remove. Every reported link is set aside before the search goes on, until no circle is left. So removing the reported references leaves the layers free of circles, and a loop that shares a reported link with another circle is not reported a second time.
+
+There is one violation for each class or named function → dependency reference on the reported direction. The rule key is `circular.<Layer>`, with the layer of the reported class or function. A named function is written with parentheses on either end, as in `[App\Core\make_cart()] uses [App\Storefront\Cart]` or `[App\Storefront\Cart] uses [App\Core\format_price()]`. A longer loop names its layers:
+
+```text
+circular.Billing  Layers form a circular dependency [Billing → Shipping → Warehouse → Billing]: [App\Billing\Invoice] uses [App\Shipping\Parcel]. Allow with except: ['Billing' => 'Shipping']
+```
+
+### What Counts As A Reference
+
+Each class and named function is counted in its primary layer. A reference is left out when:
+
+- both ends are in the same layer, or share any layer, as with nested and overlapping layers
+- the dependency is not a scanned class-like or a scanned named function, or is in no layer
+- the dependency is a constant, also when a scanned class or function has the same name
+- either end is only in a scan-scope layer (`Source` or `Source[...]`)
+- either end is under a path excluded by `skipPath()` or `skipPaths()`
+- it is listed in [`skipClassViolation()`](#skipping-class-level-violations) or [`skipFunctionViolation()`](#skipping-function-level-violations)
+
+`skipPathsForRuleset()` applies to ruleset checks only and does not change this check.
+
+### Allowing A Circle
+
+Each violation ends with the `except` entry that allows it, keyed by the layer name that sorts first so that the entries of one layer can share a key. A layer named `0` is always written as the other layer, because PHP reads `['0' => '1']` as a list. `except` maps a layer to the layers it may form a circle with. Either layer of a pair can be the key. All references between the two layers are then ignored, which also opens any longer loop that runs through them:
+
+```php
+->forbidCircularDependencies(except: [
+    'Analyser' => ['Cache', 'Rule'],
+    'Core'     => 'Preset',
+])
+```
+
+A pair that `ruleset()` allows in both directions is still reported. `except` is the way to accept it. An entry that is not a layer name mapped to one or more other layer names throws `InvalidArgumentException`.
+
+The `except` of the last `forbidCircularDependencies()` call replaces that of an earlier one, also across [imported config files](../configuration/#importing-config-files).
+
+Single references can also be accepted with `skipClassViolation()`, `skipFunctionViolation()` or a [baseline](../baselines/).
+
+A baseline only filters the listed violations from the report. A loop added later is still reported, unless it runs through a link the baseline already holds.
+
+### Turning The Check Off Again
+
+`allowCircularDependencies()` turns the check off. Of the two methods, the last call wins, so a config can override what a file it [imports](../configuration/#importing-config-files) has set up:
+
+```php
+// shared/structarmed.php
+return static function (Architecture $architecture): void {
+    $architecture
+        ->ruleset([
+            'Core'       => ['Storefront'],
+            'Storefront' => ['Core'],
+        ])
+        ->forbidCircularDependencies();
+};
+```
+
+```php
+// structarmed.php
+return Architecture::define()
+    ->import(__DIR__ . '/shared/structarmed.php')
+    ->allowCircularDependencies();
+```
+
+### Analysing Only Some Paths
+
+The graph holds only the classes of the current run. When analysing a subset of paths, a circle can be missed because one of its directions was not scanned, and the direction with fewer references can change. Run the check on the whole project.

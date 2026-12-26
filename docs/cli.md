@@ -263,6 +263,9 @@ vendor/bin/structarmed analyse --fail-on-stale-baseline
 
 # Drop the baselined violations that are no longer found, without adding new ones.
 vendor/bin/structarmed analyse --prune-baseline
+
+# Report every violation, leaving the configured baseline out for this run.
+vendor/bin/structarmed analyse --no-baseline
 ```
 
 See [Baselines](../baselines/) for details.

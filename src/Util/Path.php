@@ -57,6 +57,17 @@ final class Path
         return rtrim($path, '/');
     }
 
+    /**
+     * Normalise a path the caller guarantees is already canonical, and remember it,
+     * so a later canonicalising normalise() of the same path needs no realpath().
+     *
+     * @internal
+     */
+    public static function normaliseCanonical(string $path): string
+    {
+        return self::$normalisedPaths[$path] ??= self::normalise($path);
+    }
+
     public static function resolve(string $path, string $basePath): string
     {
         if (self::isAbsolute($path)) {

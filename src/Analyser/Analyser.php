@@ -37,15 +37,18 @@ use Boundwize\StructArmed\Rule\UsedFunctionAwareRuleInterface;
 use Boundwize\StructArmed\Rule\UsedInterfaceAwareRuleInterface;
 use Boundwize\StructArmed\Rule\UsedTraitAwareRuleInterface;
 use Boundwize\StructArmed\Util\Path;
+use Boundwize\StructArmed\Util\SourceLayerName;
 
 use function array_change_key_case;
 use function array_combine;
 use function array_diff;
 use function array_fill_keys;
 use function array_filter;
+use function array_intersect_key;
 use function array_key_exists;
 use function array_keys;
 use function array_pop;
+use function array_push;
 use function array_unique;
 use function array_values;
 use function count;
@@ -53,9 +56,11 @@ use function gc_disable;
 use function gc_enable;
 use function gc_enabled;
 use function getcwd;
+use function implode;
 use function in_array;
 use function is_dir;
 use function is_file;
+use function spl_object_id;
 use function sprintf;
 use function str_contains;
 use function str_starts_with;
@@ -328,9 +333,12 @@ final readonly class Analyser
             );
         }
 
-        // Node rules may query resolved function calls.
+        // Node rules may query resolved function calls. The circular
+        // dependency check reads those of the class and named function nodes.
+        $fallbackOnlyCalls = [];
+
         if ($nodeRules !== []) {
-            $this->resolveFunctionFallbackCalls(
+            $fallbackOnlyCalls = $this->resolveFunctionFallbackCalls(
                 [
                     $classNodes,
                     $extractionResult->functionNodes,
@@ -338,6 +346,13 @@ final readonly class Analyser
                     $extractionResult->anonymousClassNodes,
                 ],
                 $extractionResult->functionNodes,
+                $architecture->isForbidCircularDependencies(),
+            );
+        } elseif ($architecture->isForbidCircularDependencies() && $extractionResult->functionNodes !== []) {
+            $fallbackOnlyCalls = $this->resolveFunctionFallbackCalls(
+                [$classNodes, $extractionResult->functionNodes],
+                $extractionResult->functionNodes,
+                true,
             );
         }
 
@@ -354,10 +369,12 @@ final readonly class Analyser
             $this->markFunctionUsage($classNodes, $extractionResult);
         }
 
+        $functionNodes = $extractionResult->functionNodes;
+
         // Class rules first, so their violations stay ahead of the others.
         $nodeRuleGroups = [
             [$classNodes, $classNodeRules],
-            [$extractionResult->functionNodes, $functionNodeRules],
+            [$functionNodes, $functionNodeRules],
             [$extractionResult->anonymousFunctionNodes, $anonymousFunctionNodeRules],
             [$extractionResult->anonymousClassNodes, $anonymousClassNodeRules],
         ];
@@ -384,6 +401,12 @@ final readonly class Analyser
             $classViolationSkipMaps[$skipClassName] = array_fill_keys($skippedDependencies, true);
         }
 
+        $functionViolationSkipMaps = [];
+
+        foreach ($architecture->getFunctionViolationSkips() as $skipFunctionName => $skippedDependencies) {
+            $functionViolationSkipMaps[$skipFunctionName] = array_fill_keys($skippedDependencies, true);
+        }
+
         $globalSkipPathMatcher      = SkipPathMatcher::compile($this->basePath, $globalSkipPaths);
         $ruleSkipMatchers           = $this->ruleSkipMatchers($nodeRules, $ruleSkipPaths);
         $rulesetSkipPaths           = $architecture->getRulesetSkipPaths();
@@ -401,13 +424,25 @@ final readonly class Analyser
 
         $resolvedInheritedDependencies = [];
 
-        // Scanned class names that some class uses as a function or constant.
+        // Scanned class names that some class or named function uses as a
+        // function or constant.
         $nonClassLayeredClassNames = [];
 
         foreach ($hasRuleset ? $classNodes : [] as $classNode) {
             foreach ($classNode->nonClassDependencies as $nonClassDependency) {
                 if (isset($classPrimaryLayerMap[$nonClassDependency])) {
                     $nonClassLayeredClassNames[$nonClassDependency] = $nonClassDependency;
+                }
+            }
+        }
+
+        foreach ($hasRuleset ? $functionNodes : [] as $functionNode) {
+            foreach ($functionNode->dependencies as $dependency) {
+                if (
+                    isset($classPrimaryLayerMap[$dependency])
+                    && ! in_array($dependency, $functionNode->classDependencies, true)
+                ) {
+                    $nonClassLayeredClassNames[$dependency] = $dependency;
                 }
             }
         }
@@ -430,9 +465,8 @@ final readonly class Analyser
         // Class nodes, function-likes and anonymous classes go through one
         // evaluation: a rule only sees the node kind whose interface it
         // implements, so each node collection is paired with the rules grouped
-        // for its kind above. Function-likes and anonymous classes are not part
-        // of the class hierarchy, so they take no part in the declarative
-        // ruleset below.
+        // for its kind above. Anonymous functions and classes take no part in
+        // the declarative ruleset below on their own.
         try {
             $this->evaluateNodeRules(
                 $nodeRuleGroups,
@@ -448,45 +482,66 @@ final readonly class Analyser
             }
         }
 
-        // Function-like and anonymous class nodes are referenced only from
-        // here; the ruleset checks below read class nodes alone, which
-        // $classNodes still holds.
+        // Anonymous function and class nodes are referenced only from here;
+        // the ruleset checks below read class and named function nodes alone.
         unset($nodeRuleGroups);
 
-        // Declarative ruleset dependency checks, per class node.
-        foreach ($hasRuleset ? $classNodes : [] as $classNode) {
-            if ($globalSkipPathMatcher->isSkipped($classNode->file)) {
+        // Named functions are checked after the class nodes, by their own
+        // dependencies alone: they take no part in the class hierarchy.
+        // Appended in place, as nothing below reads the class nodes alone.
+        $rulesetNodes = $hasRuleset ? $classNodes : [];
+
+        unset($classNodes);
+
+        if ($hasRuleset) {
+            array_push($rulesetNodes, ...$functionNodes);
+        }
+
+        unset($functionNodes);
+
+        // Declarative ruleset dependency checks, per class and function node.
+        foreach ($rulesetNodes as $rulesetNode) {
+            if ($rulesetNode->layer === null) {
                 continue;
             }
 
-            if ($classNode->layer === null) {
+            if ($globalSkipPathMatcher->isSkipped($rulesetNode->file)) {
                 continue;
             }
 
-            if ($rulesetSkipPaths !== [] && $rulesetSkipPathMatcher->isSkipped($classNode->file)) {
+            if ($rulesetSkipPaths !== [] && $rulesetSkipPathMatcher->isSkipped($rulesetNode->file)) {
                 continue;
             }
 
-            $allowedLayerMap = $rulesetAllowedLayerMaps[$classNode->layer] ?? null;
+            $allowedLayerMap = $rulesetAllowedLayerMaps[$rulesetNode->layer] ?? null;
 
             if ($allowedLayerMap === null) {
                 // Layer not listed in ruleset — no restriction.
                 continue;
             }
 
-            $skippedDepsForClass = $classViolationSkipMaps[$classNode->className] ?? [];
-            $dependencies        = $this->dependenciesForClass(
-                $classNode->className,
-                $dependencyMap,
-                $inheritanceDependencyMap,
-                $resolvedInheritedDependencies
-            );
+            if ($rulesetNode instanceof ClassNode) {
+                $nodeName           = $rulesetNode->className;
+                $skippedDepsForNode = $classViolationSkipMaps[$nodeName] ?? [];
+                $dependencies       = $this->dependenciesForClass(
+                    $nodeName,
+                    $dependencyMap,
+                    $inheritanceDependencyMap,
+                    $resolvedInheritedDependencies
+                );
+            } else {
+                $nodeName           = $rulesetNode->functionName;
+                $skippedDepsForNode = $functionViolationSkipMaps[$nodeName] ?? [];
+                $dependencies       = $rulesetNode->dependencies;
+            }
+
+            // Nearly every dependency is a memoised one, so the node's layer
+            // is looked up once here rather than per dependency.
+            $allowedDependencies[$rulesetNode->layer] ??= [];
+            $allowedLayerDependencies                   = &$allowedDependencies[$rulesetNode->layer];
 
             foreach ($dependencies as $dependency) {
-                if (
-                    isset($skippedDepsForClass[$dependency])
-                    || isset($allowedDependencies[$classNode->layer][$dependency])
-                ) {
+                if (isset($skippedDepsForNode[$dependency]) || isset($allowedLayerDependencies[$dependency])) {
                     continue;
                 }
 
@@ -506,7 +561,13 @@ final readonly class Analyser
                     $isMemoised   = false;
                     $primaryLayer = null;
 
-                    if (! $this->isNonClassDependency($dependency, $classNode->className, $classDependencyMaps)) {
+                    // A function takes no part in the class hierarchy, so
+                    // its own record of the name decides.
+                    $isNonClassDependency = $rulesetNode instanceof FunctionNode
+                        ? ! in_array($dependency, $rulesetNode->classDependencies, true)
+                        : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps);
+
+                    if (! $isNonClassDependency) {
                         $scannedName  = $declaredName;
                         $primaryLayer = $classPrimaryLayerMap[$declaredName];
                     }
@@ -516,9 +577,9 @@ final readonly class Analyser
                 // with the loop below: for a dep whose primary layer is a PSR-4
                 // catch-all, $depLayers is re-resolved without its file path and
                 // therefore need not contain the primary layer.
-                if ($primaryLayer === $classNode->layer) {
+                if ($primaryLayer === $rulesetNode->layer) {
                     if ($isMemoised) {
-                        $allowedDependencies[$classNode->layer][$dependency] = true;
+                        $allowedLayerDependencies[$dependency] = true;
                     }
 
                     continue;
@@ -544,7 +605,9 @@ final readonly class Analyser
 
                     if (
                         $excludedLayers !== []
-                        && ! $this->isNonClassDependency($dependency, $classNode->className, $classDependencyMaps)
+                        && ! ($rulesetNode instanceof FunctionNode
+                            ? ! in_array($dependency, $rulesetNode->classDependencies, true)
+                            : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps))
                     ) {
                         $depLayers = array_values(array_diff($depLayers, $excludedLayers));
                     }
@@ -557,7 +620,7 @@ final readonly class Analyser
                 // layer (shared secondary layer) or is explicitly allowed, regardless
                 // of whether the dependency was scanned or resolved without a file path.
                 foreach ($depLayers as $depLayer) {
-                    if ($classNode->layer === $depLayer || isset($allowedLayerMap[$depLayer])) {
+                    if ($rulesetNode->layer === $depLayer || isset($allowedLayerMap[$depLayer])) {
                         $isAllowed = true;
                         break;
                     }
@@ -565,7 +628,7 @@ final readonly class Analyser
 
                 if ($isAllowed) {
                     if ($isMemoised) {
-                        $allowedDependencies[$classNode->layer][$dependency] = true;
+                        $allowedLayerDependencies[$dependency] = true;
                     }
 
                     continue;
@@ -574,26 +637,55 @@ final readonly class Analyser
                 $violatingLayer = $primaryLayer ?? $depLayers[0];
 
                 $rulesetViolationCollection->add(new RuleViolation(
-                    message:   sprintf(
+                    message:      sprintf(
                         '%s [%s] in layer [%s] must not depend on [%s] which belongs to layer [%s]',
-                        $classNode->getType(),
-                        $classNode->className,
-                        $classNode->layer,
+                        $rulesetNode instanceof FunctionNode ? 'Function' : $rulesetNode->getType(),
+                        $rulesetNode instanceof FunctionNode ? $nodeName . '()' : $nodeName,
+                        $rulesetNode->layer,
                         $dependency,
                         $violatingLayer
                     ),
-                    file:      $classNode->file,
-                    line:      $classNode->line,
-                    className: $classNode->className,
-                    layer:     $classNode->layer,
-                    ruleKey:   'ruleset.' . $classNode->layer,
+                    file:         $rulesetNode->file,
+                    line:         $rulesetNode->line,
+                    className:    $nodeName,
+                    layer:        $rulesetNode->layer,
+                    ruleKey:      'ruleset.' . $rulesetNode->layer,
+                    functionName: $rulesetNode instanceof FunctionNode ? $nodeName : null,
                 ));
+            }
+        }
+
+        $circularViolationCollection = new RuleViolationCollection();
+
+        // The check extends the ruleset, so it only runs when one is defined;
+        // ConfigLoader rejects a config file that forbids circles without one.
+        if ($hasRuleset && $architecture->isForbidCircularDependencies()) {
+            $circularDependencyDetector = new CircularDependencyDetector(
+                $architecture->getAllowedCircularDependencyPairs()
+            );
+
+            $this->collectLayerReferences(
+                $circularDependencyDetector,
+                $rulesetNodes,
+                $globalSkipPathMatcher,
+                $classViolationSkipMaps,
+                $functionViolationSkipMaps,
+                $classDependencyMaps,
+                $nonClassLayeredClassNames,
+                $scanScopeLayerMap,
+                $resolvedInheritedDependencies,
+                $fallbackOnlyCalls,
+            );
+
+            foreach ($circularDependencyDetector->violations() as $violation) {
+                $circularViolationCollection->add($violation);
             }
         }
 
         // Extraction order varies with cache state and parallel workers, so sort
         // to keep reports, the violation cache and baselines stable across runs.
-        // Each group is sorted on its own to keep ruleset violations last.
+        // Each group is sorted on its own to keep ruleset violations after the
+        // rule violations, and circular dependency violations last.
         if ($ruleViolationCollection->hasViolations()) {
             $ruleViolationCollection->sort();
         }
@@ -602,7 +694,12 @@ final readonly class Analyser
             $rulesetViolationCollection->sort();
         }
 
+        if ($circularViolationCollection->hasViolations()) {
+            $circularViolationCollection->sort();
+        }
+
         $ruleViolationCollection->merge($rulesetViolationCollection);
+        $ruleViolationCollection->merge($circularViolationCollection);
 
         return $ruleViolationCollection;
     }
@@ -717,6 +814,284 @@ final readonly class Analyser
             $freshViolation->fixable = $isFixable;
             $ruleViolationCollection->add($freshViolation);
         }
+    }
+
+    /**
+     * Passes each distinct class or named function → dependency reference
+     * between two layers to the detector, from the dependencies the ruleset
+     * checks read, inherited ones included. The dependency is a scanned
+     * class-like, or a scanned named function the class or function calls:
+     * calls are read from the resolved function calls, as an unqualified call
+     * to a function of another file is no recorded dependency.
+     *
+     * Left out: a reference within a layer or between nodes sharing one, an
+     * unscanned dependency, scan-scope layers, a node under a skipped path on
+     * either end, and a reference listed in skipClassViolation() or
+     * skipFunctionViolation().
+     *
+     * @param list<ClassNode|FunctionNode>        $rulesetNodes
+     * @param array<string, array<string, true>>  $classViolationSkipMaps
+     * @param array<string, array<string, true>>  $functionViolationSkipMaps
+     * @param ClassDependencyMaps                 $classDependencyMaps
+     * @param array<string, string>               $nonClassLayeredClassNames
+     * @param array<string, true>                 $scanScopeLayerMap
+     * @param array<string, array<string, string>> $resolvedInheritedDependencies
+     * @param array<int, array<string, true>>     $fallbackOnlyCalls See resolveFunctionFallbackCalls()
+     */
+    private function collectLayerReferences(
+        CircularDependencyDetector $circularDependencyDetector,
+        array $rulesetNodes,
+        SkipPathMatcher $globalSkipPathMatcher,
+        array $classViolationSkipMaps,
+        array $functionViolationSkipMaps,
+        array $classDependencyMaps,
+        array $nonClassLayeredClassNames,
+        array $scanScopeLayerMap,
+        array &$resolvedInheritedDependencies,
+        array $fallbackOnlyCalls,
+    ): void {
+        $classLayerMap        = $classDependencyMaps['classLayerMap'];
+        $classPrimaryLayerMap = $classDependencyMaps['classPrimaryLayerMap'];
+        $layeredClassNameMap  = $classDependencyMaps['layeredClassNameMap'];
+
+        // Class or function name → its layers without the scan-scope ones,
+        // which every node of the scan shares. Only these nodes take part.
+        // A function may be named like a class, so each kind has its own map.
+        $comparedLayerMaps         = [];
+        $functionComparedLayerMaps = [];
+        $sourceNodes               = [];
+
+        // Most nodes are in the same few layers, so those share one map.
+        $sharedLayerMaps = [];
+
+        // Lowercase function name → the function, as function names are
+        // case-insensitive.
+        $calledFunctionNodes = [];
+
+        // Lowercase class-like name → the functions it calls, whatever its
+        // layer: a class inherits the calls of its parents and traits.
+        $classFunctionCallMap = [];
+
+        foreach ($rulesetNodes as $rulesetNode) {
+            if ($rulesetNode instanceof ClassNode && $rulesetNode->functionCalls !== []) {
+                $classFunctionCallMap[strtolower($rulesetNode->className)] = $this->functionCallsWithoutFallbackOnly(
+                    $rulesetNode,
+                    $fallbackOnlyCalls
+                );
+            }
+
+            if ($rulesetNode->layer === null || $globalSkipPathMatcher->isSkipped($rulesetNode->file)) {
+                continue;
+            }
+
+            $layersKey        = implode("\0", $rulesetNode->layers);
+            $comparedLayerMap = $sharedLayerMaps[$layersKey] ?? null;
+
+            if ($comparedLayerMap === null) {
+                $comparedLayerMap = [];
+
+                foreach ($rulesetNode->layers as $layer) {
+                    if (! isset($scanScopeLayerMap[$layer]) && ! SourceLayerName::matches($layer)) {
+                        $comparedLayerMap[$layer] = true;
+                    }
+                }
+
+                $sharedLayerMaps[$layersKey] = $comparedLayerMap;
+            }
+
+            if ($rulesetNode instanceof ClassNode) {
+                $comparedLayerMaps[$rulesetNode->className] = $comparedLayerMap;
+            } elseif (isset($comparedLayerMap[$rulesetNode->layer])) {
+                $functionComparedLayerMaps[$rulesetNode->functionName]       = $comparedLayerMap;
+                $calledFunctionNodes[strtolower($rulesetNode->functionName)] = $rulesetNode;
+            }
+
+            if (isset($comparedLayerMap[$rulesetNode->layer])) {
+                $sourceNodes[] = $rulesetNode;
+            }
+        }
+
+        foreach ($sourceNodes as $sourceNode) {
+            $seen = [];
+
+            if ($sourceNode instanceof ClassNode) {
+                $nodeName           = $sourceNode->className;
+                $comparedLayerMap   = $comparedLayerMaps[$nodeName];
+                $skippedDepsForNode = $classViolationSkipMaps[$nodeName] ?? [];
+                $dependencies       = $this->dependenciesForClass(
+                    $nodeName,
+                    $classDependencyMaps['dependencies'],
+                    $classDependencyMaps['inheritanceDependencies'],
+                    $resolvedInheritedDependencies
+                );
+            } else {
+                $nodeName           = $sourceNode->functionName;
+                $comparedLayerMap   = $functionComparedLayerMaps[$nodeName];
+                $skippedDepsForNode = $functionViolationSkipMaps[$nodeName] ?? [];
+                $dependencies       = $sourceNode->dependencies;
+            }
+
+            // Calls to scanned functions. A name may be that of a class the
+            // node uses as well, which the dependencies below tell.
+            $functionCalls = match (true) {
+                $calledFunctionNodes === []       => [],
+                $sourceNode instanceof ClassNode  => $this->functionCallsForClass(
+                    $nodeName,
+                    $classFunctionCallMap,
+                    $classDependencyMaps['inheritanceDependencies']
+                ),
+                default                           => $this->functionCallsWithoutFallbackOnly(
+                    $sourceNode,
+                    $fallbackOnlyCalls
+                ),
+            };
+
+            foreach ($functionCalls as $functionCall) {
+                $calledFunctionNode = $calledFunctionNodes[strtolower($functionCall)] ?? null;
+
+                if ($calledFunctionNode === null) {
+                    continue;
+                }
+
+                $calledFunctionName = $calledFunctionNode->functionName;
+                $calledName         = $calledFunctionName . '()';
+
+                if (
+                    isset($seen[$calledName])
+                    || isset($skippedDepsForNode[$functionCall])
+                    || isset($skippedDepsForNode[$calledFunctionName])
+                ) {
+                    continue;
+                }
+
+                $seen[$calledName] = true;
+
+                if (array_intersect_key($comparedLayerMap, $functionComparedLayerMaps[$calledFunctionName]) === []) {
+                    $circularDependencyDetector->addReference(
+                        $sourceNode,
+                        $calledName,
+                        (string) $calledFunctionNode->layer
+                    );
+                }
+            }
+
+            foreach ($dependencies as $dependency) {
+                if (isset($skippedDepsForNode[$dependency])) {
+                    continue;
+                }
+
+                // As in the ruleset checks: a name that differs from a scanned
+                // class by letter case alone is that class, unless the node
+                // only uses it as a function or constant name.
+                $scannedName  = $dependency;
+                $declaredName = isset($classPrimaryLayerMap[$dependency])
+                    ? $nonClassLayeredClassNames[$dependency] ?? null
+                    : $layeredClassNameMap[strtolower($dependency)] ?? null;
+
+                if ($declaredName !== null) {
+                    $isNonClassDependency = $sourceNode instanceof FunctionNode
+                        ? ! in_array($dependency, $sourceNode->classDependencies, true)
+                        : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps);
+
+                    if ($isNonClassDependency) {
+                        continue;
+                    }
+
+                    $scannedName = $declaredName;
+                }
+
+                // Unscanned, unlayered, under a skipped path, or in a scan-scope layer.
+                $dependencyLayer = $classPrimaryLayerMap[$scannedName] ?? null;
+
+                if (
+                    $dependencyLayer === null
+                    || isset($seen[$scannedName])
+                    || isset($skippedDepsForNode[$scannedName])
+                    || ! isset($comparedLayerMaps[$scannedName][$dependencyLayer])
+                ) {
+                    continue;
+                }
+
+                $seen[$scannedName] = true;
+
+                foreach ($classLayerMap[$scannedName] ?? [] as $sharedLayer) {
+                    if (isset($comparedLayerMap[$sharedLayer])) {
+                        continue 2;
+                    }
+                }
+
+                $circularDependencyDetector->addReference($sourceNode, $scannedName, $dependencyLayer);
+            }
+        }
+    }
+
+    /**
+     * The resolved function calls of the node the circular dependency check
+     * reads: all but the namespaced functions it only reaches through a
+     * fallback marker.
+     *
+     * @param array<int, array<string, true>> $fallbackOnlyCalls
+     * @return string[]
+     */
+    private function functionCallsWithoutFallbackOnly(ClassNode|FunctionNode $node, array $fallbackOnlyCalls): array
+    {
+        $fallbackCalls = $fallbackOnlyCalls[spl_object_id($node)] ?? null;
+
+        if ($fallbackCalls === null) {
+            return $node->functionCalls;
+        }
+
+        $functionCalls = [];
+
+        foreach ($node->functionCalls as $functionCall) {
+            if (! isset($fallbackCalls[strtolower($functionCall)])) {
+                $functionCalls[] = $functionCall;
+            }
+        }
+
+        return $functionCalls;
+    }
+
+    /**
+     * The functions a class-like calls, with those of the class-likes it
+     * inherits from. A function called at several levels is listed for each.
+     *
+     * @param array<string, string[]>              $classFunctionCallMap     Keyed by lowercase class-like name
+     * @param array<string, array<string, string>> $inheritanceDependencyMap Keyed by lowercase class-like name
+     * @return string[]
+     */
+    private function functionCallsForClass(
+        string $className,
+        array $classFunctionCallMap,
+        array $inheritanceDependencyMap
+    ): array {
+        $classNameKey = strtolower($className);
+
+        if (($inheritanceDependencyMap[$classNameKey] ?? []) === []) {
+            return $classFunctionCallMap[$classNameKey] ?? [];
+        }
+
+        $functionCalls = [];
+        $classNameKeys = [$classNameKey];
+        $seen          = [];
+
+        while ($classNameKeys !== []) {
+            $classNameKey = array_pop($classNameKeys);
+
+            if (isset($seen[$classNameKey])) {
+                continue;
+            }
+
+            $seen[$classNameKey] = true;
+
+            array_push($functionCalls, ...$classFunctionCallMap[$classNameKey] ?? []);
+
+            foreach ($inheritanceDependencyMap[$classNameKey] ?? [] as $inheritedKey => $inherited) {
+                $classNameKeys[] = $inheritedKey;
+            }
+        }
+
+        return $functionCalls;
     }
 
     /**
@@ -988,7 +1363,7 @@ final readonly class Analyser
     /**
      * @param array<string, list<string>>          $dependencyMap            Keyed by lowercase class-like name
      * @param array<string, array<string, string>> $inheritanceDependencyMap Keyed by lowercase class-like name
-     * @param array<string, list<string>>          $resolvedInheritedDependencies
+     * @param array<string, array<string, string>> $resolvedInheritedDependencies
      * @return list<string>
      */
     private function dependenciesForClass(
@@ -1001,8 +1376,9 @@ final readonly class Analyser
         $dependencies = $dependencyMap[$classNameKey] ?? [];
         $inherited    = $inheritanceDependencyMap[$classNameKey] ?? [];
 
+        // The collector lists each dependency of a class-like once.
         if ($inherited === []) {
-            return array_values(array_unique($dependencies));
+            return $dependencies;
         }
 
         // Deduplicate while merging shared ancestors, retaining first-seen
@@ -1021,28 +1397,26 @@ final readonly class Analyser
                 $cycleDetected
             );
 
-            $dependencies[$dependency] = $dependency;
-
-            foreach ($resolved as $resolvedDependency) {
-                $dependencies[$resolvedDependency] = $resolvedDependency;
-            }
+            $dependencies[$dependency] ??= $dependency;
+            $dependencies               += $resolved;
         }
 
         return array_values($dependencies);
     }
 
     /**
-     * Returns the dependencies the inheritance target brings in, without the
-     * target itself: each caller adds the target in the spelling it was
-     * written with, so the cached list is shared as is.
+     * Returns the dependencies the inheritance target brings in, keyed by
+     * themselves so each caller merges them with one array union, and without
+     * the target itself: each caller adds the target in the spelling it was
+     * written with, so the cached map is shared as is.
      *
      * `$dependencyKey` is the lowercase lookup key of the inheritance target.
      *
      * @param array<string, list<string>>          $dependencyMap            Keyed by lowercase class-like name
      * @param array<string, array<string, string>> $inheritanceDependencyMap Keyed by lowercase class-like name
-     * @param array<string, list<string>>          $resolvedInheritedDependencies
+     * @param array<string, array<string, string>> $resolvedInheritedDependencies
      * @param array<string, true>                  $seen
-     * @return list<string>
+     * @return array<string, string>
      */
     private function dependenciesForInheritanceDependency(
         string $dependencyKey,
@@ -1080,18 +1454,13 @@ final readonly class Analyser
                 $childHasCycle
             );
 
-            $resolvedDependencies[$inheritedDependency] = $inheritedDependency;
-
-            foreach ($resolved as $resolvedDependency) {
-                $resolvedDependencies[$resolvedDependency] = $resolvedDependency;
-            }
+            $resolvedDependencies[$inheritedDependency] ??= $inheritedDependency;
+            $resolvedDependencies                        += $resolved;
 
             $hasCycle = $hasCycle || $childHasCycle;
         }
 
         unset($seen[$dependencyKey]);
-
-        $resolvedDependencies = array_values($resolvedDependencies);
 
         if (! $hasCycle) {
             $resolvedInheritedDependencies[$dependencyKey] = $resolvedDependencies;
@@ -1285,11 +1654,23 @@ final readonly class Analyser
      * conditionally declared namespaced function may not exist when the call
      * runs, so it keeps both.
      *
+     * A marker only reaches the namespaced function where its file is loaded:
+     * a test mock App\strlen() takes over the strlen() calls of its namespace
+     * in the tests alone. On request, the namespaced functions a class or
+     * named function calls in no other way are returned, for the circular
+     * dependency check to leave them out. An imported or fully qualified call
+     * is meant, and so is a call in the declaring file, which is no fallback
+     * marker.
+     *
      * @param list<list<ClassNode>|list<FunctionNode>|list<AnonymousFunctionNode>|list<AnonymousClassNode>> $nodeGroups
      * @param list<FunctionNode> $functionNodes
+     * @return array<int, array<string, true>> Node object id => lowercase names of those functions
      */
-    private function resolveFunctionFallbackCalls(array $nodeGroups, array $functionNodes): void
-    {
+    private function resolveFunctionFallbackCalls(
+        array $nodeGroups,
+        array $functionNodes,
+        bool $collectFallbackOnlyCalls = false
+    ): array {
         // Namespaced function name => whether it is declared unconditionally.
         $declared = [];
 
@@ -1300,33 +1681,96 @@ final readonly class Analyser
             }
         }
 
+        $fallbackOnlyCalls = [];
+
         // The same marker appears in many nodes, including closures and
         // their enclosing scopes. Share its resolution for this run only.
         $resolvedCalls = [];
 
+        // Marker => lowercase name of the declared namespaced function it
+        // reaches. A marker left out is presumably a call to a native
+        // function, so a scan with those alone has nothing to leave out.
+        $declaredMarkers = [];
+
         foreach ($nodeGroups as $nodeGroup) {
             foreach ($nodeGroup as $node) {
-                if ($node->functionCalls === []) {
+                $unresolvedCalls = $node->functionCalls;
+
+                if ($unresolvedCalls === []) {
                     continue;
                 }
 
-                $functionCalls = $this->resolveNodeFunctionCalls($node->functionCalls, $declared, $resolvedCalls);
+                $functionCalls = $this->resolveNodeFunctionCalls(
+                    $unresolvedCalls,
+                    $declared,
+                    $resolvedCalls,
+                    $declaredMarkers
+                );
 
                 if ($functionCalls !== null) {
                     $node->setFunctionCalls($functionCalls);
                 }
+
+                if (
+                    $collectFallbackOnlyCalls
+                    && $declaredMarkers !== []
+                    && ($node instanceof ClassNode || $node instanceof FunctionNode)
+                ) {
+                    $fallbackCalls = $this->fallbackOnlyCalls($unresolvedCalls, $declaredMarkers);
+
+                    if ($fallbackCalls !== []) {
+                        $fallbackOnlyCalls[spl_object_id($node)] = $fallbackCalls;
+                    }
+                }
             }
         }
+
+        return $fallbackOnlyCalls;
+    }
+
+    /**
+     * The declared functions the unresolved calls reach through a fallback
+     * marker only.
+     *
+     * @param string[]              $functionCalls
+     * @param array<string, string> $declaredMarkers
+     * @return array<string, true>
+     */
+    private function fallbackOnlyCalls(array $functionCalls, array $declaredMarkers): array
+    {
+        $fallbackCalls = [];
+
+        foreach ($functionCalls as $functionCall) {
+            if (isset($declaredMarkers[$functionCall])) {
+                $fallbackCalls[$declaredMarkers[$functionCall]] = true;
+            }
+        }
+
+        if ($fallbackCalls === []) {
+            return [];
+        }
+
+        // Called by its imported or fully qualified name as well.
+        foreach ($functionCalls as $functionCall) {
+            unset($fallbackCalls[strtolower($functionCall)]);
+        }
+
+        return $fallbackCalls;
     }
 
     /**
      * @param string[] $functionCalls
      * @param array<string, bool> $declared
      * @param array<string, list<string>> $resolvedCalls
+     * @param array<string, string> $declaredMarkers
      * @return list<string>|null Null when no call needs resolving.
      */
-    private function resolveNodeFunctionCalls(array $functionCalls, array $declared, array &$resolvedCalls): ?array
-    {
+    private function resolveNodeFunctionCalls(
+        array $functionCalls,
+        array $declared,
+        array &$resolvedCalls,
+        array &$declaredMarkers
+    ): ?array {
         $calls         = [];
         $hasFallback   = false;
         $hasSingleCall = count($functionCalls) === 1;
@@ -1341,11 +1785,13 @@ final readonly class Analyser
                     continue;
                 }
 
-                $isUnconditional              = $declared[strtolower($namespacedName)] ?? null;
+                $functionNameKey              = strtolower($namespacedName);
+                $isUnconditional              = $declared[$functionNameKey] ?? null;
                 $resolvedCalls[$functionCall] = [];
 
                 if ($isUnconditional !== null) {
                     $resolvedCalls[$functionCall][] = $namespacedName;
+                    $declaredMarkers[$functionCall] = $functionNameKey;
                 }
 
                 if ($isUnconditional !== true) {

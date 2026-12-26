@@ -31,6 +31,7 @@ use UnexpectedValueException;
 
 use function array_column;
 use function array_filter;
+use function array_unique;
 use function array_values;
 use function basename;
 use function bin2hex;
@@ -131,7 +132,7 @@ final class AnalysisResultCacheTest extends TestCase
             methodName: 'save',
             constantName: 'VERSION',
             propertyName: 'status',
-            numericLiteral: '10000',
+            largeNumericLiteral: '10000',
         ));
 
         // the composer.json memo is shared by the whole process
@@ -964,13 +965,14 @@ final class AnalysisResultCacheTest extends TestCase
                 paramCount:           2,
                 cyclomaticComplexity: 4,
                 lineCount:            9,
-                dependencies:         ['App\\Money'],
+                dependencies:         ['App\\Money', 'App\\LIMIT'],
                 functionCalls:        ['sprintf'],
                 superglobals:         ['$_GET'],
                 languageConstructs:   ['echo'],
                 layers:               ['Source', 'Support'],
                 isConditional:        true,
                 nestingDepth:         3,
+                classDependencies:    ['App\\Money'],
             ),
         ];
         $anonymousFunctionNodes = [
@@ -1040,6 +1042,8 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertArrayNotHasKey('layers', $storedClosure);
             $this->assertSame(['App\\helper'], $storedClosure['functionCalls']);
             $this->assertSame(3, $storedFunction['nestingDepth']);
+            $this->assertSame(['App\\Money'], $storedFunction['classDependencies']);
+            $this->assertSame(['App\\Money'], $loaded['functionNodes'][0]->classDependencies);
             $this->assertArrayNotHasKey('nestingDepth', $storedClosure);
             $this->assertSame(0, $loaded['anonymousFunctionNodes'][0]->nestingDepth);
             $this->assertSame(2, $loaded['anonymousFunctionNodes'][1]->nestingDepth);
@@ -1172,6 +1176,9 @@ final class AnalysisResultCacheTest extends TestCase
         yield 'function node with invalid layer' => [['functionNodes' => [['layer' => 1] + $validFunction]]];
         yield 'function node with invalid dependencies' => [
             ['functionNodes' => [['dependencies' => [1]] + $validFunction]],
+        ];
+        yield 'function node with invalid class dependencies' => [
+            ['functionNodes' => [['classDependencies' => [1]] + $validFunction]],
         ];
         yield 'function node with invalid nesting depth' => [
             ['functionNodes' => [['nestingDepth' => '2'] + $validFunction]],
@@ -1771,7 +1778,7 @@ final class AnalysisResultCacheTest extends TestCase
             hasSideEffects: false,
             sideEffectLine: 1,
             nonCanonicalKeywordConstants: [[3, 'TRUE'], [5, '\\NULL']],
-            numericLiterals: [[7, '10000', 10000], [8, '1e10', 10000000000.0]],
+            largeNumericLiterals: [[7, '10000', 10000], [8, '1e10', 10000000000.0]],
             attributesWithEmptyParentheses: [[9, 'App\\Attr'], [9, 'Override']],
         );
 
@@ -1838,6 +1845,31 @@ final class AnalysisResultCacheTest extends TestCase
                 $analysisCacheMetadataFactory->key($without),
                 $analysisCacheMetadataFactory->key($with)
             );
+
+            // The circular dependency check and its allowed pairs are part of
+            // both, so that no mode reads the violations of another.
+            $forbidden = $analysisCacheMetadataFactory->metadata(__DIR__, $sourceFile, [], [], false, true);
+            $allowing  = $analysisCacheMetadataFactory->metadata(
+                __DIR__,
+                $sourceFile,
+                [],
+                [],
+                false,
+                true,
+                [['Analyser', 'Cache']]
+            );
+
+            $this->assertSame(
+                $without,
+                $analysisCacheMetadataFactory->metadata(__DIR__, $sourceFile, [], [], false, false, [['A', 'B']])
+            );
+            $this->assertSame($without + ['circularDependencies' => []], $forbidden);
+            $this->assertSame($without + ['circularDependencies' => [['Analyser', 'Cache']]], $allowing);
+            $this->assertCount(3, array_unique([
+                $analysisCacheMetadataFactory->key($without),
+                $analysisCacheMetadataFactory->key($forbidden),
+                $analysisCacheMetadataFactory->key($allowing),
+            ]));
         } finally {
             unlink($sourceFile);
             $this->removeTempDirectory($cacheDirectory);
@@ -2059,13 +2091,13 @@ final class AnalysisResultCacheTest extends TestCase
 
     /**
      * @param list<array{int, string}> $nonCanonicalKeywordConstants
-     * @param list<array{int, string, int|float}> $numericLiterals
+     * @param list<array{int, string, int|float}> $largeNumericLiterals
      * @param list<array{int, string}> $attributesWithEmptyParentheses
      */
     #[DataProvider('optionalFileAnalysisListsProvider')]
     public function testFileAnalysisUsesCompactScalarsAndSparseLists(
         array $nonCanonicalKeywordConstants,
-        array $numericLiterals,
+        array $largeNumericLiterals,
         array $attributesWithEmptyParentheses,
     ): void {
         $cacheDirectory      = $this->createTempDirectory();
@@ -2081,7 +2113,7 @@ final class AnalysisResultCacheTest extends TestCase
             hasSideEffects: true,
             sideEffectLine: 5,
             nonCanonicalKeywordConstants: $nonCanonicalKeywordConstants,
-            numericLiterals: $numericLiterals,
+            largeNumericLiterals: $largeNumericLiterals,
             attributesWithEmptyParentheses: $attributesWithEmptyParentheses,
         );
 
@@ -2099,8 +2131,8 @@ final class AnalysisResultCacheTest extends TestCase
                 $expected['nonCanonicalKeywordConstants'] = $nonCanonicalKeywordConstants;
             }
 
-            if ($numericLiterals !== []) {
-                $expected['numericLiterals'] = $numericLiterals;
+            if ($largeNumericLiterals !== []) {
+                $expected['largeNumericLiterals'] = $largeNumericLiterals;
             }
 
             if ($attributesWithEmptyParentheses !== []) {
@@ -2115,7 +2147,7 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertEquals($fileAnalysis, $loaded['fileAnalysis']);
             $this->assertSame($sourceFile, $loaded['fileAnalysis']->file);
             $this->assertSame($nonCanonicalKeywordConstants, $loaded['fileAnalysis']->nonCanonicalKeywordConstants);
-            $this->assertSame($numericLiterals, $loaded['fileAnalysis']->numericLiterals);
+            $this->assertSame($largeNumericLiterals, $loaded['fileAnalysis']->largeNumericLiterals);
             $this->assertSame(
                 $attributesWithEmptyParentheses,
                 $loaded['fileAnalysis']->attributesWithEmptyParentheses
@@ -2124,7 +2156,7 @@ final class AnalysisResultCacheTest extends TestCase
             // Explicit empty lists hydrate just like omitted lists.
             $payload['fileAnalysis'] = $expected + [
                 'nonCanonicalKeywordConstants'   => [],
-                'numericLiterals'                => [],
+                'largeNumericLiterals'           => [],
                 'attributesWithEmptyParentheses' => [],
             ];
             $this->writeCachePayload($cacheDirectory, $payload, $cacheFile);
@@ -2198,14 +2230,16 @@ final class AnalysisResultCacheTest extends TestCase
         ];
         yield 'keyword constant with invalid line' => [[...$valid, 'nonCanonicalKeywordConstants' => [['1', 'TRUE']]]];
         yield 'keyword constant with invalid spelling' => [[...$valid, 'nonCanonicalKeywordConstants' => [[1, 1]]]];
-        yield 'invalid numeric literals type' => [[...$valid, 'numericLiterals' => 'bad']];
-        yield 'numeric literals not a list' => [[...$valid, 'numericLiterals' => ['bad' => [1, '10000', 10000]]]];
-        yield 'numeric literal not an array' => [[...$valid, 'numericLiterals' => ['bad']]];
-        yield 'numeric literal not a triple' => [[...$valid, 'numericLiterals' => [[1, '10000']]]];
-        yield 'numeric literal with extra entry' => [[...$valid, 'numericLiterals' => [[1, '10000', 10000, 'extra']]]];
-        yield 'numeric literal with invalid line' => [[...$valid, 'numericLiterals' => [['1', '10000', 10000]]]];
-        yield 'numeric literal with invalid spelling' => [[...$valid, 'numericLiterals' => [[1, 10000, 10000]]]];
-        yield 'numeric literal with invalid value' => [[...$valid, 'numericLiterals' => [[1, '10000', '10000']]]];
+        yield 'invalid numeric literals type' => [[...$valid, 'largeNumericLiterals' => 'bad']];
+        yield 'numeric literals not a list' => [[...$valid, 'largeNumericLiterals' => ['bad' => [1, '10000', 10000]]]];
+        yield 'numeric literal not an array' => [[...$valid, 'largeNumericLiterals' => ['bad']]];
+        yield 'numeric literal not a triple' => [[...$valid, 'largeNumericLiterals' => [[1, '10000']]]];
+        yield 'numeric literal with extra entry' => [
+            [...$valid, 'largeNumericLiterals' => [[1, '10000', 10000, 'extra']]],
+        ];
+        yield 'numeric literal with invalid line' => [[...$valid, 'largeNumericLiterals' => [['1', '10000', 10000]]]];
+        yield 'numeric literal with invalid spelling' => [[...$valid, 'largeNumericLiterals' => [[1, 10000, 10000]]]];
+        yield 'numeric literal with invalid value' => [[...$valid, 'largeNumericLiterals' => [[1, '10000', '10000']]]];
         yield 'invalid attributes type' => [[...$valid, 'attributesWithEmptyParentheses' => 'bad']];
         yield 'attributes not a list' => [[...$valid, 'attributesWithEmptyParentheses' => ['a' => [1, 'Attr']]]];
         yield 'attribute not an array' => [[...$valid, 'attributesWithEmptyParentheses' => ['bad']]];

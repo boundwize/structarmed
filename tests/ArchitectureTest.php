@@ -590,6 +590,19 @@ final class ArchitectureTest extends TestCase
         $this->assertSame(['App\\Bar'], $skips['App\\Qux']);
     }
 
+    public function testSkipFunctionViolationAccumulatesAcrossCalls(): void
+    {
+        $architecture = Architecture::define()
+            ->skipFunctionViolation('App\\helper', 'App\\Bar')
+            ->skipFunctionViolation('App\\helper', ['App\\Baz', 'App\\qux'])
+            ->skipFunctionViolation('App\\bar', 'App\\Bar');
+
+        $this->assertSame(
+            ['App\\helper' => ['App\\Bar', 'App\\Baz', 'App\\qux'], 'App\\bar' => ['App\\Bar']],
+            $architecture->getFunctionViolationSkips()
+        );
+    }
+
     public function testSkipPathsForRulesetAcceptsStringAndArray(): void
     {
         $architecture = Architecture::define()
@@ -652,6 +665,90 @@ final class ArchitectureTest extends TestCase
         $this->assertTrue(
             $architecture->withDocblockDependencies(false)->withDocblockDependencies(true)->hasDocblockDependencies()
         );
+    }
+
+    public function testCircularDependenciesAreOptInAndTheLastCallWins(): void
+    {
+        $architecture = Architecture::define();
+
+        $this->assertFalse($architecture->isForbidCircularDependencies());
+        $this->assertSame([], $architecture->getAllowedCircularDependencyPairs());
+        $this->assertSame($architecture, $architecture->forbidCircularDependencies());
+        $this->assertTrue($architecture->isForbidCircularDependencies());
+        $this->assertSame([], $architecture->getAllowedCircularDependencyPairs());
+
+        // Either layer of a pair can be the key, and a pair given twice is one pair.
+        $architecture->forbidCircularDependencies(except: [
+            'Rule'     => ['Core', 'Analyser'],
+            'Analyser' => 'Rule',
+            'Cache'    => 'Analyser',
+        ]);
+
+        $this->assertSame(
+            [['Analyser', 'Cache'], ['Analyser', 'Rule'], ['Core', 'Rule']],
+            $architecture->getAllowedCircularDependencyPairs()
+        );
+
+        // A numeric layer name is an integer as an array key.
+        $architecture->forbidCircularDependencies(except: ['1' => '2', 'Core' => ['10']]);
+
+        $this->assertSame([['1', '2'], ['10', 'Core']], $architecture->getAllowedCircularDependencyPairs());
+
+        // A layer named '0' is given as the other layer, as the violation message suggests.
+        $architecture->forbidCircularDependencies(except: ['1' => '0']);
+
+        $this->assertSame([['0', '1']], $architecture->getAllowedCircularDependencyPairs());
+
+        // The last call wins.
+        $architecture->forbidCircularDependencies(['Core' => 'Preset']);
+
+        $this->assertSame([['Core', 'Preset']], $architecture->getAllowedCircularDependencyPairs());
+        $this->assertSame([], $architecture->forbidCircularDependencies()->getAllowedCircularDependencyPairs());
+        $this->assertTrue($architecture->isForbidCircularDependencies());
+
+        // The check is turned off again, together with its allowed pairs.
+        $architecture->forbidCircularDependencies(['Core' => 'Preset']);
+
+        $this->assertSame($architecture, $architecture->allowCircularDependencies());
+        $this->assertFalse($architecture->isForbidCircularDependencies());
+        $this->assertSame([], $architecture->getAllowedCircularDependencyPairs());
+        $this->assertTrue(
+            $architecture->allowCircularDependencies()->forbidCircularDependencies()->isForbidCircularDependencies()
+        );
+    }
+
+    /**
+     * @param array<mixed> $except
+     */
+    #[DataProvider('provideInvalidCircularDependencyExcept')]
+    public function testForbidCircularDependenciesRejectsInvalidExcept(array $except): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage(
+            'forbidCircularDependencies() expects $except to map a layer name to one or more other layer names,'
+            . " such as ['Analyser' => ['Cache', 'Rule']]."
+        );
+
+        Architecture::define()->forbidCircularDependencies(except: $except);
+    }
+
+    /**
+     * @return iterable<string, array{array<mixed>}>
+     */
+    public static function provideInvalidCircularDependencyExcept(): iterable
+    {
+        yield 'list of pairs' => [[['Analyser', 'Cache']]];
+        yield 'list of names' => [['Analyser', 'Cache']];
+        yield 'layer named 0 as the only key' => [['0' => '1']];
+        yield 'empty layer name' => [['' => 'Cache']];
+        yield 'empty other layer name' => [['Analyser' => '']];
+        yield 'empty name among the other layers' => [['Analyser' => ['Cache', '']]];
+        yield 'layer paired with itself' => [['Analyser' => ['Cache', 'Analyser']]];
+        yield 'other layer is not a name' => [['Analyser' => [['Cache']]]];
+        yield 'other layer is null' => [['Analyser' => null]];
+        yield 'no other layers' => [['Analyser' => []]];
+        yield 'no other layers after a valid entry' => [['Analyser' => 'Cache', 'Core' => []]];
+        yield 'empty layer name without other layers' => [['' => []]];
     }
 
     public function testImportedConfigurationSetsDocblockDependencies(): void
