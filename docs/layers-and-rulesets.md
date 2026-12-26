@@ -628,7 +628,7 @@ Each class and named function is counted in its primary layer. A reference is le
 
 ### Allowing A Circle
 
-Each violation ends with the `except` entry that allows it, keyed by the layer name that sorts first so that the entries of one layer can share a key. `except` maps a layer to the layers it may form a circle with. Either layer of a pair can be the key. All references between the two layers are then ignored, which also opens any longer loop that runs through them:
+Each violation ends with the `except` entry that allows it, keyed by the layer name that sorts first so that the entries of one layer can share a key. A layer named `0` is always written as the other layer, because PHP reads `['0' => '1']` as a list. `except` maps a layer to the layers it may form a circle with. Either layer of a pair can be the key. All references between the two layers are then ignored, which also opens any longer loop that runs through them:
 
 ```php
 ->forbidCircularDependencies(except: [

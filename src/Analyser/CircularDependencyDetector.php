@@ -182,8 +182,10 @@ final class CircularDependencyDetector
      * The message ends with the `except` entry that allows the reported pair
      * of layers, so that it does not have to be worked out from the names. The
      * entry is keyed by the name that sorts first, whichever direction is
-     * reported, so that the entries of one layer group under one key. A named
-     * function is written with parentheses, as in the ruleset violations.
+     * reported, so that the entries of one layer group under one key. A layer
+     * named '0' is never the key: PHP turns it into the integer 0, and an
+     * entry with that key alone is a list, which the configuration rejects. A
+     * named function is written with parentheses, as in the ruleset violations.
      */
     private function violation(
         ClassNode|FunctionNode $node,
@@ -194,6 +196,10 @@ final class CircularDependencyDetector
         $layers = [(string) $node->layer, $dependencyLayer];
 
         sort($layers, SORT_STRING);
+
+        if ($layers[0] === '0') {
+            $layers = [$layers[1], '0'];
+        }
 
         $functionName = $node instanceof FunctionNode ? $node->functionName : null;
         $nodeName     = $functionName ?? $node->className;

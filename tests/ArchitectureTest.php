@@ -694,6 +694,11 @@ final class ArchitectureTest extends TestCase
 
         $this->assertSame([['1', '2'], ['10', 'Core']], $architecture->getAllowedCircularDependencyPairs());
 
+        // A layer named '0' is given as the other layer, as the violation message suggests.
+        $architecture->forbidCircularDependencies(except: ['1' => '0']);
+
+        $this->assertSame([['0', '1']], $architecture->getAllowedCircularDependencyPairs());
+
         // The last call wins.
         $architecture->forbidCircularDependencies(['Core' => 'Preset']);
 
@@ -734,6 +739,7 @@ final class ArchitectureTest extends TestCase
     {
         yield 'list of pairs' => [[['Analyser', 'Cache']]];
         yield 'list of names' => [['Analyser', 'Cache']];
+        yield 'layer named 0 as the only key' => [['0' => '1']];
         yield 'empty layer name' => [['' => 'Cache']];
         yield 'empty other layer name' => [['Analyser' => '']];
         yield 'empty name among the other layers' => [['Analyser' => ['Cache', '']]];

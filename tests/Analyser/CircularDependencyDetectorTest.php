@@ -197,6 +197,15 @@ final class CircularDependencyDetectorTest extends TestCase
                     . ". Allow with except: ['1' => '2']",
             ],
         ];
+
+        // ['0' => '1'] is a list, which forbidCircularDependencies() rejects.
+        yield 'layer named 0 is never the key of the allowed pair' => [
+            ['0>1' => 1, '1>0' => 2],
+            [
+                'circular.0  Layers [0] and [1] depend on each other: [App\0\Class1] uses [App\1\Target1]'
+                    . ". Allow with except: ['1' => '0']",
+            ],
+        ];
     }
 
     public function testViolationPointsAtTheReportedClass(): void
