@@ -10,6 +10,7 @@ use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\Extract\ExtractionResult;
 use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Analyser\FunctionNode;
+use Boundwize\StructArmed\Analyser\NodeConcern\SharedStrings;
 use Boundwize\StructArmed\Cache\AnalysisResultCache;
 use Boundwize\StructArmed\Cache\CachePathFactory;
 use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
@@ -255,6 +256,10 @@ final readonly class ParallelAnalysisNodeExtractor
         // @see https://github.com/php/php-src/commit/b614b4a69ae7bab13c39af2f4a01dea846dfa307
         $initCanSelect = ! $emitProgress && (PHP_OS_FAMILY !== 'Windows' || PHP_VERSION_ID >= 80500);
 
+        // Workers return nodes that mostly name the same files, layers and
+        // dependencies, so each string is kept once across all of them.
+        SharedStrings::start();
+
         while ($pending !== []) {
             $anyActivity = false;
 
@@ -406,6 +411,8 @@ final readonly class ParallelAnalysisNodeExtractor
                 usleep(5000);
             }
         }
+
+        SharedStrings::stop();
 
         // when --no-cache is used, the directory only held worker temporary files:
         // remove it best-effort, rmdir() refuses a non-empty directory atomically,

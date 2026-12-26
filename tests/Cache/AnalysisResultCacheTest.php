@@ -972,7 +972,7 @@ final class AnalysisResultCacheTest extends TestCase
                 layers:               ['Source', 'Support'],
                 isConditional:        true,
                 nestingDepth:         3,
-                nonClassDependencies: ['App\\LIMIT'],
+                classDependencies:    ['App\\Money'],
             ),
         ];
         $anonymousFunctionNodes = [
@@ -1042,8 +1042,8 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertArrayNotHasKey('layers', $storedClosure);
             $this->assertSame(['App\\helper'], $storedClosure['functionCalls']);
             $this->assertSame(3, $storedFunction['nestingDepth']);
-            $this->assertSame(['App\\LIMIT'], $storedFunction['nonClassDependencies']);
-            $this->assertSame(['App\\LIMIT'], $loaded['functionNodes'][0]->nonClassDependencies);
+            $this->assertSame(['App\\Money'], $storedFunction['classDependencies']);
+            $this->assertSame(['App\\Money'], $loaded['functionNodes'][0]->classDependencies);
             $this->assertArrayNotHasKey('nestingDepth', $storedClosure);
             $this->assertSame(0, $loaded['anonymousFunctionNodes'][0]->nestingDepth);
             $this->assertSame(2, $loaded['anonymousFunctionNodes'][1]->nestingDepth);
@@ -1177,8 +1177,8 @@ final class AnalysisResultCacheTest extends TestCase
         yield 'function node with invalid dependencies' => [
             ['functionNodes' => [['dependencies' => [1]] + $validFunction]],
         ];
-        yield 'function node with invalid non-class dependencies' => [
-            ['functionNodes' => [['nonClassDependencies' => [1]] + $validFunction]],
+        yield 'function node with invalid class dependencies' => [
+            ['functionNodes' => [['classDependencies' => [1]] + $validFunction]],
         ];
         yield 'function node with invalid nesting depth' => [
             ['functionNodes' => [['nestingDepth' => '2'] + $validFunction]],

@@ -56,6 +56,7 @@ use function gc_disable;
 use function gc_enable;
 use function gc_enabled;
 use function getcwd;
+use function implode;
 use function in_array;
 use function is_dir;
 use function is_file;
@@ -436,9 +437,12 @@ final readonly class Analyser
         }
 
         foreach ($hasRuleset ? $functionNodes : [] as $functionNode) {
-            foreach ($functionNode->nonClassDependencies as $nonClassDependency) {
-                if (isset($classPrimaryLayerMap[$nonClassDependency])) {
-                    $nonClassLayeredClassNames[$nonClassDependency] = $nonClassDependency;
+            foreach ($functionNode->dependencies as $dependency) {
+                if (
+                    isset($classPrimaryLayerMap[$dependency])
+                    && ! in_array($dependency, $functionNode->classDependencies, true)
+                ) {
+                    $nonClassLayeredClassNames[$dependency] = $dependency;
                 }
             }
         }
@@ -484,7 +488,14 @@ final readonly class Analyser
 
         // Named functions are checked after the class nodes, by their own
         // dependencies alone: they take no part in the class hierarchy.
-        $rulesetNodes = $hasRuleset ? [...$classNodes, ...$functionNodes] : [];
+        // Appended in place, as nothing below reads the class nodes alone.
+        $rulesetNodes = $hasRuleset ? $classNodes : [];
+
+        unset($classNodes);
+
+        if ($hasRuleset) {
+            array_push($rulesetNodes, ...$functionNodes);
+        }
 
         unset($functionNodes);
 
@@ -551,7 +562,7 @@ final readonly class Analyser
                     // A function takes no part in the class hierarchy, so
                     // its own record of the name decides.
                     $isNonClassDependency = $rulesetNode instanceof FunctionNode
-                        ? in_array($dependency, $rulesetNode->nonClassDependencies, true)
+                        ? ! in_array($dependency, $rulesetNode->classDependencies, true)
                         : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps);
 
                     if (! $isNonClassDependency) {
@@ -593,7 +604,7 @@ final readonly class Analyser
                     if (
                         $excludedLayers !== []
                         && ! ($rulesetNode instanceof FunctionNode
-                            ? in_array($dependency, $rulesetNode->nonClassDependencies, true)
+                            ? ! in_array($dependency, $rulesetNode->classDependencies, true)
                             : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps))
                     ) {
                         $depLayers = array_values(array_diff($depLayers, $excludedLayers));
@@ -848,6 +859,9 @@ final readonly class Analyser
         $functionComparedLayerMaps = [];
         $sourceNodes               = [];
 
+        // Most nodes are in the same few layers, so those share one map.
+        $sharedLayerMaps = [];
+
         // Lowercase function name → the function, as function names are
         // case-insensitive.
         $calledFunctionNodes = [];
@@ -868,12 +882,19 @@ final readonly class Analyser
                 continue;
             }
 
-            $comparedLayerMap = [];
+            $layersKey        = implode("\0", $rulesetNode->layers);
+            $comparedLayerMap = $sharedLayerMaps[$layersKey] ?? null;
 
-            foreach ($rulesetNode->layers as $layer) {
-                if (! isset($scanScopeLayerMap[$layer]) && ! SourceLayerName::matches($layer)) {
-                    $comparedLayerMap[$layer] = true;
+            if ($comparedLayerMap === null) {
+                $comparedLayerMap = [];
+
+                foreach ($rulesetNode->layers as $layer) {
+                    if (! isset($scanScopeLayerMap[$layer]) && ! SourceLayerName::matches($layer)) {
+                        $comparedLayerMap[$layer] = true;
+                    }
                 }
+
+                $sharedLayerMaps[$layersKey] = $comparedLayerMap;
             }
 
             if ($rulesetNode instanceof ClassNode) {
@@ -967,7 +988,7 @@ final readonly class Analyser
 
                 if ($declaredName !== null) {
                     $isNonClassDependency = $sourceNode instanceof FunctionNode
-                        ? in_array($dependency, $sourceNode->nonClassDependencies, true)
+                        ? ! in_array($dependency, $sourceNode->classDependencies, true)
                         : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps);
 
                     if ($isNonClassDependency) {

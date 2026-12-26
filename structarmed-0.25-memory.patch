@@ -1,0 +1,541 @@
+From 3a3a1cb05bd72696ebfa1da7c94382b469134711 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 13:25:18 +0700
+Subject: [PATCH 1/2] perf: reduce memory added by named function support in
+ ruleset()
+
+- Record the few class-like dependencies of a function instead of the many
+  that are not: nearly every name a procedural function uses is a function
+  or constant, so the old list was close to a second copy of $dependencies.
+- Append the function nodes to the class nodes in place instead of copying
+  both lists.
+- Key a layer lookup without a file by the name itself.
+- Share one layer map per combination of layers in the circular check.
+---
+ src/Analyser/Analyser.php                     | 43 ++++++++++++++-----
+ .../Capture/AnalysisNodeCollector.php         | 12 +++---
+ src/Analyser/FunctionNode.php                 |  7 +--
+ src/Cache/AnalysisResultCache.php             | 12 +++---
+ src/LayerResolver/ChainLayerResolver.php      |  5 ++-
+ .../Capture/FunctionLikeCollectionTest.php    | 33 ++++++++++++++
+ tests/Cache/AnalysisResultCacheTest.php       | 10 ++---
+ 7 files changed, 90 insertions(+), 32 deletions(-)
+
+diff --git a/src/Analyser/Analyser.php b/src/Analyser/Analyser.php
+index 13467451..2b4fa328 100644
+--- a/src/Analyser/Analyser.php
++++ b/src/Analyser/Analyser.php
+@@ -56,6 +56,7 @@ use function gc_disable;
+ use function gc_enable;
+ use function gc_enabled;
+ use function getcwd;
++use function implode;
+ use function in_array;
+ use function is_dir;
+ use function is_file;
+@@ -436,9 +437,12 @@ final readonly class Analyser
+         }
+ 
+         foreach ($hasRuleset ? $functionNodes : [] as $functionNode) {
+-            foreach ($functionNode->nonClassDependencies as $nonClassDependency) {
+-                if (isset($classPrimaryLayerMap[$nonClassDependency])) {
+-                    $nonClassLayeredClassNames[$nonClassDependency] = $nonClassDependency;
++            foreach ($functionNode->dependencies as $dependency) {
++                if (
++                    isset($classPrimaryLayerMap[$dependency])
++                    && ! in_array($dependency, $functionNode->classDependencies, true)
++                ) {
++                    $nonClassLayeredClassNames[$dependency] = $dependency;
+                 }
+             }
+         }
+@@ -484,7 +488,14 @@ final readonly class Analyser
+ 
+         // Named functions are checked after the class nodes, by their own
+         // dependencies alone: they take no part in the class hierarchy.
+-        $rulesetNodes = $hasRuleset ? [...$classNodes, ...$functionNodes] : [];
++        // Appended in place, as nothing below reads the class nodes alone.
++        $rulesetNodes = $hasRuleset ? $classNodes : [];
++
++        unset($classNodes);
++
++        if ($hasRuleset) {
++            array_push($rulesetNodes, ...$functionNodes);
++        }
+ 
+         unset($functionNodes);
+ 
+@@ -551,7 +562,7 @@ final readonly class Analyser
+                     // A function takes no part in the class hierarchy, so
+                     // its own record of the name decides.
+                     $isNonClassDependency = $rulesetNode instanceof FunctionNode
+-                        ? in_array($dependency, $rulesetNode->nonClassDependencies, true)
++                        ? ! in_array($dependency, $rulesetNode->classDependencies, true)
+                         : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps);
+ 
+                     if (! $isNonClassDependency) {
+@@ -593,7 +604,7 @@ final readonly class Analyser
+                     if (
+                         $excludedLayers !== []
+                         && ! ($rulesetNode instanceof FunctionNode
+-                            ? in_array($dependency, $rulesetNode->nonClassDependencies, true)
++                            ? ! in_array($dependency, $rulesetNode->classDependencies, true)
+                             : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps))
+                     ) {
+                         $depLayers = array_values(array_diff($depLayers, $excludedLayers));
+@@ -848,6 +859,9 @@ final readonly class Analyser
+         $functionComparedLayerMaps = [];
+         $sourceNodes               = [];
+ 
++        // Most nodes are in the same few layers, so those share one map.
++        $sharedLayerMaps = [];
++
+         // Lowercase function name → the function, as function names are
+         // case-insensitive.
+         $calledFunctionNodes = [];
+@@ -868,12 +882,19 @@ final readonly class Analyser
+                 continue;
+             }
+ 
+-            $comparedLayerMap = [];
++            $layersKey        = implode("\0", $rulesetNode->layers);
++            $comparedLayerMap = $sharedLayerMaps[$layersKey] ?? null;
++
++            if ($comparedLayerMap === null) {
++                $comparedLayerMap = [];
+ 
+-            foreach ($rulesetNode->layers as $layer) {
+-                if (! isset($scanScopeLayerMap[$layer]) && ! SourceLayerName::matches($layer)) {
+-                    $comparedLayerMap[$layer] = true;
++                foreach ($rulesetNode->layers as $layer) {
++                    if (! isset($scanScopeLayerMap[$layer]) && ! SourceLayerName::matches($layer)) {
++                        $comparedLayerMap[$layer] = true;
++                    }
+                 }
++
++                $sharedLayerMaps[$layersKey] = $comparedLayerMap;
+             }
+ 
+             if ($rulesetNode instanceof ClassNode) {
+@@ -967,7 +988,7 @@ final readonly class Analyser
+ 
+                 if ($declaredName !== null) {
+                     $isNonClassDependency = $sourceNode instanceof FunctionNode
+-                        ? in_array($dependency, $sourceNode->nonClassDependencies, true)
++                        ? ! in_array($dependency, $sourceNode->classDependencies, true)
+                         : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps);
+ 
+                     if ($isNonClassDependency) {
+diff --git a/src/Analyser/Capture/AnalysisNodeCollector.php b/src/Analyser/Capture/AnalysisNodeCollector.php
+index 394225a0..e4a0b258 100644
+--- a/src/Analyser/Capture/AnalysisNodeCollector.php
++++ b/src/Analyser/Capture/AnalysisNodeCollector.php
+@@ -2559,12 +2559,12 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
+ 
+             // As for a class-like: class names are case-insensitive, and a
+             // name also used as a class-like name is that class-like.
+-            $classDependencies    = array_change_key_case($functionLikeAnalysis->classDependencies);
+-            $nonClassDependencies = [];
++            $classDependencyMap = array_change_key_case($functionLikeAnalysis->classDependencies);
++            $classDependencies  = [];
+ 
+-            foreach ($dependencies as $dependency) {
+-                if (! isset($classDependencies[strtolower($dependency)])) {
+-                    $nonClassDependencies[] = $dependency;
++            foreach ($classDependencyMap === [] ? [] : $dependencies as $dependency) {
++                if (isset($classDependencyMap[strtolower($dependency)])) {
++                    $classDependencies[] = $dependency;
+                 }
+             }
+ 
+@@ -2585,7 +2585,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
+                 isConditional: ! isset($this->fileReferenceAnalysis->declaredFunctions[strtolower($functionName)]),
+                 attributes: $this->collectAttributes($functionLike),
+                 nestingDepth:         $functionLikeAnalysis->nestingDepth,
+-                nonClassDependencies: $nonClassDependencies,
++                classDependencies:    $classDependencies,
+             );
+ 
+             return;
+diff --git a/src/Analyser/FunctionNode.php b/src/Analyser/FunctionNode.php
+index 3417acdd..81c82bb2 100644
+--- a/src/Analyser/FunctionNode.php
++++ b/src/Analyser/FunctionNode.php
+@@ -45,8 +45,9 @@ final class FunctionNode
+      *                                         `try`) nested in the function body; 0 without any. An
+      *                                         anonymous function or class written in the function is
+      *                                         not counted.
+-     * @param list<string> $nonClassDependencies Dependencies the function only uses as a function or
+-     *                                           constant name, never as a class-like name
++     * @param list<string> $classDependencies  The $dependencies used as a class-like name; the others are
++     *                                         only used as a function or constant name. A function mostly
++     *                                         uses the latter, so this is the shorter list to keep.
+      */
+     public function __construct(
+         public readonly string $functionName,
+@@ -66,7 +67,7 @@ final class FunctionNode
+         public readonly bool $isConditional = false,
+         public readonly array $attributes = [],
+         public readonly int $nestingDepth = 0,
+-        public readonly array $nonClassDependencies = [],
++        public readonly array $classDependencies = [],
+     ) {
+         $this->layers = $layers ?: array_filter([$this->layer]);
+     }
+diff --git a/src/Cache/AnalysisResultCache.php b/src/Cache/AnalysisResultCache.php
+index 7fa3eef5..edab3825 100644
+--- a/src/Cache/AnalysisResultCache.php
++++ b/src/Cache/AnalysisResultCache.php
+@@ -67,7 +67,7 @@ final class AnalysisResultCache
+      * their shape, naming, or reference semantics change. It is recorded in
+      * the metadata marker, so older caches are cleared on their next use.
+      */
+-    public const FORMAT_VERSION = 35;
++    public const FORMAT_VERSION = 36;
+ 
+     private readonly string $cacheDirectory;
+ 
+@@ -749,8 +749,8 @@ final class AnalysisResultCache
+         ];
+ 
+         // Left out when empty, as the lists of the body are.
+-        if ($functionNode->nonClassDependencies !== []) {
+-            $node['nonClassDependencies'] = $functionNode->nonClassDependencies;
++        if ($functionNode->classDependencies !== []) {
++            $node['classDependencies'] = $functionNode->classDependencies;
+         }
+ 
+         return $node + $this->functionLikeBodyToArray(
+@@ -851,9 +851,9 @@ final class AnalysisResultCache
+             $isConditional = $rawNode['isConditional'] ?? null;
+             $body          = $this->functionLikeBodyFromArray($rawNode, $file);
+ 
+-            $nonClassDependencies = $rawNode['nonClassDependencies'] ?? [];
++            $classDependencies = $rawNode['classDependencies'] ?? [];
+ 
+-            if (! $this->isStringArray($attributes) || ! $this->isStringArray($nonClassDependencies)) {
++            if (! $this->isStringArray($attributes) || ! $this->isStringArray($classDependencies)) {
+                 return null;
+             }
+ 
+@@ -878,7 +878,7 @@ final class AnalysisResultCache
+                 isConditional:        $isConditional,
+                 attributes: array_values($attributes),
+                 nestingDepth:         $body['nestingDepth'],
+-                nonClassDependencies: array_values($nonClassDependencies),
++                classDependencies:    array_values($classDependencies),
+             );
+         }
+ 
+diff --git a/src/LayerResolver/ChainLayerResolver.php b/src/LayerResolver/ChainLayerResolver.php
+index 4205df12..68ec81bf 100644
+--- a/src/LayerResolver/ChainLayerResolver.php
++++ b/src/LayerResolver/ChainLayerResolver.php
+@@ -72,7 +72,10 @@ final class ChainLayerResolver implements LayerResolverInterface
+ 
+     public function resolveAll(string $name, string $filePath): array
+     {
+-        $key = $name . "\0" . $filePath;
++        // A dependency is looked up without a file: its name is the key as it
++        // is, which saves a second copy of the name of every dependency. No
++        // other key can equal it, as a name holds no NUL byte.
++        $key = $filePath === '' ? $name : $name . "\0" . $filePath;
+ 
+         if (isset($this->resolveAllCachedLayers[$key])) {
+             return $this->resolveAllCachedLayers[$key];
+diff --git a/tests/Analyser/Capture/FunctionLikeCollectionTest.php b/tests/Analyser/Capture/FunctionLikeCollectionTest.php
+index 164bf940..258eff3f 100644
+--- a/tests/Analyser/Capture/FunctionLikeCollectionTest.php
++++ b/tests/Analyser/Capture/FunctionLikeCollectionTest.php
+@@ -122,6 +122,39 @@ final class FunctionLikeCollectionTest extends TestCase
+         $this->assertSame(['Source', 'Domain'], $functionNode->layers);
+     }
+ 
++    public function testClassDependenciesPreserveOrderAndIgnoreCase(): void
++    {
++        $functionNode = $this->collectFunction(<<<'PHP'
++            <?php
++
++            function run(): void
++            {
++                \Vendor\helper();
++                \Vendor\SHARED();
++                new \Vendor\Shared();
++                echo \Vendor\VALUE;
++                (static fn (): \Vendor\Money => new \Vendor\Money())();
++            }
++            PHP);
++
++        $this->assertSame(
++            ['Vendor\helper', 'Vendor\SHARED', 'Vendor\Shared', 'Vendor\VALUE', 'Vendor\Money'],
++            $functionNode->dependencies
++        );
++        $this->assertSame(
++            ['Vendor\SHARED', 'Vendor\Shared', 'Vendor\Money'],
++            $functionNode->classDependencies
++        );
++    }
++
++    public function testClassDependenciesAreEmptyWithoutClassLikeNames(): void
++    {
++        $functionNode = $this->collectFunction('<?php function run(): void { \Vendor\helper(); echo \Vendor\VALUE; }');
++
++        $this->assertSame(['Vendor\helper', 'Vendor\VALUE'], $functionNode->dependencies);
++        $this->assertSame([], $functionNode->classDependencies);
++    }
++
+     public function testCollectsFunctionDependenciesWithoutSeedingNamespaceImports(): void
+     {
+         $functionNode = $this->collectFunction(
+diff --git a/tests/Cache/AnalysisResultCacheTest.php b/tests/Cache/AnalysisResultCacheTest.php
+index a7d2b4e5..b3fe564c 100644
+--- a/tests/Cache/AnalysisResultCacheTest.php
++++ b/tests/Cache/AnalysisResultCacheTest.php
+@@ -972,7 +972,7 @@ final class AnalysisResultCacheTest extends TestCase
+                 layers:               ['Source', 'Support'],
+                 isConditional:        true,
+                 nestingDepth:         3,
+-                nonClassDependencies: ['App\\LIMIT'],
++                classDependencies:    ['App\\Money'],
+             ),
+         ];
+         $anonymousFunctionNodes = [
+@@ -1042,8 +1042,8 @@ final class AnalysisResultCacheTest extends TestCase
+             $this->assertArrayNotHasKey('layers', $storedClosure);
+             $this->assertSame(['App\\helper'], $storedClosure['functionCalls']);
+             $this->assertSame(3, $storedFunction['nestingDepth']);
+-            $this->assertSame(['App\\LIMIT'], $storedFunction['nonClassDependencies']);
+-            $this->assertSame(['App\\LIMIT'], $loaded['functionNodes'][0]->nonClassDependencies);
++            $this->assertSame(['App\\Money'], $storedFunction['classDependencies']);
++            $this->assertSame(['App\\Money'], $loaded['functionNodes'][0]->classDependencies);
+             $this->assertArrayNotHasKey('nestingDepth', $storedClosure);
+             $this->assertSame(0, $loaded['anonymousFunctionNodes'][0]->nestingDepth);
+             $this->assertSame(2, $loaded['anonymousFunctionNodes'][1]->nestingDepth);
+@@ -1177,8 +1177,8 @@ final class AnalysisResultCacheTest extends TestCase
+         yield 'function node with invalid dependencies' => [
+             ['functionNodes' => [['dependencies' => [1]] + $validFunction]],
+         ];
+-        yield 'function node with invalid non-class dependencies' => [
+-            ['functionNodes' => [['nonClassDependencies' => [1]] + $validFunction]],
++        yield 'function node with invalid class dependencies' => [
++            ['functionNodes' => [['classDependencies' => [1]] + $validFunction]],
+         ];
+         yield 'function node with invalid nesting depth' => [
+             ['functionNodes' => [['nestingDepth' => '2'] + $validFunction]],
+-- 
+2.43.0
+
+
+From 3ad5af27bb8f01037cf63d6ba3fc30e58406e02a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 13:25:18 +0700
+Subject: [PATCH 2/2] perf: keep each string of the worker results once in the
+ coordinator
+
+unserialize() allocates every string it reads, so each file path, layer and
+dependency name existed once per node that holds it.
+---
+ .../NodeConcern/PropertyUnserializeTrait.php  | 22 ++++++++-
+ src/Analyser/NodeConcern/SharedStrings.php    | 31 ++++++++++++
+ .../ParallelAnalysisNodeExtractor.php         |  7 +++
+ .../PropertyUnserializeTraitTest.php          | 49 +++++++++++++++++++
+ 4 files changed, 107 insertions(+), 2 deletions(-)
+ create mode 100644 src/Analyser/NodeConcern/SharedStrings.php
+
+diff --git a/src/Analyser/NodeConcern/PropertyUnserializeTrait.php b/src/Analyser/NodeConcern/PropertyUnserializeTrait.php
+index 51d4a5c7..610acc79 100644
+--- a/src/Analyser/NodeConcern/PropertyUnserializeTrait.php
++++ b/src/Analyser/NodeConcern/PropertyUnserializeTrait.php
+@@ -6,6 +6,7 @@ namespace Boundwize\StructArmed\Analyser\NodeConcern;
+ 
+ use function array_is_list;
+ use function is_array;
++use function is_string;
+ 
+ /**
+  * @internal
+@@ -17,18 +18,35 @@ use function is_array;
+  *
+  * unserialize() also allocates every empty array, and builds every list as a
+  * hash table about twice the size of a packed list: an empty array is swapped
+- * for the shared one, and a list is repacked.
++ * for the shared one, and a list is repacked. Strings are kept once each while
++ * {@see SharedStrings} is on.
+  */
+ trait PropertyUnserializeTrait
+ {
+     /** @param array<string, mixed> $data */
+     public function __unserialize(array $data): void
+     {
++        // By reference: a static property is looked up again on every access.
++        $strings = &SharedStrings::$strings;
++
+         foreach ($data as $property => $value) {
+             if ($value === []) {
+                 $value = [];
+             } elseif (is_array($value) && array_is_list($value)) {
+-                $value = [...$value];
++                if ($strings !== null && is_string($value[0])) {
++                    $sharedStrings = [];
++
++                    /** @var string $string a list holds either strings or nodes, never both */
++                    foreach ($value as $string) {
++                        $sharedStrings[] = $strings[$string] ??= $string;
++                    }
++
++                    $value = $sharedStrings;
++                } else {
++                    $value = [...$value];
++                }
++            } elseif ($strings !== null && is_string($value)) {
++                $value = $strings[$value] ??= $value;
+             }
+ 
+             $this->{$property} = $value;
+diff --git a/src/Analyser/NodeConcern/SharedStrings.php b/src/Analyser/NodeConcern/SharedStrings.php
+new file mode 100644
+index 00000000..8ded702b
+--- /dev/null
++++ b/src/Analyser/NodeConcern/SharedStrings.php
+@@ -0,0 +1,31 @@
++<?php
++
++declare(strict_types=1);
++
++namespace Boundwize\StructArmed\Analyser\NodeConcern;
++
++/**
++ * The strings of the nodes being unserialized, each kept once.
++ *
++ * unserialize() allocates every string it reads, so the path of a file and the
++ * name of a dependency exist once per node that holds them. While sharing is
++ * on, {@see PropertyUnserializeTrait} swaps each for the first one of its value.
++ *
++ * @internal
++ */
++final class SharedStrings
++{
++    /** @var array<string, string>|null String => itself; null while sharing is off */
++    public static ?array $strings = null;
++
++    public static function start(): void
++    {
++        self::$strings = [];
++    }
++
++    /** Releases the lookup table; the nodes keep the strings they share. */
++    public static function stop(): void
++    {
++        self::$strings = null;
++    }
++}
+diff --git a/src/Analyser/Parallel/ParallelAnalysisNodeExtractor.php b/src/Analyser/Parallel/ParallelAnalysisNodeExtractor.php
+index c51c4542..ab98b8e6 100644
+--- a/src/Analyser/Parallel/ParallelAnalysisNodeExtractor.php
++++ b/src/Analyser/Parallel/ParallelAnalysisNodeExtractor.php
+@@ -10,6 +10,7 @@ use Boundwize\StructArmed\Analyser\ClassNode;
+ use Boundwize\StructArmed\Analyser\Extract\ExtractionResult;
+ use Boundwize\StructArmed\Analyser\FileAnalysis;
+ use Boundwize\StructArmed\Analyser\FunctionNode;
++use Boundwize\StructArmed\Analyser\NodeConcern\SharedStrings;
+ use Boundwize\StructArmed\Cache\AnalysisResultCache;
+ use Boundwize\StructArmed\Cache\CachePathFactory;
+ use Boundwize\StructArmed\Progress\ProgressHandlerInterface;
+@@ -255,6 +256,10 @@ final readonly class ParallelAnalysisNodeExtractor
+         // @see https://github.com/php/php-src/commit/b614b4a69ae7bab13c39af2f4a01dea846dfa307
+         $initCanSelect = ! $emitProgress && (PHP_OS_FAMILY !== 'Windows' || PHP_VERSION_ID >= 80500);
+ 
++        // Workers return nodes that mostly name the same files, layers and
++        // dependencies, so each string is kept once across all of them.
++        SharedStrings::start();
++
+         while ($pending !== []) {
+             $anyActivity = false;
+ 
+@@ -407,6 +412,8 @@ final readonly class ParallelAnalysisNodeExtractor
+             }
+         }
+ 
++        SharedStrings::stop();
++
+         // when --no-cache is used, the directory only held worker temporary files:
+         // remove it best-effort, rmdir() refuses a non-empty directory atomically,
+         // so a concurrent run's files or an existing cache keep it in place
+diff --git a/tests/Analyser/NodeConcern/PropertyUnserializeTraitTest.php b/tests/Analyser/NodeConcern/PropertyUnserializeTraitTest.php
+index 700754d5..8f72175b 100644
+--- a/tests/Analyser/NodeConcern/PropertyUnserializeTraitTest.php
++++ b/tests/Analyser/NodeConcern/PropertyUnserializeTraitTest.php
+@@ -13,14 +13,18 @@ use Boundwize\StructArmed\Analyser\EnumCaseNode;
+ use Boundwize\StructArmed\Analyser\FunctionNode;
+ use Boundwize\StructArmed\Analyser\MethodNode;
+ use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
++use Boundwize\StructArmed\Analyser\NodeConcern\SharedStrings;
+ use Boundwize\StructArmed\Analyser\PropertyNode;
++use PHPUnit\Framework\Attributes\CoversClass;
+ use PHPUnit\Framework\Attributes\CoversTrait;
+ use PHPUnit\Framework\Attributes\DataProvider;
+ use PHPUnit\Framework\TestCase;
+ 
++use function array_values;
+ use function serialize;
+ use function unserialize;
+ 
++#[CoversClass(SharedStrings::class)]
+ #[CoversTrait(PropertyUnserializeTrait::class)]
+ final class PropertyUnserializeTraitTest extends TestCase
+ {
+@@ -37,6 +41,51 @@ final class PropertyUnserializeTraitTest extends TestCase
+         $this->assertEquals($node, $copy);
+     }
+ 
++    #[DataProvider('nodes')]
++    public function testNodeSurvivesSerializeRoundTripWhileStringsAreShared(object $node): void
++    {
++        SharedStrings::start();
++
++        try {
++            $copy = unserialize(serialize([$node, $node, clone $node]));
++        } finally {
++            SharedStrings::stop();
++        }
++
++        $this->assertEquals([$node, $node, $node], $copy);
++    }
++
++    public function testSharedStringsAreKeptOnceAcrossNodes(): void
++    {
++        $data = serialize(new FunctionNode(
++            functionName: 'App\format',
++            file: '/src/functions.php',
++            line: 3,
++            layer: 'Support',
++            dependencies: ['App\Money', 'App\LIMIT'],
++        ));
++
++        SharedStrings::start();
++
++        try {
++            unserialize($data);
++            $strings = SharedStrings::$strings;
++            unserialize($data);
++
++            $this->assertEqualsCanonicalizing(
++                ['App\format', '/src/functions.php', 'Support', 'App\Money', 'App\LIMIT'],
++                array_values($strings ?? [])
++            );
++            $this->assertSame($strings, SharedStrings::$strings);
++        } finally {
++            SharedStrings::stop();
++        }
++
++        unserialize($data);
++
++        $this->assertNull(SharedStrings::$strings);
++    }
++
+     /** @return iterable<string, array{object}> */
+     public static function nodes(): iterable
+     {
+-- 
+2.43.0
+

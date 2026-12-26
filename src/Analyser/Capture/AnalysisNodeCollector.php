@@ -2559,12 +2559,12 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
             // As for a class-like: class names are case-insensitive, and a
             // name also used as a class-like name is that class-like.
-            $classDependencies    = array_change_key_case($functionLikeAnalysis->classDependencies);
-            $nonClassDependencies = [];
+            $classDependencyMap = array_change_key_case($functionLikeAnalysis->classDependencies);
+            $classDependencies  = [];
 
-            foreach ($dependencies as $dependency) {
-                if (! isset($classDependencies[strtolower($dependency)])) {
-                    $nonClassDependencies[] = $dependency;
+            foreach ($classDependencyMap === [] ? [] : $dependencies as $dependency) {
+                if (isset($classDependencyMap[strtolower($dependency)])) {
+                    $classDependencies[] = $dependency;
                 }
             }
 
@@ -2585,7 +2585,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 isConditional: ! isset($this->fileReferenceAnalysis->declaredFunctions[strtolower($functionName)]),
                 attributes: $this->collectAttributes($functionLike),
                 nestingDepth:         $functionLikeAnalysis->nestingDepth,
-                nonClassDependencies: $nonClassDependencies,
+                classDependencies:    $classDependencies,
             );
 
             return;

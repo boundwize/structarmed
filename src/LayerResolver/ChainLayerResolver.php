@@ -72,7 +72,10 @@ final class ChainLayerResolver implements LayerResolverInterface
 
     public function resolveAll(string $name, string $filePath): array
     {
-        $key = $name . "\0" . $filePath;
+        // A dependency is looked up without a file: its name is the key as it
+        // is, which saves a second copy of the name of every dependency. No
+        // other key can equal it, as a name holds no NUL byte.
+        $key = $filePath === '' ? $name : $name . "\0" . $filePath;
 
         if (isset($this->resolveAllCachedLayers[$key])) {
             return $this->resolveAllCachedLayers[$key];
