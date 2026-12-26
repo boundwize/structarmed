@@ -38,7 +38,6 @@ use Boundwize\StructArmed\Rule\UsedInterfaceAwareRuleInterface;
 use Boundwize\StructArmed\Rule\UsedTraitAwareRuleInterface;
 use Boundwize\StructArmed\Util\Path;
 use Boundwize\StructArmed\Util\SourceLayerName;
-use ReflectionFunction;
 
 use function array_change_key_case;
 use function array_combine;
@@ -53,7 +52,6 @@ use function array_push;
 use function array_unique;
 use function array_values;
 use function count;
-use function function_exists;
 use function gc_disable;
 use function gc_enable;
 use function gc_enabled;
@@ -336,10 +334,10 @@ final readonly class Analyser
 
         // Node rules may query resolved function calls. The circular
         // dependency check reads those of the class and named function nodes.
-        $nativeShadowCalls = [];
+        $fallbackOnlyCalls = [];
 
         if ($nodeRules !== []) {
-            $nativeShadowCalls = $this->resolveFunctionFallbackCalls(
+            $fallbackOnlyCalls = $this->resolveFunctionFallbackCalls(
                 [
                     $classNodes,
                     $extractionResult->functionNodes,
@@ -350,7 +348,7 @@ final readonly class Analyser
                 $architecture->isForbidCircularDependencies(),
             );
         } elseif ($architecture->isForbidCircularDependencies() && $extractionResult->functionNodes !== []) {
-            $nativeShadowCalls = $this->resolveFunctionFallbackCalls(
+            $fallbackOnlyCalls = $this->resolveFunctionFallbackCalls(
                 [$classNodes, $extractionResult->functionNodes],
                 $extractionResult->functionNodes,
                 true,
@@ -663,7 +661,7 @@ final readonly class Analyser
                 $nonClassLayeredClassNames,
                 $scanScopeLayerMap,
                 $resolvedInheritedDependencies,
-                $nativeShadowCalls,
+                $fallbackOnlyCalls,
             );
 
             foreach ($circularDependencyDetector->violations() as $violation) {
@@ -825,7 +823,7 @@ final readonly class Analyser
      * @param array<string, string>               $nonClassLayeredClassNames
      * @param array<string, true>                 $scanScopeLayerMap
      * @param array<string, list<string>>         $resolvedInheritedDependencies
-     * @param array<int, array<string, true>>     $nativeShadowCalls See resolveFunctionFallbackCalls()
+     * @param array<int, array<string, true>>     $fallbackOnlyCalls See resolveFunctionFallbackCalls()
      */
     private function collectLayerReferences(
         CircularDependencyDetector $circularDependencyDetector,
@@ -837,7 +835,7 @@ final readonly class Analyser
         array $nonClassLayeredClassNames,
         array $scanScopeLayerMap,
         array &$resolvedInheritedDependencies,
-        array $nativeShadowCalls,
+        array $fallbackOnlyCalls,
     ): void {
         $classLayerMap        = $classDependencyMaps['classLayerMap'];
         $classPrimaryLayerMap = $classDependencyMaps['classPrimaryLayerMap'];
@@ -860,9 +858,9 @@ final readonly class Analyser
 
         foreach ($rulesetNodes as $rulesetNode) {
             if ($rulesetNode instanceof ClassNode && $rulesetNode->functionCalls !== []) {
-                $classFunctionCallMap[strtolower($rulesetNode->className)] = $this->functionCallsWithoutNativeShadows(
+                $classFunctionCallMap[strtolower($rulesetNode->className)] = $this->functionCallsWithoutFallbackOnly(
                     $rulesetNode,
-                    $nativeShadowCalls
+                    $fallbackOnlyCalls
                 );
             }
 
@@ -919,9 +917,9 @@ final readonly class Analyser
                     $classFunctionCallMap,
                     $classDependencyMaps['inheritanceDependencies']
                 ),
-                default                           => $this->functionCallsWithoutNativeShadows(
+                default                           => $this->functionCallsWithoutFallbackOnly(
                     $sourceNode,
-                    $nativeShadowCalls
+                    $fallbackOnlyCalls
                 ),
             };
 
@@ -1006,24 +1004,24 @@ final readonly class Analyser
 
     /**
      * The resolved function calls of the node the circular dependency check
-     * reads: all but the namespaced functions it only reaches by shadowing a
-     * native function.
+     * reads: all but the namespaced functions it only reaches through a
+     * fallback marker.
      *
-     * @param array<int, array<string, true>> $nativeShadowCalls
+     * @param array<int, array<string, true>> $fallbackOnlyCalls
      * @return string[]
      */
-    private function functionCallsWithoutNativeShadows(ClassNode|FunctionNode $node, array $nativeShadowCalls): array
+    private function functionCallsWithoutFallbackOnly(ClassNode|FunctionNode $node, array $fallbackOnlyCalls): array
     {
-        $shadowCalls = $nativeShadowCalls[spl_object_id($node)] ?? null;
+        $fallbackCalls = $fallbackOnlyCalls[spl_object_id($node)] ?? null;
 
-        if ($shadowCalls === null) {
+        if ($fallbackCalls === null) {
             return $node->functionCalls;
         }
 
         $functionCalls = [];
 
         foreach ($node->functionCalls as $functionCall) {
-            if (! isset($shadowCalls[strtolower($functionCall)])) {
+            if (! isset($fallbackCalls[strtolower($functionCall)])) {
                 $functionCalls[] = $functionCall;
             }
         }
@@ -1639,13 +1637,13 @@ final readonly class Analyser
      * conditionally declared namespaced function may not exist when the call
      * runs, so it keeps both.
      *
-     * A namespaced function named like a native one, such as a test mock
-     * App\strlen(), takes over every unqualified strlen() call of its
-     * namespace only where its file is loaded. On request, the calls a class
-     * or named function makes to one in no other way are returned, for the
-     * circular dependency check to leave them out: an imported or fully
-     * qualified call is meant, and so is a call in the declaring file, which
-     * is no fallback marker.
+     * A marker only reaches the namespaced function where its file is loaded:
+     * a test mock App\strlen() takes over the strlen() calls of its namespace
+     * in the tests alone. On request, the namespaced functions a class or
+     * named function calls in no other way are returned, for the circular
+     * dependency check to leave them out, unless the scan declares a global
+     * function of that name. An imported or fully qualified call is meant,
+     * and so is a call in the declaring file, which is no fallback marker.
      *
      * @param list<list<ClassNode>|list<FunctionNode>|list<AnonymousFunctionNode>|list<AnonymousClassNode>> $nodeGroups
      * @param list<FunctionNode> $functionNodes
@@ -1654,26 +1652,36 @@ final readonly class Analyser
     private function resolveFunctionFallbackCalls(
         array $nodeGroups,
         array $functionNodes,
-        bool $collectNativeShadowCalls = false
+        bool $collectFallbackOnlyCalls = false
     ): array {
         // Namespaced function name => whether it is declared unconditionally.
         $declared = [];
 
-        // Lowercase names of the namespaced functions named like a native one.
-        $nativeShadows = [];
+        // Lowercase names of the global functions.
+        $globalFunctions = [];
 
         foreach ($functionNodes as $functionNode) {
             if (str_contains($functionNode->functionName, '\\')) {
                 $functionNameKey            = strtolower($functionNode->functionName);
                 $declared[$functionNameKey] = ($declared[$functionNameKey] ?? false) || ! $functionNode->isConditional;
+            } elseif ($collectFallbackOnlyCalls) {
+                $globalFunctions[strtolower($functionNode->functionName)] = true;
+            }
+        }
 
-                if ($collectNativeShadowCalls && $this->isNativeFunctionName($functionNameKey)) {
-                    $nativeShadows[$functionNameKey] = true;
+        // Lowercase names of the namespaced functions without a global one
+        // of their name in the scan.
+        $fallbackOnlyFunctions = [];
+
+        if ($collectFallbackOnlyCalls) {
+            foreach ($declared as $functionNameKey => $isUnconditional) {
+                if (! isset($globalFunctions[substr((string) strrchr($functionNameKey, '\\'), 1)])) {
+                    $fallbackOnlyFunctions[$functionNameKey] = true;
                 }
             }
         }
 
-        $nativeShadowCalls = [];
+        $fallbackOnlyCalls = [];
 
         // The same marker appears in many nodes, including closures and
         // their enclosing scopes. Share its resolution for this run only.
@@ -1685,11 +1693,11 @@ final readonly class Analyser
                     continue;
                 }
 
-                if ($nativeShadows !== [] && ($node instanceof ClassNode || $node instanceof FunctionNode)) {
-                    $shadowCalls = $this->nativeShadowCalls($node->functionCalls, $nativeShadows);
+                if ($fallbackOnlyFunctions !== [] && ($node instanceof ClassNode || $node instanceof FunctionNode)) {
+                    $fallbackCalls = $this->fallbackOnlyCalls($node->functionCalls, $fallbackOnlyFunctions);
 
-                    if ($shadowCalls !== []) {
-                        $nativeShadowCalls[spl_object_id($node)] = $shadowCalls;
+                    if ($fallbackCalls !== []) {
+                        $fallbackOnlyCalls[spl_object_id($node)] = $fallbackCalls;
                     }
                 }
 
@@ -1701,28 +1709,20 @@ final readonly class Analyser
             }
         }
 
-        return $nativeShadowCalls;
-    }
-
-    /** Whether the short name of the namespaced function is that of a native PHP function. */
-    private function isNativeFunctionName(string $namespacedName): bool
-    {
-        $shortName = substr((string) strrchr($namespacedName, '\\'), 1);
-
-        return function_exists($shortName) && (new ReflectionFunction($shortName))->isInternal();
+        return $fallbackOnlyCalls;
     }
 
     /**
-     * The native-shadowing functions the unresolved calls reach through a
-     * fallback marker only.
+     * The functions the unresolved calls reach through a fallback marker
+     * only.
      *
      * @param string[]            $functionCalls
-     * @param array<string, true> $nativeShadows
+     * @param array<string, true> $fallbackOnlyFunctions
      * @return array<string, true>
      */
-    private function nativeShadowCalls(array $functionCalls, array $nativeShadows): array
+    private function fallbackOnlyCalls(array $functionCalls, array $fallbackOnlyFunctions): array
     {
-        $shadowCalls = [];
+        $fallbackCalls = [];
 
         foreach ($functionCalls as $functionCall) {
             $namespacedName = AnalysisNodeCollector::parseFunctionFallbackMarker($functionCall);
@@ -1733,21 +1733,21 @@ final readonly class Analyser
 
             $functionNameKey = strtolower($namespacedName);
 
-            if (isset($nativeShadows[$functionNameKey])) {
-                $shadowCalls[$functionNameKey] = true;
+            if (isset($fallbackOnlyFunctions[$functionNameKey])) {
+                $fallbackCalls[$functionNameKey] = true;
             }
         }
 
-        if ($shadowCalls === []) {
+        if ($fallbackCalls === []) {
             return [];
         }
 
         // Called by its imported or fully qualified name as well.
         foreach ($functionCalls as $functionCall) {
-            unset($shadowCalls[strtolower($functionCall)]);
+            unset($fallbackCalls[strtolower($functionCall)]);
         }
 
-        return $shadowCalls;
+        return $fallbackCalls;
     }
 
     /**

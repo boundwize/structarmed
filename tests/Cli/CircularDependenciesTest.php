@@ -656,7 +656,8 @@ PHP,
             ->forbidCircularDependencies();
 
         // One namespace in two layers: an unqualified call to a function of
-        // another file is resolved once every file is read.
+        // another file is resolved once every file is read. It is a reference
+        // as the scan declares the global function it would fall back to.
         $unqualified = $this->makeTemporaryDirectory('structarmed-circular-functions');
 
         $this->writeSources($unqualified, [
@@ -695,6 +696,21 @@ function second(): void
 PHP,
             ],
         ]);
+
+        file_put_contents($unqualified . '/src/globals.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+function first(): void
+{
+}
+
+function second(): void
+{
+}
+
+PHP);
 
         $this->assertSame(
             [
@@ -784,7 +800,7 @@ PHP,
         );
     }
 
-    public function testNativeFunctionShadowsAreNoReferences(): void
+    public function testUnqualifiedCallsWithoutScannedGlobalFunctionAreNoReferences(): void
     {
         $architecture = Architecture::define()
             ->layer('A', 'src/A/')
@@ -797,16 +813,15 @@ PHP,
             <<<'PHP'
 function strlen(string $string): int
 {
-    first();
-
-    return (new Caller())->call();
+    return \App\Shared\first() + (new Caller())->call();
 }
 
 PHP,
         ];
 
         // One namespace in two layers: strlen() only reaches App\Shared\strlen()
-        // where its file is loaded, as a test mock is.
+        // where its file is loaded, as a test mock is. The scan declares no
+        // global strlen() to tell that the namespaced one is meant.
         $shadowed = $this->makeTemporaryDirectory('structarmed-circular-shadows');
 
         $this->writeSources($shadowed, [
