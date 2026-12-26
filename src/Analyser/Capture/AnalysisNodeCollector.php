@@ -1612,6 +1612,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         array_push($parent->functionCallNames, ...$functionLikeAnalysis->functionCallNames);
 
         $parent->dependencies       += $functionLikeAnalysis->dependencies;
+        $parent->classDependencies  += $functionLikeAnalysis->classDependencies;
         $parent->superglobals       += $functionLikeAnalysis->superglobals;
         $parent->languageConstructs += $functionLikeAnalysis->languageConstructs;
 
@@ -2336,7 +2337,13 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $activeFunctionLikeCount = count($this->activeFunctionLikeAnalyses);
 
         if ($activeFunctionLikeCount > 0) {
-            $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1]->dependencies[$dependency] ??= true;
+            $activeFunctionLikeAnalysis = $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1];
+
+            $activeFunctionLikeAnalysis->dependencies[$dependency] ??= true;
+
+            if ($isClassName) {
+                $activeFunctionLikeAnalysis->classDependencies[$dependency] ??= true;
+            }
         }
     }
 
@@ -2550,6 +2557,17 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $functionName     = $functionLikeAnalysis->enclosingFunctionName;
             [$layer, $layers] = $this->resolveLayerData($functionName);
 
+            // As for a class-like: class names are case-insensitive, and a
+            // name also used as a class-like name is that class-like.
+            $classDependencies    = array_change_key_case($functionLikeAnalysis->classDependencies);
+            $nonClassDependencies = [];
+
+            foreach ($dependencies as $dependency) {
+                if (! isset($classDependencies[strtolower($dependency)])) {
+                    $nonClassDependencies[] = $dependency;
+                }
+            }
+
             $this->functionNodes[] = new FunctionNode(
                 functionName:         $functionName,
                 file:                 $this->fileSyntaxAnalysis->file,
@@ -2567,6 +2585,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 isConditional: ! isset($this->fileReferenceAnalysis->declaredFunctions[strtolower($functionName)]),
                 attributes: $this->collectAttributes($functionLike),
                 nestingDepth:         $functionLikeAnalysis->nestingDepth,
+                nonClassDependencies: $nonClassDependencies,
             );
 
             return;

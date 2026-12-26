@@ -141,6 +141,13 @@ final class Architecture
     private array $classViolationSkips = [];
 
     /**
+     * Per-function violation skips: function name → list of dependency names to ignore.
+     *
+     * @var array<string, list<string>>
+     */
+    private array $functionViolationSkips = [];
+
+    /**
      * Path globs that are excluded from ruleset evaluation only.
      * Files matching these globs are still scanned for all other rules (e.g. PSR4).
      *
@@ -382,6 +389,25 @@ final class Architecture
     {
         foreach ((array) $dependencies as $dep) {
             $this->classViolationSkips[$className][] = $dep;
+        }
+
+        return $this;
+    }
+
+    /**
+     * Skip specific function-level dependency violations.
+     *
+     * The named function counterpart of skipClassViolation(): when a named function
+     * in one layer depends on a specific class, function or constant in another
+     * layer, the violation for that pair can be suppressed here.
+     *
+     * @param string              $functionName Fully-qualified name of the violating function.
+     * @param string|list<string> $dependencies One or more FQN dependency names to ignore.
+     */
+    public function skipFunctionViolation(string $functionName, string|array $dependencies): self
+    {
+        foreach ((array) $dependencies as $dep) {
+            $this->functionViolationSkips[$functionName][] = $dep;
         }
 
         return $this;
@@ -741,6 +767,14 @@ final class Architecture
     }
 
     /**
+     * @return array<string, list<string>>
+     */
+    public function getFunctionViolationSkips(): array
+    {
+        return $this->functionViolationSkips;
+    }
+
+    /**
      * @return list<string>
      */
     public function getRulesetSkipPaths(): array
@@ -786,7 +820,7 @@ final class Architecture
         return $this->hasDocblockDependencies;
     }
 
-    public function forbidsCircularDependencies(): bool
+    public function isForbidCircularDependencies(): bool
     {
         return $this->forbidsCircularDependencies;
     }

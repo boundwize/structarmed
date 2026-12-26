@@ -292,7 +292,7 @@ final readonly class AnalyseCommand
                 $scanPaths,
                 $files,
                 $architecture->hasDocblockDependencies(),
-                $architecture->forbidsCircularDependencies(),
+                $architecture->isForbidCircularDependencies(),
                 $architecture->getAllowedCircularDependencyPairs()
             );
             $cacheKey                = $analysisCacheMetadataFactory->key($metadata);
@@ -386,7 +386,7 @@ final readonly class AnalyseCommand
                         $scanPaths,
                         $files,
                         $architecture->hasDocblockDependencies(),
-                        $architecture->forbidsCircularDependencies(),
+                        $architecture->isForbidCircularDependencies(),
                         $architecture->getAllowedCircularDependencyPairs()
                     );
                     $analysisResultCache->store(

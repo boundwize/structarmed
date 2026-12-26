@@ -422,6 +422,578 @@ PHP));
         );
     }
 
+    public function testNamedFunctionsCountAsReferences(): void
+    {
+        $basePath = $this->makeProject();
+
+        file_put_contents($basePath . '/src/Core/functions.php', $this->classSource('Core', <<<'PHP'
+use App\Storefront\Cart;
+use App\Storefront\ExpressCheckout;
+
+// The second spelling of Cart is the same class, counted once. A function or
+// a constant named like the class Checkout is not that class.
+function make_cart(?\app\storefront\cart $same = null, ?ExpressCheckout $expressCheckout = null): Cart
+{
+    \App\Storefront\checkout(\App\Storefront\Checkout);
+
+    return new Cart();
+}
+
+PHP));
+        // In no layer but the scan scope.
+        file_put_contents($basePath . '/src/Other/functions.php', $this->classSource('Other', <<<'PHP'
+use App\Core\Registry;
+
+function make_registry(): Registry
+{
+    return new Registry();
+}
+
+PHP));
+
+        $makeCart        = 'circular.Core: Layers [Core] and [Storefront] depend on each other:'
+            . ' [App\Core\make_cart()] uses [App\Storefront\Cart].'
+            . " Allow with except: ['Core' => 'Storefront']";
+        $makeCartExpress = 'circular.Core: Layers [Core] and [Storefront] depend on each other:'
+            . ' [App\Core\make_cart()] uses [App\Storefront\ExpressCheckout].'
+            . " Allow with except: ['Core' => 'Storefront']";
+
+        // The function brings Core to the three references of Storefront.
+        $this->assertSame(
+            [
+                self::CORE_PRODUCT,
+                $makeCart,
+                $makeCartExpress,
+                self::STOREFRONT_CART,
+                self::STOREFRONT_CHECKOUT,
+                self::STOREFRONT_EXPRESS,
+            ],
+            $this->violations($basePath, $this->architecture()->forbidCircularDependencies())
+        );
+
+        $this->assertSame(
+            [self::CORE_PRODUCT, $makeCart],
+            $this->violations(
+                $basePath,
+                $this->architecture()
+                    ->skipFunctionViolation('App\Core\make_cart', 'App\Storefront\ExpressCheckout')
+                    ->forbidCircularDependencies()
+            )
+        );
+        $this->assertSame(
+            [self::CORE_PRODUCT],
+            $this->violations(
+                $basePath,
+                $this->architecture()
+                    ->skipFunctionViolation(
+                        'App\Core\make_cart',
+                        ['App\Storefront\Cart', 'App\Storefront\ExpressCheckout']
+                    )
+                    ->forbidCircularDependencies()
+            )
+        );
+        $this->assertSame(
+            [self::CORE_PRODUCT],
+            $this->violations(
+                $basePath,
+                $this->architecture()->skipPath('src/Core/functions.php')->forbidCircularDependencies()
+            )
+        );
+        $this->assertSame(
+            [],
+            $this->violations(
+                $basePath,
+                $this->architecture()->forbidCircularDependencies(['Core' => 'Storefront'])
+            )
+        );
+    }
+
+    public function testFunctionsAndClassesReferToEachOther(): void
+    {
+        $thing = <<<'PHP'
+final class Thing
+{
+}
+
+PHP;
+        $item  = <<<'PHP'
+final class Item
+{
+    public function __construct(public ?\App\A\Thing $thing = null)
+    {
+    }
+}
+
+PHP;
+
+        $itemUsesThing = 'circular.B: Layers [B] and [A] depend on each other:'
+            . " [App\B\Item] uses [App\A\Thing]. Allow with except: ['A' => 'B']";
+
+        $scenarios = [
+            'function uses class'    => [
+                [
+                    'src/A/Thing.php'     => $thing,
+                    'src/A/functions.php' => <<<'PHP'
+function make(): \App\B\Item
+{
+    return new \App\B\Item();
+}
+
+PHP,
+                    'src/B/Item.php'      => $item,
+                ],
+                [
+                    'circular.A: Layers [A] and [B] depend on each other:'
+                    . " [App\A\make()] uses [App\B\Item]. Allow with except: ['A' => 'B']",
+                    $itemUsesThing,
+                ],
+            ],
+            'class uses function'    => [
+                [
+                    'src/A/Thing.php'     => <<<'PHP'
+final class Thing
+{
+    public function label(): string
+    {
+        return \App\B\label();
+    }
+}
+
+PHP,
+                    'src/B/Item.php'      => $item,
+                    'src/B/functions.php' => <<<'PHP'
+function label(): string
+{
+    return 'name';
+}
+
+PHP,
+                ],
+                [
+                    'circular.A: Layers [A] and [B] depend on each other:'
+                    . " [App\A\Thing] uses [App\B\label()]. Allow with except: ['A' => 'B']",
+                    $itemUsesThing,
+                ],
+            ],
+            'function uses function' => [
+                [
+                    'src/A/functions.php' => <<<'PHP'
+// Function names are case-insensitive: both spellings are one function. A
+// function of the same layer is no reference.
+function make(): string
+{
+    return \App\B\label() . \App\B\LABEL() . suffix();
+}
+
+function suffix(): string
+{
+    return '!';
+}
+
+PHP,
+                    'src/B/functions.php' => <<<'PHP'
+function label(): string
+{
+    return \App\A\suffix();
+}
+
+PHP,
+                ],
+                [
+                    'circular.A: Layers [A] and [B] depend on each other:'
+                    . " [App\A\make()] uses [App\B\label()]. Allow with except: ['A' => 'B']",
+                    'circular.B: Layers [B] and [A] depend on each other:'
+                    . " [App\B\label()] uses [App\A\suffix()]. Allow with except: ['A' => 'B']",
+                ],
+            ],
+        ];
+
+        $architecture = static fn (): Architecture => Architecture::define()
+            ->layer('A', 'src/A/')
+            ->layer('B', 'src/B/')
+            ->ruleset(['A' => ['B'], 'B' => ['A']])
+            ->forbidCircularDependencies();
+
+        foreach ($scenarios as $scenario => [$files, $expected]) {
+            $basePath = $this->makeTemporaryDirectory('structarmed-circular-functions');
+
+            file_put_contents($basePath . '/composer.json', '{"autoload":{"psr-4":{"App\\\\":"src/"}}}');
+
+            foreach ($files as $file => $body) {
+                $path = $basePath . '/' . $file;
+
+                if (! is_dir(dirname($path))) {
+                    mkdir(dirname($path), 0777, true);
+                }
+
+                file_put_contents($path, $this->classSource(dirname($file) === 'src/A' ? 'A' : 'B', $body));
+            }
+
+            $this->assertSame($expected, $this->violations($basePath, $architecture()), $scenario);
+        }
+
+        // $basePath is the project of the last scenario. The call is skipped
+        // by the declared name of the function, in either spelling.
+        $this->assertSame(
+            [],
+            $this->violations(
+                $basePath,
+                $architecture()->skipFunctionViolation('App\A\make', 'App\B\label')
+            )
+        );
+        $this->assertSame(
+            [],
+            $this->violations($basePath, $architecture()->skipPath('src/B/functions.php'))
+        );
+    }
+
+    public function testInheritedFunctionCallsAreReferencesUnlikeUnqualifiedOnes(): void
+    {
+        $architecture = Architecture::define()
+            ->layer('A', 'src/A/')
+            ->layer('B', 'src/B/')
+            ->ruleset(['A' => ['B'], 'B' => ['A']])
+            ->forbidCircularDependencies();
+
+        // One namespace in two layers: an unqualified call to a function of
+        // another file may fall back to a global function, scanned or not, so
+        // it is no reference.
+        $unqualified = $this->makeTemporaryDirectory('structarmed-circular-functions');
+
+        $this->writeSources($unqualified, [
+            'src/A/functions.php' => [
+                'Shared',
+                <<<'PHP'
+function first(): void
+{
+    second();
+}
+
+PHP,
+            ],
+            'src/A/Caller.php'    => [
+                'Shared',
+                <<<'PHP'
+final class Caller
+{
+    public function call(): void
+    {
+        second();
+    }
+}
+
+PHP,
+            ],
+            'src/B/functions.php' => [
+                'Shared',
+                <<<'PHP'
+function second(): void
+{
+    first();
+    new Caller();
+}
+
+PHP,
+            ],
+        ]);
+
+        file_put_contents($unqualified . '/src/globals.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+function first(): void
+{
+}
+
+function second(): void
+{
+}
+
+PHP);
+
+        $this->assertSame([], $this->violations($unqualified, $architecture));
+
+        // A class calls what its traits and parents call.
+        $inherited = $this->makeTemporaryDirectory('structarmed-circular-functions');
+
+        $this->writeSources($inherited, [
+            'src/A/SendsMail.php' => [
+                'A',
+                <<<'PHP'
+trait SendsMail
+{
+    public function send(): void
+    {
+        \App\B\send_mail();
+    }
+}
+
+PHP,
+            ],
+            'src/A/Invoice.php'   => [
+                'A',
+                <<<'PHP'
+class Invoice
+{
+    use SendsMail;
+}
+
+PHP,
+            ],
+            'src/A/Reminder.php'  => [
+                'A',
+                <<<'PHP'
+final class Reminder extends Invoice
+{
+    // Reached a second time through Invoice.
+    use SendsMail;
+
+    public function send(): void
+    {
+        \App\B\send_mail();
+    }
+}
+
+PHP,
+            ],
+            'src/B/functions.php' => [
+                'B',
+                <<<'PHP'
+function send_mail(): array
+{
+    return [\App\A\Invoice::class, \App\A\Reminder::class, \App\A\SendsMail::class];
+}
+
+PHP,
+            ],
+        ]);
+
+        $this->assertSame(
+            [
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\A\Invoice] uses [App\B\send_mail()]. Allow with except: ['A' => 'B']",
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\A\Reminder] uses [App\B\send_mail()]. Allow with except: ['A' => 'B']",
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\A\SendsMail] uses [App\B\send_mail()]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\B\send_mail()] uses [App\A\Invoice]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\B\send_mail()] uses [App\A\Reminder]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\B\send_mail()] uses [App\A\SendsMail]. Allow with except: ['A' => 'B']",
+            ],
+            $this->violations($inherited, $architecture)
+        );
+    }
+
+    public function testOnlyExplicitCallsToFunctionsOfOtherFilesAreReferences(): void
+    {
+        $architecture = Architecture::define()
+            ->layer('A', 'src/A/')
+            ->layer('B', 'src/B/')
+            ->ruleset(['A' => ['B'], 'B' => ['A']])
+            ->forbidCircularDependencies();
+
+        $shadow = [
+            'Shared',
+            <<<'PHP'
+function strlen(string $string): int
+{
+    return \App\Shared\first() + (new Caller())->call();
+}
+
+PHP,
+        ];
+
+        // One namespace in two layers: strlen() only reaches App\Shared\strlen()
+        // where its file is loaded, as a test mock is.
+        $shadowed = $this->makeTemporaryDirectory('structarmed-circular-shadows');
+
+        $this->writeSources($shadowed, [
+            'src/A/functions.php' => [
+                'Shared',
+                <<<'PHP'
+function first(): int
+{
+    return strlen('first');
+}
+
+PHP,
+            ],
+            'src/A/Caller.php'    => [
+                'Shared',
+                <<<'PHP'
+class Caller
+{
+    public function call(): int
+    {
+        // The native call stays a call of the class.
+        return STRLEN('caller') + \count([]);
+    }
+}
+
+PHP,
+            ],
+            // The inherited call is no reference either.
+            'src/A/Child.php'     => [
+                'Shared',
+                <<<'PHP'
+final class Child extends Caller
+{
+}
+
+PHP,
+            ],
+            'src/B/functions.php' => $shadow,
+        ]);
+
+        $this->assertSame([], $this->violations($shadowed, $architecture));
+
+        // An imported or fully qualified call names the function, whatever
+        // else the caller calls.
+        $explicit = $this->makeTemporaryDirectory('structarmed-circular-shadows');
+
+        $this->writeSources($explicit, [
+            'src/A/functions.php' => [
+                'Shared',
+                <<<'PHP'
+use function App\Shared\strlen;
+
+function first(): int
+{
+    return strlen('first');
+}
+
+PHP,
+            ],
+            'src/A/Caller.php'    => [
+                'Shared',
+                <<<'PHP'
+final class Caller
+{
+    public function call(): int
+    {
+        return strlen('caller') + \App\Shared\strlen('caller');
+    }
+}
+
+PHP,
+            ],
+            'src/B/functions.php' => $shadow,
+        ]);
+
+        $this->assertSame(
+            [
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\Shared\Caller] uses [App\Shared\strlen()]. Allow with except: ['A' => 'B']",
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\Shared\\first()] uses [App\Shared\strlen()]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\Shared\strlen()] uses [App\Shared\Caller]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\Shared\strlen()] uses [App\Shared\\first()]. Allow with except: ['A' => 'B']",
+            ],
+            $this->violations($explicit, $architecture)
+        );
+
+        // A function declared in the calling file is the one called.
+        $sameFile = $this->makeTemporaryDirectory('structarmed-circular-shadows');
+
+        $this->writeSources($sameFile, [
+            'src/functions.php' => [
+                'Shared',
+                <<<'PHP'
+function strlen(string $string): int
+{
+    return measure();
+}
+
+function measure(): int
+{
+    return strlen('measure');
+}
+
+PHP,
+            ],
+        ]);
+
+        $this->assertSame(
+            [
+                'circular.A: Layers [A] and [B] depend on each other:'
+                . " [App\Shared\measure()] uses [App\Shared\strlen()]. Allow with except: ['A' => 'B']",
+                'circular.B: Layers [B] and [A] depend on each other:'
+                . " [App\Shared\strlen()] uses [App\Shared\measure()]. Allow with except: ['A' => 'B']",
+            ],
+            $this->violations(
+                $sameFile,
+                Architecture::define()
+                    ->layerPattern('A', '/\\\\measure$/')
+                    ->layerPattern('B', '/\\\\strlen$/')
+                    ->ruleset(['A' => ['B'], 'B' => ['A']])
+                    ->forbidCircularDependencies()
+            )
+        );
+
+        // A production call the mock of a test replaces: the test uses the
+        // production class, which does not use the test.
+        $mocked = $this->makeTemporaryDirectory('structarmed-circular-shadows');
+
+        $this->writeSources($mocked, [
+            'src/Analyser/Parallel/Extractor.php'       => [
+                'Analyser\Parallel',
+                <<<'PHP'
+final class Extractor
+{
+    public function extract(): bool
+    {
+        return proc_open('php', [], $pipes) !== false;
+    }
+}
+
+PHP,
+            ],
+            'tests/Analyser/Parallel/MockFunctions.php' => [
+                'Analyser\Parallel',
+                <<<'PHP'
+function proc_open(string $command, array $descriptorSpec, mixed &$pipes): mixed
+{
+    return $GLOBALS['mock_proc_open'] ? false : \proc_open($command, $descriptorSpec, $pipes);
+}
+
+PHP,
+            ],
+            'tests/Analyser/Parallel/ExtractorTest.php' => [
+                'Tests\Analyser\Parallel',
+                <<<'PHP'
+use App\Analyser\Parallel\Extractor;
+
+final class ExtractorTest
+{
+    public function testExtract(): bool
+    {
+        return (new Extractor())->extract();
+    }
+}
+
+PHP,
+            ],
+        ]);
+
+        $this->assertSame(
+            [],
+            $this->violations(
+                $mocked,
+                Architecture::define()
+                    ->layer('Analyser', 'src/Analyser/')
+                    ->layer('Tests', 'tests/')
+                    ->ruleset(['Analyser' => ['Tests'], 'Tests' => ['Analyser']])
+                    ->forbidCircularDependencies()
+            )
+        );
+    }
+
     public function testCliResultsFollowTheEffectiveOptionAndBaseline(): void
     {
         $basePath = $this->makeProject();
@@ -705,6 +1277,24 @@ PHP),
         }
 
         return $basePath;
+    }
+
+    /**
+     * @param array<string, array{string, string}> $files Path → namespace below App and body
+     */
+    private function writeSources(string $basePath, array $files): void
+    {
+        file_put_contents($basePath . '/composer.json', '{"autoload":{"psr-4":{"App\\\\":"src/"}}}');
+
+        foreach ($files as $file => [$namespace, $body]) {
+            $path = $basePath . '/' . $file;
+
+            if (! is_dir(dirname($path))) {
+                mkdir(dirname($path), 0777, true);
+            }
+
+            file_put_contents($path, $this->classSource($namespace, $body));
+        }
     }
 
     private function classSource(string $namespace, string $body): string

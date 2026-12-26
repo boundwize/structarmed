@@ -24,8 +24,8 @@ use function var_export;
 use const SORT_STRING;
 
 /**
- * Builds the graph of layers from class → dependency references and reports
- * the layers that depend on each other in a circle.
+ * Builds the graph of layers from class or named function → dependency
+ * references and reports the layers that depend on each other in a circle.
  *
  * Two layers that depend on each other are reported on the direction with
  * fewer references, or on both directions when the counts are equal. A longer
@@ -50,7 +50,7 @@ final class CircularDependencyDetector
     /**
      * Source layer → target layer → the references between them.
      *
-     * @var array<string, array<string, list<array{ClassNode, string}>>>
+     * @var array<string, array<string, list<array{ClassNode|FunctionNode, string}>>>
      */
     private array $references = [];
 
@@ -69,18 +69,22 @@ final class CircularDependencyDetector
     }
 
     /**
-     * Records that $classNode uses $dependency, a class-like of another layer.
-     * The caller passes each distinct class → dependency reference once.
+     * Records that $node uses $dependency, a class-like or a named function
+     * of another layer; the function is passed with parentheses.
+     * The caller passes each distinct node → dependency reference once.
      */
-    public function addReference(ClassNode $classNode, string $dependency, string $dependencyLayer): void
-    {
-        $layer = (string) $classNode->layer;
+    public function addReference(
+        ClassNode|FunctionNode $node,
+        string $dependency,
+        string $dependencyLayer
+    ): void {
+        $layer = (string) $node->layer;
 
         if (isset($this->allowedPairs[$layer][$dependencyLayer])) {
             return;
         }
 
-        $this->references[$layer][$dependencyLayer][] = [$classNode, $dependency];
+        $this->references[$layer][$dependencyLayer][] = [$node, $dependency];
     }
 
     /**
@@ -120,8 +124,8 @@ final class CircularDependencyDetector
 
                 $reported[] = [$layer, $target];
 
-                foreach ($this->references[$layer][$target] as [$classNode, $dependency]) {
-                    $violations[] = $this->violation($classNode, $dependency, $target, sprintf(
+                foreach ($this->references[$layer][$target] as [$node, $dependency]) {
+                    $violations[] = $this->violation($node, $dependency, $target, sprintf(
                         'Layers [%s] and [%s] depend on each other',
                         $layer,
                         $target
@@ -162,8 +166,8 @@ final class CircularDependencyDetector
 
                 $reported[] = [$layer, $target];
 
-                foreach ($this->references[$layer][$target] as [$classNode, $dependency]) {
-                    $violations[] = $this->violation($classNode, $dependency, $target, sprintf(
+                foreach ($this->references[$layer][$target] as [$node, $dependency]) {
+                    $violations[] = $this->violation($node, $dependency, $target, sprintf(
                         'Layers form a circular dependency [%s]',
                         implode(' → ', [...$loop, $loop[0]])
                     ));
@@ -178,32 +182,37 @@ final class CircularDependencyDetector
      * The message ends with the `except` entry that allows the reported pair
      * of layers, so that it does not have to be worked out from the names. The
      * entry is keyed by the name that sorts first, whichever direction is
-     * reported, so that the entries of one layer group under one key.
+     * reported, so that the entries of one layer group under one key. A named
+     * function is written with parentheses, as in the ruleset violations.
      */
     private function violation(
-        ClassNode $classNode,
+        ClassNode|FunctionNode $node,
         string $dependency,
         string $dependencyLayer,
         string $summary,
     ): RuleViolation {
-        $layers = [(string) $classNode->layer, $dependencyLayer];
+        $layers = [(string) $node->layer, $dependencyLayer];
 
         sort($layers, SORT_STRING);
 
+        $functionName = $node instanceof FunctionNode ? $node->functionName : null;
+        $nodeName     = $functionName ?? $node->className;
+
         return new RuleViolation(
-            message:   sprintf(
+            message:      sprintf(
                 '%s: [%s] uses [%s]. Allow with except: [%s => %s]',
                 $summary,
-                $classNode->className,
+                $functionName === null ? $nodeName : $nodeName . '()',
                 $dependency,
                 var_export($layers[0], true),
                 var_export($layers[1], true)
             ),
-            file:      $classNode->file,
-            line:      $classNode->line,
-            className: $classNode->className,
-            layer:     $classNode->layer,
-            ruleKey:   'circular.' . $classNode->layer,
+            file:         $node->file,
+            line:         $node->line,
+            className:    $nodeName,
+            layer:        $node->layer,
+            ruleKey:      'circular.' . $node->layer,
+            functionName: $functionName,
         );
     }
 

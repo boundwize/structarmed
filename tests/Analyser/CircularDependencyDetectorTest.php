@@ -6,6 +6,7 @@ namespace Boundwize\StructArmed\Tests\Analyser;
 
 use Boundwize\StructArmed\Analyser\CircularDependencyDetector;
 use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -219,6 +220,35 @@ final class CircularDependencyDetectorTest extends TestCase
                 'line'    => 7,
                 'class'   => 'App\B\Foo',
                 'layer'   => 'B',
+            ],
+            $violations[0]->toArray()
+        );
+    }
+
+    public function testViolationPointsAtTheReportedFunction(): void
+    {
+        $circularDependencyDetector = new CircularDependencyDetector();
+        $circularDependencyDetector->addReference(
+            new FunctionNode('App\B\make_bar', '/src/App/B/functions.php', 9, 'B'),
+            'App\A\Bar',
+            'A'
+        );
+        $circularDependencyDetector->addReference($this->classNode('App\A\Bar', 'A'), 'App\B\Foo', 'B');
+        $circularDependencyDetector->addReference($this->classNode('App\A\Baz', 'A'), 'App\B\Foo', 'B');
+
+        $violations = $circularDependencyDetector->violations();
+
+        $this->assertCount(1, $violations);
+        $this->assertSame(
+            [
+                'rule'     => 'circular.B',
+                'message'  => 'Layers [B] and [A] depend on each other: [App\B\make_bar()] uses [App\A\Bar].'
+                    . " Allow with except: ['A' => 'B']",
+                'file'     => '/src/App/B/functions.php',
+                'line'     => 9,
+                'class'    => 'App\B\make_bar',
+                'layer'    => 'B',
+                'function' => 'App\B\make_bar',
             ],
             $violations[0]->toArray()
         );

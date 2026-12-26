@@ -318,6 +318,56 @@ final class AnalyserLayerExcludeMatcherTest extends TestCase
         );
     }
 
+    public function testClassExcludedFromAPatternLayerIsNotResolvedBackToItForANamedFunction(): void
+    {
+        $basePath = $this->makeCourseProject();
+        $this->writeFiles($basePath, [
+            'app/Modules/Course/functions.php' => <<<'PHP'
+                <?php
+
+                namespace Acme\Modules\Course;
+
+                function accept(CourseApi $courseApi): void
+                {
+                }
+
+                // a function, not the class of the same name
+                function call(): void
+                {
+                    \Acme\Modules\Course\CourseApi();
+                }
+
+                PHP,
+        ]);
+
+        $messages = static function (?AttributeMatcher $attributeMatcher) use ($basePath): array {
+            $architecture = Architecture::define()
+                ->layer('Course', 'app/Modules/Course/', excludePath: 'app/Modules/Course/CourseApi.php')
+                ->layerPattern('Api', '/CourseApi$/i', excludeMatcher: $attributeMatcher)
+                ->ruleset(['Course' => []]);
+            $messages     = [];
+
+            foreach ((new Analyser($basePath))->analyse($architecture) as $violation) {
+                $messages[] = $violation->message;
+            }
+
+            return $messages;
+        };
+
+        $call = 'Function [Acme\Modules\Course\call()] in layer [Course] must not depend on '
+            . '[Acme\Modules\Course\CourseApi] which belongs to layer [Api]';
+
+        $this->assertSame(
+            [
+                'Function [Acme\Modules\Course\accept()] in layer [Course] must not depend on '
+                . '[Acme\Modules\Course\CourseApi] which belongs to layer [Api]',
+                $call,
+            ],
+            $messages(null)
+        );
+        $this->assertSame([$call], $messages(new AttributeMatcher(self::EXPORTED)));
+    }
+
     public function testInheritedConstantNamedLikeAnExcludedClassKeepsItsPatternLayer(): void
     {
         $basePath = $this->makeCourseProject();

@@ -590,6 +590,19 @@ final class ArchitectureTest extends TestCase
         $this->assertSame(['App\\Bar'], $skips['App\\Qux']);
     }
 
+    public function testSkipFunctionViolationAccumulatesAcrossCalls(): void
+    {
+        $architecture = Architecture::define()
+            ->skipFunctionViolation('App\\helper', 'App\\Bar')
+            ->skipFunctionViolation('App\\helper', ['App\\Baz', 'App\\qux'])
+            ->skipFunctionViolation('App\\bar', 'App\\Bar');
+
+        $this->assertSame(
+            ['App\\helper' => ['App\\Bar', 'App\\Baz', 'App\\qux'], 'App\\bar' => ['App\\Bar']],
+            $architecture->getFunctionViolationSkips()
+        );
+    }
+
     public function testSkipPathsForRulesetAcceptsStringAndArray(): void
     {
         $architecture = Architecture::define()
@@ -658,10 +671,10 @@ final class ArchitectureTest extends TestCase
     {
         $architecture = Architecture::define();
 
-        $this->assertFalse($architecture->forbidsCircularDependencies());
+        $this->assertFalse($architecture->isForbidCircularDependencies());
         $this->assertSame([], $architecture->getAllowedCircularDependencyPairs());
         $this->assertSame($architecture, $architecture->forbidCircularDependencies());
-        $this->assertTrue($architecture->forbidsCircularDependencies());
+        $this->assertTrue($architecture->isForbidCircularDependencies());
         $this->assertSame([], $architecture->getAllowedCircularDependencyPairs());
 
         // Either layer of a pair can be the key, and a pair given twice is one pair.
@@ -686,16 +699,16 @@ final class ArchitectureTest extends TestCase
 
         $this->assertSame([['Core', 'Preset']], $architecture->getAllowedCircularDependencyPairs());
         $this->assertSame([], $architecture->forbidCircularDependencies()->getAllowedCircularDependencyPairs());
-        $this->assertTrue($architecture->forbidsCircularDependencies());
+        $this->assertTrue($architecture->isForbidCircularDependencies());
 
         // The check is turned off again, together with its allowed pairs.
         $architecture->forbidCircularDependencies(['Core' => 'Preset']);
 
         $this->assertSame($architecture, $architecture->allowCircularDependencies());
-        $this->assertFalse($architecture->forbidsCircularDependencies());
+        $this->assertFalse($architecture->isForbidCircularDependencies());
         $this->assertSame([], $architecture->getAllowedCircularDependencyPairs());
         $this->assertTrue(
-            $architecture->allowCircularDependencies()->forbidCircularDependencies()->forbidsCircularDependencies()
+            $architecture->allowCircularDependencies()->forbidCircularDependencies()->isForbidCircularDependencies()
         );
     }
 
