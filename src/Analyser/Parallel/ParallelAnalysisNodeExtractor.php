@@ -260,159 +260,164 @@ final readonly class ParallelAnalysisNodeExtractor
         // dependencies, so each string is kept once across all of them.
         SharedStrings::start();
 
-        while ($pending !== []) {
-            $anyActivity = false;
+        try {
+            while ($pending !== []) {
+                $anyActivity = false;
 
-            // always re-init $canSelect as it can be modified to false by stream_select() failure
-            $canSelect = $initCanSelect;
+                // always re-init $canSelect as it can be modified to false by stream_select() failure
+                $canSelect = $initCanSelect;
 
-            if ($canSelect) {
-                $read   = array_map(static fn (array $worker): mixed => $worker['stdoutPipe'], $pending);
-                $write  = null;
-                $except = null;
+                if ($canSelect) {
+                    $read   = array_map(static fn (array $worker): mixed => $worker['stdoutPipe'], $pending);
+                    $write  = null;
+                    $except = null;
 
-                // Blocks until a worker exits; a failed select falls back to this pass' poll sleep.
-                // phpcs:disable SlevomatCodingStandard.Namespaces.ReferenceUsedNamesOnly.ReferenceViaFallbackGlobalName
-                // to avoid error in test that mock it
-                $canSelect = stream_select($read, $write, $except, null) !== false;
-                // phpcs:enable
-            }
-
-            foreach ($pending as $key => $worker) {
-                // Only selected workers are read: fread() on a Windows pipe waits until that worker writes or exits.
-                if ($canSelect && ! isset($read[$key])) {
-                    continue;
+                    // Blocks until a worker exits; a failed select falls back to this pass' poll sleep.
+                    // phpcs:disable SlevomatCodingStandard.Namespaces.ReferenceUsedNamesOnly.ReferenceViaFallbackGlobalName
+                    // to avoid error in test that mock it
+                    $canSelect = stream_select($read, $write, $except, null) !== false;
+                    // phpcs:enable
                 }
 
-                $stdoutPipe = $worker['stdoutPipe'];
-
-                $data = fread($stdoutPipe, 8192);
-                if ($data !== false && $data !== '') {
-                    // One chunk index per parsed file; a read may end mid-line.
-                    $lines                   = explode("\n", $worker['buffer'] . $data);
-                    $pending[$key]['buffer'] = array_pop($lines);
-
-                    foreach ($lines as $line) {
-                        $file = $worker['files'][(int) $line] ?? null;
-
-                        if ($file !== null) {
-                            $progressHandler?->advance($file);
-                        }
+                foreach ($pending as $key => $worker) {
+                    // Only selected workers are read: fread() on a Windows pipe waits until that worker
+                    // writes or exits.
+                    if ($canSelect && ! isset($read[$key])) {
+                        continue;
                     }
 
+                    $stdoutPipe = $worker['stdoutPipe'];
+
+                    $data = fread($stdoutPipe, 8192);
+                    if ($data !== false && $data !== '') {
+                        // One chunk index per parsed file; a read may end mid-line.
+                        $lines                   = explode("\n", $worker['buffer'] . $data);
+                        $pending[$key]['buffer'] = array_pop($lines);
+
+                        foreach ($lines as $line) {
+                            $file = $worker['files'][(int) $line] ?? null;
+
+                            if ($file !== null) {
+                                $progressHandler?->advance($file);
+                            }
+                        }
+
+                        $anyActivity = true;
+                    }
+
+                    if (! feof($stdoutPipe)) {
+                        continue;
+                    }
+
+                    // Pipe EOF means the worker exited and the OS closed its write end.
+                    // proc_close() has not been called yet so waitpid() inside it correctly
+                    // returns the real exit code (no double-waitpid race with proc_get_status).
+                    fclose($stdoutPipe);
+
+                    if ($worker['pid'] !== null) {
+                        $exitCode = $this->reapForkedWorker($worker['pid']);
+                    } else {
+                        /** @phpstan-var resource $procResource */
+                        $procResource = $worker['process'];
+                        $exitCode     = proc_close($procResource);
+                    }
+
+                    try {
+                        $result = null;
+
+                        foreach (WorkerResultFile::read($worker['outputFile']) as $result) {
+                            if (! is_array($result) || ! is_array($result['nodes'] ?? null)) {
+                                break;
+                            }
+
+                            /** @var list<ClassNode> $workerNodes */
+                            $workerNodes = $result['nodes'];
+                            /** @var array<string, FileAnalysis> $workerFileAnalyses */
+                            $workerFileAnalyses = $result['fileAnalyses'] ?? [];
+                            /** @var list<AnonymousClassNode> $workerAnonymousClassNodes */
+                            $workerAnonymousClassNodes = $result['anonymousClassNodes'] ?? [];
+                            /** @var array<string, true> $workerReferences */
+                            $workerReferences = $result['references'] ?? [];
+                            /** @var array<string, true> $workerInstantiations */
+                            $workerInstantiations = $result['instantiations'] ?? [];
+                            /** @var list<FunctionNode> $workerFunctionNodes */
+                            $workerFunctionNodes = $result['functionNodes'] ?? [];
+                            /** @var list<AnonymousFunctionNode> $workerAnonymousFunctionNodes */
+                            $workerAnonymousFunctionNodes = $result['anonymousFunctionNodes'] ?? [];
+
+                            array_push($nodes, ...$workerNodes);
+                            array_push($anonymousClassNodes, ...$workerAnonymousClassNodes);
+                            array_push($functionNodes, ...$workerFunctionNodes);
+                            array_push($anonymousFunctionNodes, ...$workerAnonymousFunctionNodes);
+                            $fileAnalyses   += $workerFileAnalyses;
+                            $references     += $workerReferences;
+                            $instantiations += $workerInstantiations;
+                        }
+
+                        // A worker that died before writing a payload (OOM, fatal error, killed process) leaves an
+                        // empty output file and a non-zero exit code; report the exit failure and stderr first instead
+                        // of masking it behind a generic "invalid payload" protocol error.
+                        if ($exitCode !== 0) {
+                            throw $this->workerFailure(
+                                is_array($result) && is_string($result['error'] ?? null)
+                                    ? $result['error']
+                                    : sprintf('worker exited with code %d', $exitCode),
+                                $worker['stderrFile'],
+                            );
+                        }
+
+                        if (
+                            ! is_array($result)
+                            || ! is_array($result['nodes'] ?? null)
+                            || ! array_key_exists('error', $result)
+                        ) {
+                            throw new RuntimeException('Parallel analysis worker returned an invalid payload.');
+                        }
+
+                        $error = $result['error'];
+
+                        if ($error !== null) {
+                            if (! is_string($error)) {
+                                throw new RuntimeException(
+                                    'Parallel analysis worker returned an invalid error payload.'
+                                );
+                            }
+
+                            throw $this->workerFailure($error, $worker['stderrFile']);
+                        }
+                    } catch (RuntimeException $runtimeException) {
+                        $failures[] = sprintf('[worker #%d] %s', $key + 1, $runtimeException->getMessage());
+                    } finally {
+                        // Release the last chunk's array containers before loading the next worker's result.
+                        unset(
+                            $result,
+                            $workerNodes,
+                            $workerFileAnalyses,
+                            $workerAnonymousClassNodes,
+                            $workerReferences,
+                            $workerInstantiations,
+                            $workerFunctionNodes,
+                            $workerAnonymousFunctionNodes,
+                        );
+
+                        $this->cleanup([
+                            $worker['inputFile'],
+                            $worker['outputFile'],
+                            $worker['stderrFile'],
+                        ]);
+                    }
+
+                    unset($pending[$key]);
                     $anyActivity = true;
                 }
 
-                if (! feof($stdoutPipe)) {
-                    continue;
+                if (! $anyActivity && ! $canSelect) {
+                    usleep(5000);
                 }
-
-                // Pipe EOF means the worker exited and the OS closed its write end.
-                // proc_close() has not been called yet so waitpid() inside it correctly
-                // returns the real exit code (no double-waitpid race with proc_get_status).
-                fclose($stdoutPipe);
-
-                if ($worker['pid'] !== null) {
-                    $exitCode = $this->reapForkedWorker($worker['pid']);
-                } else {
-                    /** @phpstan-var resource $procResource */
-                    $procResource = $worker['process'];
-                    $exitCode     = proc_close($procResource);
-                }
-
-                try {
-                    $result = null;
-
-                    foreach (WorkerResultFile::read($worker['outputFile']) as $result) {
-                        if (! is_array($result) || ! is_array($result['nodes'] ?? null)) {
-                            break;
-                        }
-
-                        /** @var list<ClassNode> $workerNodes */
-                        $workerNodes = $result['nodes'];
-                        /** @var array<string, FileAnalysis> $workerFileAnalyses */
-                        $workerFileAnalyses = $result['fileAnalyses'] ?? [];
-                        /** @var list<AnonymousClassNode> $workerAnonymousClassNodes */
-                        $workerAnonymousClassNodes = $result['anonymousClassNodes'] ?? [];
-                        /** @var array<string, true> $workerReferences */
-                        $workerReferences = $result['references'] ?? [];
-                        /** @var array<string, true> $workerInstantiations */
-                        $workerInstantiations = $result['instantiations'] ?? [];
-                        /** @var list<FunctionNode> $workerFunctionNodes */
-                        $workerFunctionNodes = $result['functionNodes'] ?? [];
-                        /** @var list<AnonymousFunctionNode> $workerAnonymousFunctionNodes */
-                        $workerAnonymousFunctionNodes = $result['anonymousFunctionNodes'] ?? [];
-
-                        array_push($nodes, ...$workerNodes);
-                        array_push($anonymousClassNodes, ...$workerAnonymousClassNodes);
-                        array_push($functionNodes, ...$workerFunctionNodes);
-                        array_push($anonymousFunctionNodes, ...$workerAnonymousFunctionNodes);
-                        $fileAnalyses   += $workerFileAnalyses;
-                        $references     += $workerReferences;
-                        $instantiations += $workerInstantiations;
-                    }
-
-                    // A worker that died before writing a payload (OOM, fatal error, killed process) leaves an
-                    // empty output file and a non-zero exit code; report the exit failure and stderr first instead
-                    // of masking it behind a generic "invalid payload" protocol error.
-                    if ($exitCode !== 0) {
-                        throw $this->workerFailure(
-                            is_array($result) && is_string($result['error'] ?? null)
-                                ? $result['error']
-                                : sprintf('worker exited with code %d', $exitCode),
-                            $worker['stderrFile'],
-                        );
-                    }
-
-                    if (
-                        ! is_array($result)
-                        || ! is_array($result['nodes'] ?? null)
-                        || ! array_key_exists('error', $result)
-                    ) {
-                        throw new RuntimeException('Parallel analysis worker returned an invalid payload.');
-                    }
-
-                    $error = $result['error'];
-
-                    if ($error !== null) {
-                        if (! is_string($error)) {
-                            throw new RuntimeException('Parallel analysis worker returned an invalid error payload.');
-                        }
-
-                        throw $this->workerFailure($error, $worker['stderrFile']);
-                    }
-                } catch (RuntimeException $runtimeException) {
-                    $failures[] = sprintf('[worker #%d] %s', $key + 1, $runtimeException->getMessage());
-                } finally {
-                    // Release the last chunk's array containers before loading the next worker's result.
-                    unset(
-                        $result,
-                        $workerNodes,
-                        $workerFileAnalyses,
-                        $workerAnonymousClassNodes,
-                        $workerReferences,
-                        $workerInstantiations,
-                        $workerFunctionNodes,
-                        $workerAnonymousFunctionNodes,
-                    );
-
-                    $this->cleanup([
-                        $worker['inputFile'],
-                        $worker['outputFile'],
-                        $worker['stderrFile'],
-                    ]);
-                }
-
-                unset($pending[$key]);
-                $anyActivity = true;
             }
-
-            if (! $anyActivity && ! $canSelect) {
-                usleep(5000);
-            }
+        } finally {
+            SharedStrings::stop();
         }
-
-        SharedStrings::stop();
 
         // when --no-cache is used, the directory only held worker temporary files:
         // remove it best-effort, rmdir() refuses a non-empty directory atomically,
