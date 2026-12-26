@@ -83,7 +83,7 @@ final readonly class PhpFileCollector
                 continue;
             }
 
-            $files[] = Path::normalise($path, canonicalise: ! $isCanonical);
+            $files[] = $isCanonical ? Path::normaliseCanonical($path) : Path::normalise($path, canonicalise: true);
         }
     }
 }
