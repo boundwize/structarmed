@@ -430,11 +430,11 @@ PHP));
 use App\Storefront\Cart;
 use App\Storefront\ExpressCheckout;
 
-// The second spelling of Cart is the same class, counted once, and a call to
-// a function named like the class Checkout is not that class.
+// The second spelling of Cart is the same class, counted once. A function or
+// a constant named like the class Checkout is not that class.
 function make_cart(?\app\storefront\cart $same = null, ?ExpressCheckout $expressCheckout = null): Cart
 {
-    \App\Storefront\checkout();
+    \App\Storefront\checkout(\App\Storefront\Checkout);
 
     return new Cart();
 }
@@ -505,6 +505,145 @@ PHP));
                 $basePath,
                 $this->architecture()->forbidCircularDependencies(['Core' => 'Storefront'])
             )
+        );
+    }
+
+    public function testFunctionsAndClassesReferToEachOther(): void
+    {
+        $thing = <<<'PHP'
+final class Thing
+{
+}
+
+PHP;
+        $item  = <<<'PHP'
+final class Item
+{
+    public function __construct(public ?\App\A\Thing $thing = null)
+    {
+    }
+}
+
+PHP;
+
+        $itemUsesThing = 'circular.B: Layers [B] and [A] depend on each other:'
+            . " [App\B\Item] uses [App\A\Thing]. Allow with except: ['A' => 'B']";
+
+        $scenarios = [
+            'function uses class'    => [
+                [
+                    'src/A/Thing.php'     => $thing,
+                    'src/A/functions.php' => <<<'PHP'
+function make(): \App\B\Item
+{
+    return new \App\B\Item();
+}
+
+PHP,
+                    'src/B/Item.php'      => $item,
+                ],
+                [
+                    'circular.A: Layers [A] and [B] depend on each other:'
+                    . " [App\A\make()] uses [App\B\Item]. Allow with except: ['A' => 'B']",
+                    $itemUsesThing,
+                ],
+            ],
+            'class uses function'    => [
+                [
+                    'src/A/Thing.php'     => <<<'PHP'
+final class Thing
+{
+    public function label(): string
+    {
+        return \App\B\label();
+    }
+}
+
+PHP,
+                    'src/B/Item.php'      => $item,
+                    'src/B/functions.php' => <<<'PHP'
+function label(): string
+{
+    return 'name';
+}
+
+PHP,
+                ],
+                [
+                    'circular.A: Layers [A] and [B] depend on each other:'
+                    . " [App\A\Thing] uses [App\B\label()]. Allow with except: ['A' => 'B']",
+                    $itemUsesThing,
+                ],
+            ],
+            'function uses function' => [
+                [
+                    'src/A/functions.php' => <<<'PHP'
+// Function names are case-insensitive: both spellings are one function. A
+// function of the same layer is no reference.
+function make(): string
+{
+    return \App\B\label() . \App\B\LABEL() . suffix();
+}
+
+function suffix(): string
+{
+    return '!';
+}
+
+PHP,
+                    'src/B/functions.php' => <<<'PHP'
+function label(): string
+{
+    return \App\A\suffix();
+}
+
+PHP,
+                ],
+                [
+                    'circular.A: Layers [A] and [B] depend on each other:'
+                    . " [App\A\make()] uses [App\B\label()]. Allow with except: ['A' => 'B']",
+                    'circular.B: Layers [B] and [A] depend on each other:'
+                    . " [App\B\label()] uses [App\A\suffix()]. Allow with except: ['A' => 'B']",
+                ],
+            ],
+        ];
+
+        $architecture = static fn (): Architecture => Architecture::define()
+            ->layer('A', 'src/A/')
+            ->layer('B', 'src/B/')
+            ->ruleset(['A' => ['B'], 'B' => ['A']])
+            ->forbidCircularDependencies();
+
+        foreach ($scenarios as $scenario => [$files, $expected]) {
+            $basePath = $this->makeTemporaryDirectory('structarmed-circular-functions');
+
+            file_put_contents($basePath . '/composer.json', '{"autoload":{"psr-4":{"App\\\\":"src/"}}}');
+
+            foreach ($files as $file => $body) {
+                $path = $basePath . '/' . $file;
+
+                if (! is_dir(dirname($path))) {
+                    mkdir(dirname($path), 0777, true);
+                }
+
+                file_put_contents($path, $this->classSource(dirname($file) === 'src/A' ? 'A' : 'B', $body));
+            }
+
+            $this->assertSame($expected, $this->violations($basePath, $architecture()), $scenario);
+        }
+
+        // $basePath is the project of the last scenario. The call is skipped
+        // by the declared name of the function, in either spelling.
+        $this->assertSame(
+            [],
+            $this->violations(
+                $basePath,
+                $architecture()->skipFunctionViolation('App\A\make', 'App\B\label')
+            )
+        );
+        $this->assertSame(
+            [],
+            $this->violations($basePath, $architecture()->skipPath('src/B/functions.php'))
         );
     }
 

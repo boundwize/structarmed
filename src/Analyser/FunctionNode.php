@@ -45,6 +45,8 @@ final class FunctionNode
      *                                         `try`) nested in the function body; 0 without any. An
      *                                         anonymous function or class written in the function is
      *                                         not counted.
+     * @param list<string> $nonClassDependencies Dependencies the function only uses as a function or
+     *                                           constant name, never as a class-like name
      */
     public function __construct(
         public readonly string $functionName,
@@ -64,6 +66,7 @@ final class FunctionNode
         public readonly bool $isConditional = false,
         public readonly array $attributes = [],
         public readonly int $nestingDepth = 0,
+        public readonly array $nonClassDependencies = [],
     ) {
         $this->layers = $layers ?: array_filter([$this->layer]);
     }

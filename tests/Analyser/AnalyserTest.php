@@ -7008,6 +7008,71 @@ PHP;
         }
     }
 
+    public function testAnalyserRulesetTellsAConstantFromAClassOfTheSameNameInANamedFunction(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/Lib/LIMIT.php'     => <<<'PHP'
+                <?php
+
+                namespace Lib;
+
+                class LIMIT
+                {
+                }
+
+                const LIMIT = 100;
+                PHP,
+            'src/App/functions.php' => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                // The constant is in no path-based layer; the class is.
+                function calculate(): int
+                {
+                    return \Lib\LIMIT;
+                }
+
+                // Used as a class in a closure of the function: the name is the class.
+                function build(): int
+                {
+                    $build = static fn (): object => new \Lib\LIMIT();
+
+                    return \Lib\LIMIT;
+                }
+                PHP,
+        ]);
+
+        $architecture = Architecture::define()
+            ->layer('App', 'src/App/')
+            ->layer('Lib', 'src/Lib/')
+            ->ruleset(['App' => []]);
+
+        $both = Architecture::define()
+            ->layer('App', 'src/App/')
+            ->layer('Lib', 'src/Lib/')
+            ->ruleset(['App' => ['Lib'], 'Lib' => ['App']])
+            ->forbidCircularDependencies();
+
+        foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
+            $messages = [];
+
+            foreach ([$architecture, $both] as $configured) {
+                $violations = (new Analyser($basePath))->analyse($configured, ['src/'], null, $analyserOptions);
+
+                foreach ($violations as $violation) {
+                    $messages[] = $violation->message;
+                }
+            }
+
+            // No circle either: Lib does not use App, and calculate() does not use the class.
+            $this->assertSame(
+                ['Function [App\build()] in layer [App] must not depend on [Lib\LIMIT] which belongs to layer [Lib]'],
+                $messages
+            );
+        }
+    }
+
     public function testAnalyserRulesetSkipFunctionViolationSuppressesViolation(): void
     {
         $basePath = $this->makeTempProject([

@@ -611,6 +611,14 @@ final class AnalyserLayerMatcherTest extends TestCase
                     return new \Lib\RUN();
                 }
 
+                // Both usages in one function: the name is the class.
+                function both(): object
+                {
+                    \Lib\Run();
+
+                    return new \Lib\Run();
+                }
+
                 PHP,
         ]);
 
@@ -632,6 +640,8 @@ final class AnalyserLayerMatcherTest extends TestCase
                 [
                     'Function [App\instantiate()] in layer [Consumer] must not depend on '
                     . '[Lib\RUN] which belongs to layer [Restricted]',
+                    'Function [App\both()] in layer [Consumer] must not depend on '
+                    . '[Lib\Run] which belongs to layer [Restricted]',
                 ],
             ],
             [

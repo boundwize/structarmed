@@ -69,7 +69,8 @@ final class CircularDependencyDetector
     }
 
     /**
-     * Records that $node uses $dependency, a class-like of another layer.
+     * Records that $node uses $dependency, a class-like or a named function
+     * of another layer; the function is passed with parentheses.
      * The caller passes each distinct node → dependency reference once.
      */
     public function addReference(

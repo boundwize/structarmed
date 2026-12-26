@@ -44,6 +44,8 @@ use function array_combine;
 use function array_diff;
 use function array_fill_keys;
 use function array_filter;
+use function array_flip;
+use function array_intersect_key;
 use function array_key_exists;
 use function array_keys;
 use function array_pop;
@@ -422,11 +424,10 @@ final readonly class Analyser
             }
         }
 
-        // A named function records the functions it calls.
         foreach ($hasRuleset ? $functionNodes : [] as $functionNode) {
-            foreach ($functionNode->functionCalls as $functionCall) {
-                if (isset($classPrimaryLayerMap[$functionCall])) {
-                    $nonClassLayeredClassNames[$functionCall] = $functionCall;
+            foreach ($functionNode->nonClassDependencies as $nonClassDependency) {
+                if (isset($classPrimaryLayerMap[$nonClassDependency])) {
+                    $nonClassLayeredClassNames[$nonClassDependency] = $nonClassDependency;
                 }
             }
         }
@@ -499,7 +500,6 @@ final readonly class Analyser
 
             if ($rulesetNode instanceof ClassNode) {
                 $nodeName           = $rulesetNode->className;
-                $functionCalls      = null;
                 $skippedDepsForNode = $classViolationSkipMaps[$nodeName] ?? [];
                 $dependencies       = $this->dependenciesForClass(
                     $nodeName,
@@ -509,7 +509,6 @@ final readonly class Analyser
                 );
             } else {
                 $nodeName           = $rulesetNode->functionName;
-                $functionCalls      = $rulesetNode->functionCalls;
                 $skippedDepsForNode = $functionViolationSkipMaps[$nodeName] ?? [];
                 $dependencies       = $rulesetNode->dependencies;
             }
@@ -538,10 +537,11 @@ final readonly class Analyser
                     $isMemoised   = false;
                     $primaryLayer = null;
 
-                    // A function node records its calls, not its constant fetches.
-                    $isNonClassDependency = $functionCalls === null
-                        ? $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps)
-                        : in_array($dependency, $functionCalls, true);
+                    // A function takes no part in the class hierarchy, so
+                    // its own record of the name decides.
+                    $isNonClassDependency = $rulesetNode instanceof FunctionNode
+                        ? in_array($dependency, $rulesetNode->nonClassDependencies, true)
+                        : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps);
 
                     if (! $isNonClassDependency) {
                         $scannedName  = $declaredName;
@@ -581,9 +581,9 @@ final readonly class Analyser
 
                     if (
                         $excludedLayers !== []
-                        && ! ($functionCalls === null
-                            ? $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps)
-                            : in_array($dependency, $functionCalls, true))
+                        && ! ($rulesetNode instanceof FunctionNode
+                            ? in_array($dependency, $rulesetNode->nonClassDependencies, true)
+                            : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps))
                     ) {
                         $depLayers = array_values(array_diff($depLayers, $excludedLayers));
                     }
@@ -615,8 +615,8 @@ final readonly class Analyser
                 $rulesetViolationCollection->add(new RuleViolation(
                     message:      sprintf(
                         '%s [%s] in layer [%s] must not depend on [%s] which belongs to layer [%s]',
-                        $functionCalls === null ? $rulesetNode->getType() : 'Function',
-                        $functionCalls === null ? $nodeName : $nodeName . '()',
+                        $rulesetNode instanceof FunctionNode ? 'Function' : $rulesetNode->getType(),
+                        $rulesetNode instanceof FunctionNode ? $nodeName . '()' : $nodeName,
                         $rulesetNode->layer,
                         $dependency,
                         $violatingLayer
@@ -626,7 +626,7 @@ final readonly class Analyser
                     className:    $nodeName,
                     layer:        $rulesetNode->layer,
                     ruleKey:      'ruleset.' . $rulesetNode->layer,
-                    functionName: $functionCalls === null ? null : $nodeName,
+                    functionName: $rulesetNode instanceof FunctionNode ? $nodeName : null,
                 ));
             }
         }
@@ -794,8 +794,8 @@ final readonly class Analyser
     /**
      * Passes each distinct class or named function → dependency reference
      * between two layers to the detector, from the dependencies the ruleset
-     * checks read, inherited ones included. A named function is only ever the
-     * using end: a call to it is no dependency on its layer.
+     * checks read, inherited ones included. The dependency is a scanned
+     * class-like, or a scanned named function the class or function calls.
      *
      * Left out: a reference within a layer or between nodes sharing one, an
      * unscanned dependency, scan-scope layers, a node under a skipped path on
@@ -832,6 +832,10 @@ final readonly class Analyser
         $functionComparedLayerMaps = [];
         $sourceNodes               = [];
 
+        // Lowercase function name → the function, as function names are
+        // case-insensitive.
+        $calledFunctionNodes = [];
+
         foreach ($rulesetNodes as $rulesetNode) {
             if ($rulesetNode->layer === null || $globalSkipPathMatcher->isSkipped($rulesetNode->file)) {
                 continue;
@@ -848,7 +852,8 @@ final readonly class Analyser
             if ($rulesetNode instanceof ClassNode) {
                 $comparedLayerMaps[$rulesetNode->className] = $comparedLayerMap;
             } elseif (isset($comparedLayerMap[$rulesetNode->layer])) {
-                $functionComparedLayerMaps[$rulesetNode->functionName] = $comparedLayerMap;
+                $functionComparedLayerMaps[$rulesetNode->functionName]       = $comparedLayerMap;
+                $calledFunctionNodes[strtolower($rulesetNode->functionName)] = $rulesetNode;
             }
 
             if (isset($comparedLayerMap[$rulesetNode->layer])) {
@@ -861,7 +866,6 @@ final readonly class Analyser
 
             if ($sourceNode instanceof ClassNode) {
                 $nodeName           = $sourceNode->className;
-                $functionCalls      = null;
                 $comparedLayerMap   = $comparedLayerMaps[$nodeName];
                 $skippedDepsForNode = $classViolationSkipMaps[$nodeName] ?? [];
                 $dependencies       = $this->dependenciesForClass(
@@ -872,7 +876,6 @@ final readonly class Analyser
                 );
             } else {
                 $nodeName           = $sourceNode->functionName;
-                $functionCalls      = $sourceNode->functionCalls;
                 $comparedLayerMap   = $functionComparedLayerMaps[$nodeName];
                 $skippedDepsForNode = $functionViolationSkipMaps[$nodeName] ?? [];
                 $dependencies       = $sourceNode->dependencies;
@@ -883,19 +886,41 @@ final readonly class Analyser
                     continue;
                 }
 
+                $calledFunctionNode = $calledFunctionNodes === []
+                    ? null
+                    : $calledFunctionNodes[strtolower($dependency)] ?? null;
+
+                // A call to a scanned function. The name may be that of a
+                // class the node uses as well, which is looked at below.
+                if ($calledFunctionNode !== null && in_array($dependency, $sourceNode->functionCalls, true)) {
+                    $calledFunctionName = $calledFunctionNode->functionName;
+                    $calledName         = $calledFunctionName . '()';
+
+                    if (! isset($seen[$calledName]) && ! isset($skippedDepsForNode[$calledFunctionName])) {
+                        $seen[$calledName] = true;
+
+                        if (array_intersect_key($comparedLayerMap, array_flip($calledFunctionNode->layers)) === []) {
+                            $circularDependencyDetector->addReference(
+                                $sourceNode,
+                                $calledName,
+                                (string) $calledFunctionNode->layer
+                            );
+                        }
+                    }
+                }
+
                 // As in the ruleset checks: a name that differs from a scanned
                 // class by letter case alone is that class, unless the node
-                // only uses it as a function or constant name. A function
-                // node records its calls, not its constant fetches.
+                // only uses it as a function or constant name.
                 $scannedName  = $dependency;
                 $declaredName = isset($classPrimaryLayerMap[$dependency])
                     ? $nonClassLayeredClassNames[$dependency] ?? null
                     : $layeredClassNameMap[strtolower($dependency)] ?? null;
 
                 if ($declaredName !== null) {
-                    $isNonClassDependency = $functionCalls === null
-                        ? $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps)
-                        : in_array($dependency, $functionCalls, true);
+                    $isNonClassDependency = $sourceNode instanceof FunctionNode
+                        ? in_array($dependency, $sourceNode->nonClassDependencies, true)
+                        : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps);
 
                     if ($isNonClassDependency) {
                         continue;

@@ -965,13 +965,14 @@ final class AnalysisResultCacheTest extends TestCase
                 paramCount:           2,
                 cyclomaticComplexity: 4,
                 lineCount:            9,
-                dependencies:         ['App\\Money'],
+                dependencies:         ['App\\Money', 'App\\LIMIT'],
                 functionCalls:        ['sprintf'],
                 superglobals:         ['$_GET'],
                 languageConstructs:   ['echo'],
                 layers:               ['Source', 'Support'],
                 isConditional:        true,
                 nestingDepth:         3,
+                nonClassDependencies: ['App\\LIMIT'],
             ),
         ];
         $anonymousFunctionNodes = [
@@ -1041,6 +1042,8 @@ final class AnalysisResultCacheTest extends TestCase
             $this->assertArrayNotHasKey('layers', $storedClosure);
             $this->assertSame(['App\\helper'], $storedClosure['functionCalls']);
             $this->assertSame(3, $storedFunction['nestingDepth']);
+            $this->assertSame(['App\\LIMIT'], $storedFunction['nonClassDependencies']);
+            $this->assertSame(['App\\LIMIT'], $loaded['functionNodes'][0]->nonClassDependencies);
             $this->assertArrayNotHasKey('nestingDepth', $storedClosure);
             $this->assertSame(0, $loaded['anonymousFunctionNodes'][0]->nestingDepth);
             $this->assertSame(2, $loaded['anonymousFunctionNodes'][1]->nestingDepth);
@@ -1173,6 +1176,9 @@ final class AnalysisResultCacheTest extends TestCase
         yield 'function node with invalid layer' => [['functionNodes' => [['layer' => 1] + $validFunction]]];
         yield 'function node with invalid dependencies' => [
             ['functionNodes' => [['dependencies' => [1]] + $validFunction]],
+        ];
+        yield 'function node with invalid non-class dependencies' => [
+            ['functionNodes' => [['nonClassDependencies' => [1]] + $validFunction]],
         ];
         yield 'function node with invalid nesting depth' => [
             ['functionNodes' => [['nestingDepth' => '2'] + $validFunction]],

@@ -410,6 +410,8 @@ A ruleset checks the dependencies recorded for each named class-like (a class, i
 
 Dependency targets do not have to be scanned class-likes. An unscanned dependency can resolve to a layer through `layerPattern()`. Recorded function calls and constant references, including imported functions and constants, can also break the ruleset when their names match a layer pattern. Their declaration files are not used to resolve path-based dependency layers. Dependencies that resolve to no layer are allowed.
 
+A scanned class-like can share its name with a function or a constant. Inside one class or named function, a name that is only called or only fetched as a constant is not that class-like. A name that is also used as a class-like there, such as with `new`, is the class-like.
+
 ```php
 namespace App\Domain;
 
@@ -594,7 +596,7 @@ The ruleset allows both directions, so it reports nothing. The two layers still 
 circular.Core  Layers [Core] and [Storefront] depend on each other: [App\Core\Product] uses [App\Storefront\Cart]. Allow with except: ['Core' => 'Storefront']
 ```
 
-The check is off unless `forbidCircularDependencies()` is called, and needs a ruleset to be defined, in the config file or one it imports. Layers that are not keys of the ruleset still take part. It builds a graph of the layers from the same dependencies a ruleset reads, inherited ones included, and [docblock dependencies](#dependencies-named-only-in-docblocks) when they are turned on. Each class and each named function counts once for each class-like it depends on. A named function is only ever the using end of a reference: a call to it is no dependency on its layer.
+The check is off unless `forbidCircularDependencies()` is called, and needs a ruleset to be defined, in the config file or one it imports. Layers that are not keys of the ruleset still take part. It builds a graph of the layers from the same dependencies a ruleset reads, inherited ones included, and [docblock dependencies](#dependencies-named-only-in-docblocks) when they are turned on. Each class and each named function counts once for each class-like it depends on and for each named function it calls. So a circle can run through classes, through functions, or through both: a function that uses a class, a class that calls a function, or a function that calls another function. Unlike a ruleset check, a called function is looked up among the scanned functions, so its path-based layers count as well.
 
 | Circle | Reported |
 |---|---|
@@ -603,7 +605,7 @@ The check is off unless `forbidCircularDependencies()` is called, and needs a ru
 
 The direction with fewer references is the cheaper one to remove. Every reported link is set aside before the search goes on, until no circle is left. So removing the reported references leaves the layers free of circles, and a loop that shares a reported link with another circle is not reported a second time.
 
-There is one violation for each class or named function → dependency reference on the reported direction. The rule key is `circular.<Layer>`, with the layer of the reported class or function. A named function is written with parentheses, as in `[App\Core\make_cart()] uses [App\Storefront\Cart]`. A longer loop names its layers:
+There is one violation for each class or named function → dependency reference on the reported direction. The rule key is `circular.<Layer>`, with the layer of the reported class or function. A named function is written with parentheses on either end, as in `[App\Core\make_cart()] uses [App\Storefront\Cart]` or `[App\Storefront\Cart] uses [App\Core\format_price()]`. A longer loop names its layers:
 
 ```text
 circular.Billing  Layers form a circular dependency [Billing → Shipping → Warehouse → Billing]: [App\Billing\Invoice] uses [App\Shipping\Parcel]. Allow with except: ['Billing' => 'Shipping']
@@ -614,7 +616,8 @@ circular.Billing  Layers form a circular dependency [Billing → Shipping → Wa
 Each class and named function is counted in its primary layer. A reference is left out when:
 
 - both ends are in the same layer, or share any layer, as with nested and overlapping layers
-- the dependency is not a scanned class-like, or is in no layer
+- the dependency is not a scanned class-like or a scanned named function, or is in no layer
+- the dependency is a constant, also when a scanned class or function has the same name
 - either end is only in a scan-scope layer (`Source` or `Source[...]`)
 - either end is under a path excluded by `skipPath()` or `skipPaths()`
 - it is listed in [`skipClassViolation()`](#skipping-class-level-violations) or [`skipFunctionViolation()`](#skipping-function-level-violations)
