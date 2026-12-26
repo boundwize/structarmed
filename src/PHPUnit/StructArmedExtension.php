@@ -99,7 +99,7 @@ final class StructArmedExtension implements Extension
                 [],
                 $files,
                 $architecture->hasDocblockDependencies(),
-                $architecture->forbidsCircularDependencies(),
+                $architecture->isForbidCircularDependencies(),
                 $architecture->getAllowedCircularDependencyPairs()
             );
             $cacheKey                = $analysisCacheMetadataFactory->key($metadata);

@@ -820,7 +820,7 @@ final class Architecture
         return $this->hasDocblockDependencies;
     }
 
-    public function forbidsCircularDependencies(): bool
+    public function isForbidCircularDependencies(): bool
     {
         return $this->forbidsCircularDependencies;
     }

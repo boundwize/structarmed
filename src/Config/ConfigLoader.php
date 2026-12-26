@@ -52,7 +52,7 @@ final class ConfigLoader
     private static function validated(Architecture $architecture, string $configPath): Architecture
     {
         // Without this, the check would report nothing and look like a pass.
-        if ($architecture->forbidsCircularDependencies() && $architecture->getRuleset() === []) {
+        if ($architecture->isForbidCircularDependencies() && $architecture->getRuleset() === []) {
             throw new RuntimeException(sprintf(
                 'StructArmed config file [%s] calls forbidCircularDependencies() without a ruleset. '
                 . 'Define the allowed layer dependencies with ruleset() first.',

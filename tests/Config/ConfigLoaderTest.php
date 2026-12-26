@@ -48,8 +48,8 @@ final class ConfigLoaderTest extends TestCase
             'return ' . Architecture::class . '::define()->forbidCircularDependencies()->allowCircularDependencies();'
         );
 
-        $this->assertTrue(ConfigLoader::load($withRuleset)->forbidsCircularDependencies());
-        $this->assertFalse(ConfigLoader::load($allowed)->forbidsCircularDependencies());
+        $this->assertTrue(ConfigLoader::load($withRuleset)->isForbidCircularDependencies());
+        $this->assertFalse(ConfigLoader::load($allowed)->isForbidCircularDependencies());
 
         // A callable config is checked the same way.
         $path = $this->writeTempConfig(<<<'PHP'

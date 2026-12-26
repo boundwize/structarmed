@@ -344,7 +344,7 @@ final readonly class Analyser
                 ],
                 $extractionResult->functionNodes,
             );
-        } elseif ($architecture->forbidsCircularDependencies() && $extractionResult->functionNodes !== []) {
+        } elseif ($architecture->isForbidCircularDependencies() && $extractionResult->functionNodes !== []) {
             $this->resolveFunctionFallbackCalls(
                 [$classNodes, $extractionResult->functionNodes],
                 $extractionResult->functionNodes,
@@ -642,7 +642,7 @@ final readonly class Analyser
 
         // The check extends the ruleset, so it only runs when one is defined;
         // ConfigLoader rejects a config file that forbids circles without one.
-        if ($hasRuleset && $architecture->forbidsCircularDependencies()) {
+        if ($hasRuleset && $architecture->isForbidCircularDependencies()) {
             $circularDependencyDetector = new CircularDependencyDetector(
                 $architecture->getAllowedCircularDependencyPairs()
             );
