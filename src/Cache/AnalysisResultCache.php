@@ -94,7 +94,7 @@ final class AnalysisResultCache
      */
     public function load(string $key, array $metadata): ?RuleViolationCollection
     {
-        $payload = $this->read($key);
+        $payload = $this->readPath($this->path($key));
 
         if ($payload === null) {
             return null;
@@ -404,7 +404,7 @@ final class AnalysisResultCache
     /** @return array<string, mixed>|null */
     private function analysisNodePayload(string $file, string $namespace): ?array
     {
-        $payload = $this->read($this->analysisNodesKey($file, $namespace));
+        $payload = $this->readPath($this->path($this->analysisNodesKey($file, $namespace)));
 
         if ($payload === null || ($payload['metadata'] ?? null) !== $this->fileHashProvider->hash($file)) {
             return null;
@@ -509,14 +509,6 @@ final class AnalysisResultCache
             $this->path($this->analysisNodesKey($file, $namespace)),
             json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR)
         );
-    }
-
-    /**
-     * @return array<string, mixed>|null
-     */
-    private function read(string $key): ?array
-    {
-        return $this->readPath($this->path($key));
     }
 
     /**
