@@ -490,11 +490,11 @@ final readonly class Analyser
 
         // Declarative ruleset dependency checks, per class and function node.
         foreach ($rulesetNodes as $rulesetNode) {
-            if ($globalSkipPathMatcher->isSkipped($rulesetNode->file)) {
+            if ($rulesetNode->layer === null) {
                 continue;
             }
 
-            if ($rulesetNode->layer === null) {
+            if ($globalSkipPathMatcher->isSkipped($rulesetNode->file)) {
                 continue;
             }
 
