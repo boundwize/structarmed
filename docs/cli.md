@@ -269,7 +269,7 @@ vendor/bin/structarmed analyse --no-baseline
 
 # Inspect contents of the current violations in a baseline file
 # Show the summary violations: number of violations per rule whatever layer or file it may found
-vendor/bin/structarmed inspect-baseline --config=structarmed.php --group
+vendor/bin/structarmed inspect-baseline --config=structarmed.php --group rule
 
 # Show the summary violations: number of violations per layer and rule whatever file it may found
 vendor/bin/structarmed inspect-baseline --config=structarmed.php --group layer

@@ -13,24 +13,17 @@ use PHPUnit\Framework\TestCase;
 use function file_put_contents;
 use function ob_get_clean;
 use function ob_start;
-use function putenv;
 
 use const DIRECTORY_SEPARATOR;
 
 #[CoversClass(InspectBaselineCommand::class)]
 final class InspectBaselineCommandTest extends TestCase
 {
+    use ColorTestCaseTrait;
     use TemporaryDirectoryCleanupTrait;
 
-    private const EXIT_CODE_OK      = 0;
-    private const EXIT_CODE_ERROR   = 1;
-    private const EXIT_CODE_WARNING = 2;
-
-    protected function setUp(): void
-    {
-        // otherwise PHPUnit assertions won't work with colorized lines
-        putenv('NO_COLOR=1');
-    }
+    private const EXIT_CODE_OK    = 0;
+    private const EXIT_CODE_ERROR = 1;
 
     /**
      * @param list<string> $argv
@@ -74,41 +67,50 @@ PHP);
     {
         $basePath = $this->makeTemporaryDirectory('structarmed-baseline');
 
+        $baselinePath = $basePath . DIRECTORY_SEPARATOR . 'structarmed-baseline.php';
+
+        $this->expectOutputString(<<<OUT
+Error: Baseline path [$baselinePath] not found.
+
+OUT);
+
         [$exitCode, $output] = $this->runApplication(
             ['structarmed', 'inspect-baseline'],
             $this->makeProject(basePath: $basePath)
         );
 
-        $this->assertSame(self::EXIT_CODE_ERROR, $exitCode, $output);
-        $this->assertStringContainsString(
-            'Baseline path [' . $basePath . DIRECTORY_SEPARATOR . 'structarmed-baseline.php] not found.',
-            $output
-        );
+        $this->assertSame(self::EXIT_CODE_ERROR, $exitCode);
+        echo $this->withoutAnsi($output);
     }
 
     public function testCommandWithoutViolationsFound(): void
     {
         $basePath = $this->makeTemporaryDirectory('structarmed-baseline');
 
-        file_put_contents($basePath . '/structarmed-baseline.php', '<?php return [];');
+        $baselinePath = $basePath . DIRECTORY_SEPARATOR . 'structarmed-baseline.php';
+
+        file_put_contents($baselinePath, '<?php return [];');
+
+        $this->expectOutputString(<<<OUT
+Warning: No violations found into baseline path [$baselinePath]
+OUT);
 
         [$exitCode, $output] = $this->runApplication(
             ['structarmed', 'inspect-baseline'],
             $this->makeProject(basePath: $basePath)
         );
 
-        $this->assertSame(self::EXIT_CODE_WARNING, $exitCode, $output);
-        $this->assertStringContainsString(
-            'No violations found into baseline path [' . $basePath . DIRECTORY_SEPARATOR . 'structarmed-baseline.php]',
-            $output
-        );
+        $this->assertSame(self::EXIT_CODE_OK, $exitCode);
+        echo $this->withoutAnsi($output);
     }
 
     public function testCommandWithManyViolationsByRule(): void
     {
         $basePath = $this->makeTemporaryDirectory('structarmed-baseline');
 
-        file_put_contents($basePath . '/structarmed-baseline.php', <<<'PHP'
+        $baselinePath = $basePath . DIRECTORY_SEPARATOR . 'structarmed-baseline.php';
+
+        file_put_contents($baselinePath, <<<'PHP'
 <?php
 
 declare(strict_types=1);
@@ -132,23 +134,29 @@ return [
 
 PHP);
 
+        $this->expectOutputString(<<<OUT
+source.must_be_final (2 files)
+  ✗ [src/Foo.php] (1 message)
+  ✗ [src/Bar.php] (1 message)
+
+OUT);
+
         [$exitCode, $output] = $this->runApplication(
-            ['structarmed', 'inspect-baseline'],
+            ['structarmed', 'inspect-baseline', '--group=rule'],
             $this->makeProject(basePath: $basePath)
         );
 
-        $this->assertSame(self::EXIT_CODE_OK, $exitCode, $output);
-        $this->assertMatchesRegularExpression(
-            '/^source.must_be_final \(2\)$/sm',
-            $output
-        );
+        $this->assertSame(self::EXIT_CODE_OK, $exitCode);
+        echo $this->withoutAnsi($output);
     }
 
     public function testCommandWithInvalidGroupFilter(): void
     {
         $basePath = $this->makeTemporaryDirectory('structarmed-baseline');
 
-        file_put_contents($basePath . '/structarmed-baseline.php', <<<'PHP'
+        $baselinePath = $basePath . DIRECTORY_SEPARATOR . 'structarmed-baseline.php';
+
+        file_put_contents($baselinePath, <<<'PHP'
 <?php
 
 declare(strict_types=1);
@@ -174,15 +182,17 @@ PHP);
 
         $group = 'what';
 
+        $this->expectOutputString(<<<OUT
+Error: Unknown group [$group]. Cannot render baseline file contents.
+
+OUT);
+
         [$exitCode, $output] = $this->runApplication(
             ['structarmed', 'inspect-baseline', '--group=' . $group],
             $this->makeProject(basePath: $basePath)
         );
 
-        $this->assertSame(self::EXIT_CODE_ERROR, $exitCode, $output);
-        $this->assertStringContainsString(
-            'Unknown group [' . $group . ']',
-            $output
-        );
+        $this->assertSame(self::EXIT_CODE_ERROR, $exitCode);
+        echo $this->withoutAnsi($output);
     }
 }

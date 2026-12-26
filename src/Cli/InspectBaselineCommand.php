@@ -4,20 +4,17 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Cli;
 
-use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Config\ConfigLoader;
 use Boundwize\StructArmed\Report\ErrorLine;
-use Boundwize\StructArmed\Report\InfoLine;
 use Boundwize\StructArmed\Report\WarningLine;
-use Boundwize\StructArmed\Rule\RuleViolation;
-use Boundwize\StructArmed\Rule\RuleViolationCollection;
 use Boundwize\StructArmed\Util\Path;
-use InvalidArgumentException;
 use RuntimeException;
 
 use function count;
 use function explode;
 use function file_exists;
+use function in_array;
+use function is_array;
 use function is_dir;
 use function sprintf;
 
@@ -28,6 +25,7 @@ final readonly class InspectBaselineCommand
     private const VALUE_OPTIONS = [
         '--config'   => 'config',
         '--basepath' => 'basepath',
+        '-d'         => 'basepath',
         '--group'    => 'group',
     ];
 
@@ -38,81 +36,12 @@ final readonly class InspectBaselineCommand
     /**
      * @param list<string> $arguments
      */
-    public function run(array $arguments, string $workingDirectory): int
-    {
-        $options = $this->resolveArguments($arguments);
-        if (null === $options) {
-            // error found when trying to resolve command arguments
-            return 1;
-        }
-
-        $basePath = $this->resolveBasePath($workingDirectory, $options['basepath'] ?? null);
-        if (null === $basePath) {
-            // error found with base path
-            return 1;
-        }
-
-        $architecture = $this->resolveConfiguration($workingDirectory, $basePath, $options['config'] ?? null);
-        if (null === $architecture) {
-            // error found when resolving config file
-            return 1;
-        }
-
-        $baseline = $this->resolveBaseline($architecture);
-        if (null === $baseline) {
-            // error found with baseline file
-            return 1;
-        }
-
-        $ruleViolationCollection = $this->getViolations($baseline);
-        if ($ruleViolationCollection->isEmpty()) {
-            // no violations found
-            return 2;
-        }
-
-        $group    = $options['group'] ?? 'rule';
-        $verbose  = $options['verbose'] ?? false;
-        $useColor = ColorSupport::detect();
-
-        $groupBy = [];
-
-        if ('rule' === $group) {
-            // summary by rule
-            foreach ($ruleViolationCollection as $ruleViolation) {
-                $groupBy[$ruleViolation->ruleKey][$ruleViolation->file][] = $ruleViolation->message;
-            }
-            $this->renderByRule($groupBy, $verbose, $useColor);
-
-            return 0;
-        }
-
-        if ('file' === $group) {
-            foreach ($ruleViolationCollection as $ruleViolation) {
-                $groupBy[$ruleViolation->file][$ruleViolation->ruleKey][] = $ruleViolation->message;
-            }
-            $this->renderByGroup($groupBy, $verbose, $useColor);
-
-            return 0;
-        }
-
-        if ('layer' === $group) {
-            foreach ($ruleViolationCollection as $ruleViolation) {
-                $groupBy[$ruleViolation->layer][$ruleViolation->ruleKey][] = $ruleViolation->message;
-            }
-            $this->renderByGroup($groupBy, $verbose);
-
-            return 0;
-        }
-
-        echo ErrorLine::render(sprintf("Unknown group [%s]. Cannot render baseline file contents.", $group));
-        return 1;
-    }
-
-    private function resolveArguments(array $arguments): ?array
+    public function run(array $arguments, string $basePath): int
     {
         $options = [];
+        $counter = count($arguments);
 
-        for ($i = 0; $i < count($arguments); $i++) {
+        for ($i = 0; $i < $counter; $i++) {
             $argument       = $arguments[$i];
             $optionAndValue = explode('=', $argument, 2);
             $option         = $optionAndValue[0];
@@ -127,162 +56,150 @@ final readonly class InspectBaselineCommand
                 continue;
             }
 
-            echo ErrorLine::render(sprintf("Unknown option: %s", $argument));
-            echo PHP_EOL, PHP_EOL;
-            echo Usage::render();
+            echo ErrorLine::render(sprintf('Unknown option: %s', $argument), printHelp: true);
 
-            return null;
+            return 1;
         }
 
-        return $options;
-    }
+        $workingDirectory = $basePath;
 
-    private function resolveBasePath(
-        string $workingDirectory,
-        ?string $basePath = null
-    ): ?string {
-        if (null === $basePath) {
-            return $workingDirectory;
+        if (isset($options['basepath'])) {
+            $basePath = Path::normalise(Path::resolve($options['basepath'], $workingDirectory), canonicalise: true);
+
+            if (! is_dir($basePath)) {
+                echo ErrorLine::render(sprintf('base path [%s] not found.', $options['basepath']));
+
+                return 1;
+            }
         }
 
-        $basePath = Path::normalise(Path::resolve($basePath, $workingDirectory), canonicalise: true);
+        $configFile = $options['config'] ?? null;
 
-        if (! is_dir($basePath)) {
-            echo ErrorLine::render(sprintf("base path [%s] not found.", $basePath));
-            echo PHP_EOL;
-            return null;
+        if ($configFile === null) {
+            try {
+                $configFile = ConfigLoader::discover($workingDirectory, $basePath);
+            } catch (RuntimeException) {
+                // error found when resolving config file
+                return 1;
+            }
         }
 
-        return $basePath;
-    }
+        $architecture = ConfigLoader::load($configFile);
 
-    private function resolveConfiguration(
-        string $workingDirectory,
-        string $basePath,
-        ?string $configFile
-    ): ?Architecture {
-        try {
-            $configFile ??= ConfigLoader::discover($workingDirectory, $basePath);
-            return ConfigLoader::load($configFile);
-        } catch (RuntimeException | InvalidArgumentException $exception) {
-            echo ErrorLine::render($exception->getMessage());
-            echo PHP_EOL;
-            return null;
-        }
-    }
-
-    private function resolveBaseline(Architecture $architecture): ?string
-    {
         $baseline = $architecture->getBaseline();
 
         if (null === $baseline) {
             echo ErrorLine::render("No baseline configured.");
-            echo PHP_EOL;
-            return null;
+
+            return 1;
         }
 
         if (! file_exists($baseline)) {
             echo ErrorLine::render(sprintf("Baseline path [%s] not found.", $baseline));
-            echo PHP_EOL;
-            return null;
+
+            return 1;
         }
 
-        return $baseline;
-    }
+        $violations = $this->getViolations($baseline, $basePath);
 
-    private function getViolations(string $baseline): RuleViolationCollection
-    {
-        $ruleViolationCollection = new RuleViolationCollection();
+        if (count($violations) === 0) {
+            echo WarningLine::render(sprintf('No violations found into baseline path [%s]', $baseline));
 
-        $violations = require $baseline;
+            return 0;
+        }
+
+        $group    = $options['group'] ?? 'rule';
+        $verbose  = $options['verbose'] ?? false;
+        $useColor = ColorSupport::detect();
+
+        $groupAllowed = ['rule', 'file', 'layer'];
+        if (! in_array($group, $groupAllowed, true)) {
+            echo ErrorLine::render(sprintf("Unknown group [%s]. Cannot render baseline file contents.", $group));
+
+            return 1;
+        }
+
+        $results = [];
+
+        $level1 = $group;
+
+        $level2 = match ($group) {
+            'rule' => 'file',
+            default => 'rule',
+        };
 
         foreach ($violations as $violation) {
-            $ruleViolationCollection->add(new RuleViolation(
-                message: $violation['message'],
-                file: $violation['file'],
-                line: $violation['line'] ?? 0,
-                className: $violation['class'] ?? '',
-                layer: $violation['layer'] ?? 'UNKNOWN',
-                ruleKey: $violation['rule'] ?? '',
-            ));
+            if (! isset($results[$violation[$level1]])) {
+                $results[$violation[$level1]] = [];
+            }
+            if (! isset($results[$violation[$level1]][$violation[$level2]])) {
+                $results[$violation[$level1]][$violation[$level2]] = [];
+            }
+
+            $results[$violation[$level1]][$violation[$level2]][] = $verbose ? $violation['message'] : 1;
         }
 
-        echo PHP_EOL;
+        foreach ($results as $key => $values) {
+            $pluralSuffix = count($values) === 1 ? '' : 's';
 
-        if ($ruleViolationCollection->isEmpty()) {
-            echo WarningLine::render(sprintf('No violations found into baseline path [%s]', $baseline));
-        } else {
-            echo InfoLine::render(
-                sprintf('Found %d violations into baseline path [%s]', $ruleViolationCollection->count(), $baseline)
-            );
-        }
-
-        echo PHP_EOL;
-
-        return $ruleViolationCollection;
-    }
-
-    private function renderByRule(
-        array $groupBy,
-        bool $verbose,
-        bool $useColor
-    ): void {
-        foreach ($groupBy as $ruleKey => $files) {
-            echo PHP_EOL;
             echo sprintf(
                 '%s %s',
-                ColorSupport::wrap($ruleKey, '36', $useColor),
-                ColorSupport::wrap(sprintf('(%s)', count($files)), '32', $useColor),
+                ColorSupport::wrap($key, '36', $useColor),
+                ColorSupport::wrap(sprintf('(%s %s%s)', count($values), $level2, $pluralSuffix), '32', $useColor),
             );
             echo PHP_EOL;
 
-            foreach ($files as $file => $ruleMessages) {
+            foreach ($values as $id => $messages) {
+                $pluralSuffix = count($messages) === 1 ? '' : 's';
+
                 echo sprintf(
-                    '%d %s',
-                    count($ruleMessages),
-                    ColorSupport::wrap($file, '32', $useColor),
+                    '  %s [%s] %s',
+                    ColorSupport::wrap('✗', '91', $useColor),
+                    ColorSupport::wrap($id, '36', $useColor),
+                    ColorSupport::wrap(sprintf('(%s message%s)', count($messages), $pluralSuffix), '32', $useColor),
                 );
                 echo PHP_EOL;
 
                 if ($verbose) {
-                    foreach ($ruleMessages as $ruleMessage) {
-                        echo '    - ' . ColorSupport::wrap($ruleMessage, '33', $useColor);
+                    foreach ($messages as $message) {
+                        echo '    → ' . ColorSupport::wrap($message, '33', $useColor);
                         echo PHP_EOL;
                     }
                 }
             }
         }
+
+        return 0;
     }
 
-    private function renderByGroup(
-        array $groupBy,
-        bool $verbose,
-        bool $useColor
-    ): void {
-        foreach ($groupBy as $kind => $rules) {
-            echo PHP_EOL;
-            echo sprintf(
-                '%s %s',
-                ColorSupport::wrap($kind, '36', $useColor),
-                ColorSupport::wrap(sprintf('(%s)', count($rules)), '32', $useColor),
-            );
-            echo PHP_EOL;
+    private function getViolations(string $baselinePath, string $basePath): array
+    {
+        $path = Path::resolve($baselinePath, $basePath);
 
-            foreach ($rules as $ruleKey => $ruleMessages) {
-                echo sprintf(
-                    '%d %s',
-                    count($ruleMessages),
-                    ColorSupport::wrap($ruleKey, '32', $useColor),
-                );
-                echo PHP_EOL;
+        if (! file_exists($path)) {
+            throw new RuntimeException(sprintf('Baseline file [%s] does not exist.', $baselinePath));
+        }
 
-                if ($verbose) {
-                    foreach ($ruleMessages as $ruleMessage) {
-                        echo '    - ' . ColorSupport::wrap($ruleMessage, '33', $useColor);
-                        echo PHP_EOL;
-                    }
+        $violations = require $path;
+
+        if (! is_array($violations)) {
+            throw new RuntimeException(sprintf('Baseline file [%s] must return an array.', $baselinePath));
+        }
+
+        foreach ($violations as $position => $violation) {
+            foreach (['rule', 'layer', 'file', 'message'] as $key) {
+                if (! isset($violation[$key])) {
+                    throw new RuntimeException(
+                        sprintf(
+                            'Baseline file [%s] has invalid content on violation position [#%d].',
+                            $baselinePath,
+                            $position
+                        )
+                    );
                 }
             }
         }
+
+        return $violations;
     }
 }
