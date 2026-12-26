@@ -1641,9 +1641,9 @@ final readonly class Analyser
      * a test mock App\strlen() takes over the strlen() calls of its namespace
      * in the tests alone. On request, the namespaced functions a class or
      * named function calls in no other way are returned, for the circular
-     * dependency check to leave them out, unless the scan declares a global
-     * function of that name. An imported or fully qualified call is meant,
-     * and so is a call in the declaring file, which is no fallback marker.
+     * dependency check to leave them out. An imported or fully qualified call
+     * is meant, and so is a call in the declaring file, which is no fallback
+     * marker.
      *
      * @param list<list<ClassNode>|list<FunctionNode>|list<AnonymousFunctionNode>|list<AnonymousClassNode>> $nodeGroups
      * @param list<FunctionNode> $functionNodes
@@ -1657,27 +1657,10 @@ final readonly class Analyser
         // Namespaced function name => whether it is declared unconditionally.
         $declared = [];
 
-        // Lowercase names of the global functions.
-        $globalFunctions = [];
-
         foreach ($functionNodes as $functionNode) {
             if (str_contains($functionNode->functionName, '\\')) {
                 $functionNameKey            = strtolower($functionNode->functionName);
                 $declared[$functionNameKey] = ($declared[$functionNameKey] ?? false) || ! $functionNode->isConditional;
-            } elseif ($collectFallbackOnlyCalls) {
-                $globalFunctions[strtolower($functionNode->functionName)] = true;
-            }
-        }
-
-        // Lowercase names of the namespaced functions without a global one
-        // of their name in the scan.
-        $fallbackOnlyFunctions = [];
-
-        if ($collectFallbackOnlyCalls) {
-            foreach ($declared as $functionNameKey => $isUnconditional) {
-                if (! isset($globalFunctions[substr((string) strrchr($functionNameKey, '\\'), 1)])) {
-                    $fallbackOnlyFunctions[$functionNameKey] = true;
-                }
             }
         }
 
@@ -1687,24 +1670,40 @@ final readonly class Analyser
         // their enclosing scopes. Share its resolution for this run only.
         $resolvedCalls = [];
 
+        // Marker => lowercase name of the declared namespaced function it
+        // reaches. A marker left out is presumably a call to a native
+        // function, so a scan with those alone has nothing to leave out.
+        $declaredMarkers = [];
+
         foreach ($nodeGroups as $nodeGroup) {
             foreach ($nodeGroup as $node) {
-                if ($node->functionCalls === []) {
+                $unresolvedCalls = $node->functionCalls;
+
+                if ($unresolvedCalls === []) {
                     continue;
                 }
 
-                if ($fallbackOnlyFunctions !== [] && ($node instanceof ClassNode || $node instanceof FunctionNode)) {
-                    $fallbackCalls = $this->fallbackOnlyCalls($node->functionCalls, $fallbackOnlyFunctions);
+                $functionCalls = $this->resolveNodeFunctionCalls(
+                    $unresolvedCalls,
+                    $declared,
+                    $resolvedCalls,
+                    $declaredMarkers
+                );
+
+                if ($functionCalls !== null) {
+                    $node->setFunctionCalls($functionCalls);
+                }
+
+                if (
+                    $collectFallbackOnlyCalls
+                    && $declaredMarkers !== []
+                    && ($node instanceof ClassNode || $node instanceof FunctionNode)
+                ) {
+                    $fallbackCalls = $this->fallbackOnlyCalls($unresolvedCalls, $declaredMarkers);
 
                     if ($fallbackCalls !== []) {
                         $fallbackOnlyCalls[spl_object_id($node)] = $fallbackCalls;
                     }
-                }
-
-                $functionCalls = $this->resolveNodeFunctionCalls($node->functionCalls, $declared, $resolvedCalls);
-
-                if ($functionCalls !== null) {
-                    $node->setFunctionCalls($functionCalls);
                 }
             }
         }
@@ -1713,28 +1712,20 @@ final readonly class Analyser
     }
 
     /**
-     * The functions the unresolved calls reach through a fallback marker
-     * only.
+     * The declared functions the unresolved calls reach through a fallback
+     * marker only.
      *
-     * @param string[]            $functionCalls
-     * @param array<string, true> $fallbackOnlyFunctions
+     * @param string[]              $functionCalls
+     * @param array<string, string> $declaredMarkers
      * @return array<string, true>
      */
-    private function fallbackOnlyCalls(array $functionCalls, array $fallbackOnlyFunctions): array
+    private function fallbackOnlyCalls(array $functionCalls, array $declaredMarkers): array
     {
         $fallbackCalls = [];
 
         foreach ($functionCalls as $functionCall) {
-            $namespacedName = AnalysisNodeCollector::parseFunctionFallbackMarker($functionCall);
-
-            if ($namespacedName === null) {
-                continue;
-            }
-
-            $functionNameKey = strtolower($namespacedName);
-
-            if (isset($fallbackOnlyFunctions[$functionNameKey])) {
-                $fallbackCalls[$functionNameKey] = true;
+            if (isset($declaredMarkers[$functionCall])) {
+                $fallbackCalls[$declaredMarkers[$functionCall]] = true;
             }
         }
 
@@ -1754,10 +1745,15 @@ final readonly class Analyser
      * @param string[] $functionCalls
      * @param array<string, bool> $declared
      * @param array<string, list<string>> $resolvedCalls
+     * @param array<string, string> $declaredMarkers
      * @return list<string>|null Null when no call needs resolving.
      */
-    private function resolveNodeFunctionCalls(array $functionCalls, array $declared, array &$resolvedCalls): ?array
-    {
+    private function resolveNodeFunctionCalls(
+        array $functionCalls,
+        array $declared,
+        array &$resolvedCalls,
+        array &$declaredMarkers
+    ): ?array {
         $calls         = [];
         $hasFallback   = false;
         $hasSingleCall = count($functionCalls) === 1;
@@ -1772,11 +1768,13 @@ final readonly class Analyser
                     continue;
                 }
 
-                $isUnconditional              = $declared[strtolower($namespacedName)] ?? null;
+                $functionNameKey              = strtolower($namespacedName);
+                $isUnconditional              = $declared[$functionNameKey] ?? null;
                 $resolvedCalls[$functionCall] = [];
 
                 if ($isUnconditional !== null) {
                     $resolvedCalls[$functionCall][] = $namespacedName;
+                    $declaredMarkers[$functionCall] = $functionNameKey;
                 }
 
                 if ($isUnconditional !== true) {

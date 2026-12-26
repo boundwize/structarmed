@@ -647,7 +647,7 @@ PHP,
         );
     }
 
-    public function testUnqualifiedAndInheritedFunctionCallsAreReferences(): void
+    public function testInheritedFunctionCallsAreReferencesUnlikeUnqualifiedOnes(): void
     {
         $architecture = Architecture::define()
             ->layer('A', 'src/A/')
@@ -656,8 +656,8 @@ PHP,
             ->forbidCircularDependencies();
 
         // One namespace in two layers: an unqualified call to a function of
-        // another file is resolved once every file is read. It is a reference
-        // as the scan declares the global function it would fall back to.
+        // another file may fall back to a global function, scanned or not, so
+        // it is no reference.
         $unqualified = $this->makeTemporaryDirectory('structarmed-circular-functions');
 
         $this->writeSources($unqualified, [
@@ -712,19 +712,7 @@ function second(): void
 
 PHP);
 
-        $this->assertSame(
-            [
-                'circular.A: Layers [A] and [B] depend on each other:'
-                . " [App\Shared\Caller] uses [App\Shared\second()]. Allow with except: ['A' => 'B']",
-                'circular.A: Layers [A] and [B] depend on each other:'
-                . " [App\Shared\\first()] uses [App\Shared\second()]. Allow with except: ['A' => 'B']",
-                'circular.B: Layers [B] and [A] depend on each other:'
-                . " [App\Shared\second()] uses [App\Shared\Caller]. Allow with except: ['A' => 'B']",
-                'circular.B: Layers [B] and [A] depend on each other:'
-                . " [App\Shared\second()] uses [App\Shared\\first()]. Allow with except: ['A' => 'B']",
-            ],
-            $this->violations($unqualified, $architecture)
-        );
+        $this->assertSame([], $this->violations($unqualified, $architecture));
 
         // A class calls what its traits and parents call.
         $inherited = $this->makeTemporaryDirectory('structarmed-circular-functions');
@@ -800,7 +788,7 @@ PHP,
         );
     }
 
-    public function testUnqualifiedCallsWithoutScannedGlobalFunctionAreNoReferences(): void
+    public function testOnlyExplicitCallsToFunctionsOfOtherFilesAreReferences(): void
     {
         $architecture = Architecture::define()
             ->layer('A', 'src/A/')
@@ -820,8 +808,7 @@ PHP,
         ];
 
         // One namespace in two layers: strlen() only reaches App\Shared\strlen()
-        // where its file is loaded, as a test mock is. The scan declares no
-        // global strlen() to tell that the namespaced one is meant.
+        // where its file is loaded, as a test mock is.
         $shadowed = $this->makeTemporaryDirectory('structarmed-circular-shadows');
 
         $this->writeSources($shadowed, [
