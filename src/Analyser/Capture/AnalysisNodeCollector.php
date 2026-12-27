@@ -944,10 +944,12 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
             // A partially applied Closure::bind() binds the anonymous function
             // that fills its placeholder: `Closure::bind(?, $object)(fn () => 42)`
-            // or `(fn () => 42) |> Closure::bind(?, $object)`. Left after the
-            // NameResolver has resolved the class name of the static call.
+            // or `(fn () => 42) |> Closure::bind(?, $object)`. The partial
+            // application may itself be partially applied, which nests the
+            // invocations: `Closure::bind(?, ?)(?, $object)(fn () => 42)`. Left
+            // after the NameResolver has resolved the class name of the static call.
             if ($node instanceof FuncCall) {
-                if ($node->name instanceof StaticCall) {
+                if ($node->name instanceof StaticCall || $node->name instanceof FuncCall) {
                     $this->collectObjectBindingRequirement($node);
                 }
 

@@ -79,6 +79,122 @@ PHP;
         $this->assertSame($code, file_get_contents($file));
     }
 
+    public function testFixKeepsAnonymousFunctionsBoundThroughNestedPartialClosureBind(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-nested-partial-bound-closure');
+        mkdir($basePath . '/src');
+
+        $file = $basePath . '/src/Service.php';
+        file_put_contents(
+            $file,
+            <<<'PHP'
+<?php
+
+use Closure as Binder;
+
+final class Service
+{
+    public function bound(object $object): array
+    {
+        return [
+            \Closure::bind(?, ?)(?, $object)(fn () => 42),
+            \Closure::bind(...)(?, $object)(fn () => 42),
+            (fn () => 42) |> \Closure::bind(?, ?)(?, $object),
+            \Closure::bind(?, ?)(?, $object)(function () {
+                return 42;
+            }),
+            \Closure::bind(newThis: ?, closure: ?)($object, fn () => 42),
+            \Closure::bind(?, ?)(newThis: $object, closure: ?)(fn () => 42),
+            \Closure::bind(...)(?, ?)(?, $object)(fn () => 42),
+            Binder::bind(?, ?)(?, $object)(fn () => 42),
+            [\Closure::bind(?, ?)(?, $object)(fn () => 42), fn () => 43],
+        ];
+    }
+
+    public function unbound(object $object): array
+    {
+        return [
+            \Closure::bind(?, ?)(?, null)(fn () => 42),
+            (fn () => 42) |> \Closure::bind(...)(?, null),
+            Other::bind(?, ?)(?, $object)(fn () => 42),
+            \App\Closure::bind(?, ?)(?, $object)(fn () => 42),
+            wrap()($object)(fn () => 42),
+            array_map(?, ?)(?, [1])(fn () => 42),
+            \Closure::bind(?, ?)(?, null)(static fn () => 42),
+            fn () => $this,
+        ];
+    }
+}
+PHP
+        );
+
+        $architecture = Architecture::define()
+            ->layer('Source', 'src/')
+            ->rule('source.static_closures', new MustBeStaticAnonymousFunctionRule(layer: 'Source'));
+
+        $violations = (new Analyser($basePath))
+            ->analyse($architecture, [], null, AnalyserOptions::sequential())
+            ->forRule('source.static_closures');
+
+        $this->assertCount(7, $violations);
+
+        $rule = $architecture->getRules()['source.static_closures'];
+        $this->assertInstanceOf(MustBeStaticAnonymousFunctionRule::class, $rule);
+        $this->assertTrue($rule->fix(...$violations));
+
+        $fixedCode = <<<'PHP'
+<?php
+
+use Closure as Binder;
+
+final class Service
+{
+    public function bound(object $object): array
+    {
+        return [
+            \Closure::bind(?, ?)(?, $object)(fn () => 42),
+            \Closure::bind(...)(?, $object)(fn () => 42),
+            (fn () => 42) |> \Closure::bind(?, ?)(?, $object),
+            \Closure::bind(?, ?)(?, $object)(function () {
+                return 42;
+            }),
+            \Closure::bind(newThis: ?, closure: ?)($object, fn () => 42),
+            \Closure::bind(?, ?)(newThis: $object, closure: ?)(fn () => 42),
+            \Closure::bind(...)(?, ?)(?, $object)(fn () => 42),
+            Binder::bind(?, ?)(?, $object)(fn () => 42),
+            [\Closure::bind(?, ?)(?, $object)(fn () => 42), static fn () => 43],
+        ];
+    }
+
+    public function unbound(object $object): array
+    {
+        return [
+            \Closure::bind(?, ?)(?, null)(static fn () => 42),
+            (static fn () => 42) |> \Closure::bind(...)(?, null),
+            Other::bind(?, ?)(?, $object)(static fn () => 42),
+            \App\Closure::bind(?, ?)(?, $object)(static fn () => 42),
+            wrap()($object)(static fn () => 42),
+            array_map(?, ?)(?, [1])(static fn () => 42),
+            \Closure::bind(?, ?)(?, null)(static fn () => 42),
+            fn () => $this,
+        ];
+    }
+}
+PHP;
+
+        $this->assertSame($fixedCode, file_get_contents($file));
+
+        // The fix is idempotent: the fixed file is clean, and fixing it again changes nothing.
+        $this->assertCount(
+            0,
+            (new Analyser($basePath))
+                ->analyse($architecture, [], null, AnalyserOptions::sequential())
+                ->forRule('source.static_closures')
+        );
+        $this->assertFalse($rule->fix(...$violations));
+        $this->assertSame($fixedCode, file_get_contents($file));
+    }
+
     public function testScopeOnlyBindingsRemainFixable(): void
     {
         $basePath = $this->makeTemporaryDirectory('structarmed-scope-bound-closure');
