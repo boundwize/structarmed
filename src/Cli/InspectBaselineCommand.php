@@ -161,6 +161,7 @@ final readonly class InspectBaselineCommand
                 echo PHP_EOL;
 
                 if ($verbose) {
+                    /** @var string[] $messages */
                     foreach ($messages as $message) {
                         echo '    → ' . ColorSupport::wrap($message, '33', $useColor);
                         echo PHP_EOL;
@@ -172,6 +173,9 @@ final readonly class InspectBaselineCommand
         return 0;
     }
 
+    /**
+     * @return array<int, array<string, string>>
+     */
     private function getViolations(string $baselinePath, string $basePath): array
     {
         $path = Path::resolve($baselinePath, $basePath);
@@ -180,9 +184,10 @@ final readonly class InspectBaselineCommand
             throw new RuntimeException(sprintf('Baseline file [%s] does not exist.', $baselinePath));
         }
 
+        /** @var array<int, array<string, string>> $violations */
         $violations = require $path;
 
-        if (! is_array($violations)) {
+        if (! is_array($violations)) {  // @phpstan-ignore function.alreadyNarrowedType
             throw new RuntimeException(sprintf('Baseline file [%s] must return an array.', $baselinePath));
         }
 
