@@ -129,12 +129,8 @@ final readonly class InspectBaselineCommand
         };
 
         foreach ($violations as $violation) {
-            if (! isset($results[$violation[$level1]])) {
-                $results[$violation[$level1]] = [];
-            }
-            if (! isset($results[$violation[$level1]][$violation[$level2]])) {
-                $results[$violation[$level1]][$violation[$level2]] = [];
-            }
+            $results[$violation[$level1]] ??= [];
+            $results[$violation[$level1]][$violation[$level2]] ??= [];
 
             $results[$violation[$level1]][$violation[$level2]][] = $verbose ? $violation['message'] : 1;
         }
