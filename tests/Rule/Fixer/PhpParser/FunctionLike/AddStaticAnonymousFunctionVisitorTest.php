@@ -300,6 +300,18 @@ final class AddStaticAnonymousFunctionVisitorTest extends TestCase
         yield 'invoked nested partial Closure bind with named object' => [
             \Closure::class . '::bind(?, ?)(newThis: $object, closure: ?)(fn () => 42)',
         ];
+        yield 'invoked nested partial Closure bind with object after the closure' => [
+            \Closure::class . '::bind(?, ?)(fn () => 42, ?)($object)',
+        ];
+        yield 'invoked first-class partial Closure bind with object after the closure' => [
+            \Closure::class . '::bind(...)(fn () => 42, ...)($object)',
+        ];
+        yield 'invoked partial Closure bind holding the closure with object' => [
+            \Closure::class . '::bind(fn () => 42, ?)($object)',
+        ];
+        yield 'object piped into partial Closure bind holding the closure' => [
+            '$object |> ' . \Closure::class . '::bind(fn () => 42, ?)',
+        ];
     }
 
     public function testObjectBindingLookupFindsTheClosureBeforeALaterAnonymousFunctionArgument(): void
@@ -349,6 +361,24 @@ final class AddStaticAnonymousFunctionVisitorTest extends TestCase
         ];
         yield 'ordinary nested function call' => ['wrap()($object)(fn () => 42)'];
         yield 'nested partial application of a function' => ['array_map(?, ?)(?, [1])(fn () => 42)'];
+        yield 'invoked nested partial Closure bind with explicit null after the closure' => [
+            \Closure::class . '::bind(?, ?)(fn () => 42, ?)(null)',
+        ];
+        yield 'invoked nested partial Closure bind with named explicit null after the closure' => [
+            \Closure::class . '::bind(?, ?)(fn () => 42, ?)(newThis: null)',
+        ];
+        yield 'invoked first-class partial Closure bind with explicit null after the closure' => [
+            \Closure::class . '::bind(...)(fn () => 42, ...)(null)',
+        ];
+        yield 'invoked partial Closure bind holding the closure with explicit null' => [
+            \Closure::class . '::bind(fn () => 42, ?)(null)',
+        ];
+        yield 'explicit null piped into partial Closure bind holding the closure' => [
+            'null |> ' . \Closure::class . '::bind(fn () => 42, ?)',
+        ];
+        yield 'explicit null piped into nested partial Closure bind holding the closure' => [
+            'null |> ' . \Closure::class . '::bind(?, ?)(fn () => 42, ?)',
+        ];
         yield 'Closure bind with explicit null' => [
             \Closure::class . '::bind(function (): void { foo(); }, null, Foo::class)',
         ];

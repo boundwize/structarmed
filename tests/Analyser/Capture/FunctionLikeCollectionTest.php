@@ -837,6 +837,46 @@ final class FunctionLikeCollectionTest extends TestCase
             '(fn () => 42) |> array_map(?, ?)(?, [1])',
             false,
         ];
+        yield 'invoked nested partial Closure bind with object after the closure' => [
+            \Closure::class . '::bind(?, ?)(fn () => 42, ?)($object)',
+            true,
+        ];
+        yield 'invoked first-class partial Closure bind with object after the closure' => [
+            \Closure::class . '::bind(...)(fn () => 42, ...)($object)',
+            true,
+        ];
+        yield 'invoked partial Closure bind holding the closure with object' => [
+            \Closure::class . '::bind(fn () => 42, ?)($object)',
+            true,
+        ];
+        yield 'object piped into partial Closure bind holding the closure' => [
+            '$object |> ' . \Closure::class . '::bind(fn () => 42, ?)',
+            true,
+        ];
+        yield 'invoked nested partial Closure bind with explicit null after the closure' => [
+            \Closure::class . '::bind(?, ?)(fn () => 42, ?)(null)',
+            false,
+        ];
+        yield 'invoked nested partial Closure bind with named explicit null after the closure' => [
+            \Closure::class . '::bind(?, ?)(fn () => 42, ?)(newThis: null)',
+            false,
+        ];
+        yield 'invoked first-class partial Closure bind with explicit null after the closure' => [
+            \Closure::class . '::bind(...)(fn () => 42, ...)(null)',
+            false,
+        ];
+        yield 'invoked partial Closure bind holding the closure with explicit null' => [
+            \Closure::class . '::bind(fn () => 42, ?)(null)',
+            false,
+        ];
+        yield 'explicit null piped into partial Closure bind holding the closure' => [
+            'null |> ' . \Closure::class . '::bind(fn () => 42, ?)',
+            false,
+        ];
+        yield 'explicit null piped into nested partial Closure bind holding the closure' => [
+            'null |> ' . \Closure::class . '::bind(?, ?)(fn () => 42, ?)',
+            false,
+        ];
         yield 'indirect bindTo is outside direct AST scope' => [
             '$closure = function (): void { foo(); }; $closure->bindTo(new stdClass())',
             false,

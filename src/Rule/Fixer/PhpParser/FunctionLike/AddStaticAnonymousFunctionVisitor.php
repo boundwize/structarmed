@@ -25,6 +25,7 @@ use PhpParser\NodeVisitorAbstract;
 use function array_pop;
 use function end;
 use function in_array;
+use function spl_object_id;
 
 /**
  * Adds the `static` modifier to the anonymous functions starting on the given
@@ -41,8 +42,15 @@ use function in_array;
  */
 final class AddStaticAnonymousFunctionVisitor extends NodeVisitorAbstract
 {
-    /** @var list<Closure|ArrowFunction> */
-    private array $objectBoundAnonymousFunctions = [];
+    /**
+     * Whether each anonymous function a Closure API call binds is bound to an
+     * object, by object id. Calls are entered outermost first, so the first
+     * verdict is kept: the `(null)` invoking `Closure::bind(?, ?)(fn () => 42, ?)`
+     * settles what the partial application on its own leaves open.
+     *
+     * @var array<int, bool>
+     */
+    private array $objectBindingRequirements = [];
 
     /** @var list<array{string, bool}> lowercased name and static flag of each method being entered, innermost last */
     private array $activeMethodStaticFlags = [];
@@ -61,10 +69,10 @@ final class AddStaticAnonymousFunctionVisitor extends NodeVisitorAbstract
     /** @param Node[] $nodes */
     public function beforeTraverse(array $nodes): null
     {
-        $this->objectBoundAnonymousFunctions = [];
-        $this->activeMethodStaticFlags       = [];
-        $this->activeClassMethodStaticFlags  = [];
-        $this->activeClassNames              = [];
+        $this->objectBindingRequirements    = [];
+        $this->activeMethodStaticFlags      = [];
+        $this->activeClassMethodStaticFlags = [];
+        $this->activeClassNames             = [];
 
         return null;
     }
@@ -90,22 +98,23 @@ final class AddStaticAnonymousFunctionVisitor extends NodeVisitorAbstract
             return null;
         }
 
-        if (
-            $node instanceof StaticCall
-            || $node instanceof MethodCall
-            || $node instanceof NullsafeMethodCall
-            || $node instanceof FuncCall
-            || $node instanceof Pipe
-        ) {
-            $anonymousFunction = match (true) {
-                $node instanceof StaticCall => ObjectBoundAnonymousFunction::fromStaticCall($node),
-                $node instanceof FuncCall   => ObjectBoundAnonymousFunction::fromFuncCall($node),
-                $node instanceof Pipe       => ObjectBoundAnonymousFunction::fromPipe($node),
-                default                     => ObjectBoundAnonymousFunction::fromMethodCall($node),
-            };
+        if ($node instanceof FuncCall || $node instanceof Pipe) {
+            $binding = ObjectBoundAnonymousFunction::fromPartialApplication($node);
+
+            if ($binding !== null) {
+                $this->objectBindingRequirements[spl_object_id($binding[0])] ??= $binding[1];
+            }
+
+            return null;
+        }
+
+        if ($node instanceof StaticCall || $node instanceof MethodCall || $node instanceof NullsafeMethodCall) {
+            $anonymousFunction = $node instanceof StaticCall
+                ? ObjectBoundAnonymousFunction::fromStaticCall($node)
+                : ObjectBoundAnonymousFunction::fromMethodCall($node);
 
             if ($anonymousFunction instanceof Closure || $anonymousFunction instanceof ArrowFunction) {
-                $this->objectBoundAnonymousFunctions[] = $anonymousFunction;
+                $this->objectBindingRequirements[spl_object_id($anonymousFunction)] ??= true;
             }
 
             return null;
@@ -144,7 +153,7 @@ final class AddStaticAnonymousFunctionVisitor extends NodeVisitorAbstract
 
     private function requiresObjectBinding(Closure|ArrowFunction $anonymousFunction): bool
     {
-        return in_array($anonymousFunction, $this->objectBoundAnonymousFunctions, true);
+        return $this->objectBindingRequirements[spl_object_id($anonymousFunction)] ?? false;
     }
 
     /**

@@ -37,22 +37,6 @@ final class ObjectBoundAnonymousFunction
         return self::fromBindArgs($staticCall->getArg('closure', 0), $staticCall->getArg('newThis', 1));
     }
 
-    /**
-     * An immediately invoked partial application of Closure::bind(), e.g.
-     * `Closure::bind(?, $object)(fn () => 42)`: the anonymous function is an
-     * argument of the invocation instead of the static call. The partial
-     * application may itself be partially applied any number of times, e.g.
-     * `Closure::bind(?, ?)(?, $object)(fn () => 42)`.
-     */
-    public static function fromFuncCall(FuncCall $funcCall): Closure|ArrowFunction|null
-    {
-        if (! $funcCall->name instanceof StaticCall && ! $funcCall->name instanceof FuncCall) {
-            return null;
-        }
-
-        return self::fromPartialApplication($funcCall->name, $funcCall->args);
-    }
-
     public static function fromMethodCall(
         MethodCall|NullsafeMethodCall $methodCall
     ): Closure|ArrowFunction|null {
@@ -79,51 +63,50 @@ final class ObjectBoundAnonymousFunction
     }
 
     /**
-     * An anonymous function piped into a partial application of
-     * Closure::bind(), e.g. `(fn () => 42) |> Closure::bind(?, $object)`: the
-     * pipe invokes its right side with the left side as the only argument.
-     */
-    public static function fromPipe(Pipe $pipe): Closure|ArrowFunction|null
-    {
-        if (
-            (! $pipe->left instanceof Closure && ! $pipe->left instanceof ArrowFunction)
-            || (! $pipe->right instanceof StaticCall && ! $pipe->right instanceof FuncCall)
-        ) {
-            return null;
-        }
-
-        return self::fromPartialApplication($pipe->right, [new Arg($pipe->left)]);
-    }
-
-    /**
-     * Resolves the `closure` and `newThis` arguments Closure::bind() ends up
-     * with when $args invoke $partial: a partial application of
-     * Closure::bind(), or of such a partial application, any levels deep.
+     * The anonymous function Closure::bind() ends up with when its partial
+     * application is invoked or piped into, and whether that binds it to an
+     * object:
+     *
+     *  - `Closure::bind(?, $object)(fn () => 42)`: the anonymous function is an
+     *    argument of the invocation instead of the static call;
+     *  - `(fn () => 42) |> Closure::bind(?, $object)`: the pipe invokes its
+     *    right side with the left side as the only argument;
+     *  - `Closure::bind(?, ?)(?, $object)(fn () => 42)`: the partial application
+     *    is itself partially applied, any levels deep.
      *
      * Each level, innermost first, fills the parameters the previous level
      * left open. As in PHP, a `?` keeps its parameter open, in the order the
      * placeholders are written, and `...` keeps every parameter not named by
-     * the level open, in declaration order. A parameter nothing fills is not
-     * an explicit null, so the anonymous function counts as object-bound.
+     * the level open, in declaration order.
      *
-     * @param array<Arg|ArgPlaceholder|VariadicPlaceholder> $args
+     * A `newThis` nothing fills yet is not an explicit null, so the anonymous
+     * function counts as object-bound until an outer level says otherwise:
+     * `Closure::bind(?, ?)(fn () => 42, ?)` is object-bound on its own, while
+     * `Closure::bind(?, ?)(fn () => 42, ?)(null)` is not. The verdict of the
+     * outermost call therefore replaces the one of the calls it wraps.
+     *
+     * @return array{Closure|ArrowFunction, bool}|null
      */
-    private static function fromPartialApplication(
-        StaticCall|FuncCall $partial,
-        array $args
-    ): Closure|ArrowFunction|null {
-        $levels = [$args];
+    public static function fromPartialApplication(FuncCall|Pipe $call): ?array
+    {
+        $partial    = $call instanceof Pipe ? $call->right : $call->name;
+        $staticCall = $partial;
 
-        while ($partial instanceof FuncCall) {
-            $levels[] = $partial->args;
-            $partial  = $partial->name;
+        while ($staticCall instanceof FuncCall) {
+            $staticCall = $staticCall->name;
         }
 
-        if (! $partial instanceof StaticCall || ! self::isClosureBind($partial)) {
+        if (! $staticCall instanceof StaticCall || ! self::isClosureBind($staticCall)) {
             return null;
         }
 
-        $levels[]       = $partial->args;
+        $levels = [$call instanceof Pipe ? [new Arg($call->left)] : $call->args];
+
+        for (; $partial instanceof FuncCall; $partial = $partial->name) {
+            $levels[] = $partial->args;
+        }
+
+        $levels[]       = $staticCall->args;
         $openParameters = ['closure', 'newThis', 'newScope'];
         $boundArgs      = [];
 
@@ -161,7 +144,13 @@ final class ObjectBoundAnonymousFunction
             }
         }
 
-        return self::fromBindArgs($boundArgs['closure'] ?? null, $boundArgs['newThis'] ?? null);
+        $anonymousFunction = ($boundArgs['closure'] ?? null)?->value;
+
+        if (! $anonymousFunction instanceof Closure && ! $anonymousFunction instanceof ArrowFunction) {
+            return null;
+        }
+
+        return [$anonymousFunction, ! self::isExplicitNull($boundArgs['newThis'] ?? null)];
     }
 
     private static function isClosureBind(StaticCall $staticCall): bool

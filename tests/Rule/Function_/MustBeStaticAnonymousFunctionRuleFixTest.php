@@ -107,6 +107,8 @@ final class Service
             \Closure::bind(?, ?)(newThis: $object, closure: ?)(fn () => 42),
             \Closure::bind(...)(?, ?)(?, $object)(fn () => 42),
             Binder::bind(?, ?)(?, $object)(fn () => 42),
+            \Closure::bind(?, ?)(fn () => 42, ?)($object),
+            $object |> \Closure::bind(fn () => 42, ?),
             [\Closure::bind(?, ?)(?, $object)(fn () => 42), fn () => 43],
         ];
     }
@@ -116,6 +118,9 @@ final class Service
         return [
             \Closure::bind(?, ?)(?, null)(fn () => 42),
             (fn () => 42) |> \Closure::bind(...)(?, null),
+            \Closure::bind(?, ?)(fn () => 42, ?)(null),
+            \Closure::bind(...)(fn () => 42, ...)(newThis: null),
+            null |> \Closure::bind(fn () => 42, ?),
             Other::bind(?, ?)(?, $object)(fn () => 42),
             \App\Closure::bind(?, ?)(?, $object)(fn () => 42),
             wrap()($object)(fn () => 42),
@@ -136,7 +141,7 @@ PHP
             ->analyse($architecture, [], null, AnalyserOptions::sequential())
             ->forRule('source.static_closures');
 
-        $this->assertCount(7, $violations);
+        $this->assertCount(10, $violations);
 
         $rule = $architecture->getRules()['source.static_closures'];
         $this->assertInstanceOf(MustBeStaticAnonymousFunctionRule::class, $rule);
@@ -162,6 +167,8 @@ final class Service
             \Closure::bind(?, ?)(newThis: $object, closure: ?)(fn () => 42),
             \Closure::bind(...)(?, ?)(?, $object)(fn () => 42),
             Binder::bind(?, ?)(?, $object)(fn () => 42),
+            \Closure::bind(?, ?)(fn () => 42, ?)($object),
+            $object |> \Closure::bind(fn () => 42, ?),
             [\Closure::bind(?, ?)(?, $object)(fn () => 42), static fn () => 43],
         ];
     }
@@ -171,6 +178,9 @@ final class Service
         return [
             \Closure::bind(?, ?)(?, null)(static fn () => 42),
             (static fn () => 42) |> \Closure::bind(...)(?, null),
+            \Closure::bind(?, ?)(static fn () => 42, ?)(null),
+            \Closure::bind(...)(static fn () => 42, ...)(newThis: null),
+            null |> \Closure::bind(static fn () => 42, ?),
             Other::bind(?, ?)(?, $object)(static fn () => 42),
             \App\Closure::bind(?, ?)(?, $object)(static fn () => 42),
             wrap()($object)(static fn () => 42),

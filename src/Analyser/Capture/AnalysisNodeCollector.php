@@ -950,14 +950,14 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             // after the NameResolver has resolved the class name of the static call.
             if ($node instanceof FuncCall) {
                 if ($node->name instanceof StaticCall || $node->name instanceof FuncCall) {
-                    $this->collectObjectBindingRequirement($node);
+                    $this->collectPartialObjectBindingRequirement($node);
                 }
 
                 return null;
             }
 
             if ($node instanceof Pipe) {
-                $this->collectObjectBindingRequirement($node);
+                $this->collectPartialObjectBindingRequirement($node);
 
                 return null;
             }
@@ -1385,25 +1385,41 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $this->fileFunctionLikeAnalyses[]   = $functionLikeAnalysis;
     }
 
-    private function collectObjectBindingRequirement(
-        StaticCall|MethodCall|NullsafeMethodCall|FuncCall|Pipe $call
-    ): void {
-        $anonymousFunction = match (true) {
-            $call instanceof StaticCall => ObjectBoundAnonymousFunction::fromStaticCall($call),
-            $call instanceof FuncCall   => ObjectBoundAnonymousFunction::fromFuncCall($call),
-            $call instanceof Pipe       => ObjectBoundAnonymousFunction::fromPipe($call),
-            default                     => ObjectBoundAnonymousFunction::fromMethodCall($call),
-        };
+    private function collectObjectBindingRequirement(StaticCall|MethodCall|NullsafeMethodCall $call): void
+    {
+        $anonymousFunction = $call instanceof StaticCall
+            ? ObjectBoundAnonymousFunction::fromStaticCall($call)
+            : ObjectBoundAnonymousFunction::fromMethodCall($call);
 
-        if (! $anonymousFunction instanceof Closure && ! $anonymousFunction instanceof ArrowFunction) {
-            return;
+        if ($anonymousFunction instanceof Closure || $anonymousFunction instanceof ArrowFunction) {
+            $this->setRequiresObjectBinding($anonymousFunction, true);
         }
+    }
 
+    /**
+     * Calls are left innermost first, so the verdict of an outer call lands
+     * last and replaces the one of the partial application it invokes:
+     * `Closure::bind(?, ?)(fn () => 42, ?)` awaits its object, and the
+     * `(null)` invoking it settles that there is none.
+     */
+    private function collectPartialObjectBindingRequirement(FuncCall|Pipe $call): void
+    {
+        $binding = ObjectBoundAnonymousFunction::fromPartialApplication($call);
+
+        if ($binding !== null) {
+            $this->setRequiresObjectBinding(...$binding);
+        }
+    }
+
+    private function setRequiresObjectBinding(
+        Closure|ArrowFunction $anonymousFunction,
+        bool $requiresObjectBinding
+    ): void {
         for ($index = count($this->fileFunctionLikeAnalyses) - 1; $index >= 0; $index--) {
             $functionLikeAnalysis = $this->fileFunctionLikeAnalyses[$index];
 
             if ($functionLikeAnalysis->functionLike === $anonymousFunction) {
-                $functionLikeAnalysis->requiresObjectBinding = true;
+                $functionLikeAnalysis->requiresObjectBinding = $requiresObjectBinding;
 
                 return;
             }
