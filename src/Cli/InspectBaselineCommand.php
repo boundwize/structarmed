@@ -161,9 +161,8 @@ final readonly class InspectBaselineCommand
                 echo PHP_EOL;
 
                 if ($verbose) {
-                    /** @var string[] $messages */
                     foreach ($messages as $message) {
-                        echo '    → ' . ColorSupport::wrap($message, '33', $useColor);
+                        echo '    → ' . ColorSupport::wrap((string) $message, '33', $useColor);
                         echo PHP_EOL;
                     }
                 }
