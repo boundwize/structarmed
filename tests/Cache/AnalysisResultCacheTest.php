@@ -23,6 +23,7 @@ use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Rule\RuleViolationCollection;
 use Composer\InstalledVersions;
 use Iterator;
+use JsonException;
 use JsonSerializable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -69,6 +70,7 @@ use function touch;
 use function unlink;
 
 use const JSON_THROW_ON_ERROR;
+use const NAN;
 
 #[CoversClass(AnalysisCacheMetadataFactory::class)]
 #[CoversClass(AnalysisResultCache::class)]
@@ -579,6 +581,16 @@ final class AnalysisResultCacheTest extends TestCase
             $analysisResultCache->store('nested', [], new RuleViolationCollection());
 
             $this->assertDirectoryExists($cacheDirectory . '/nested.json');
+
+            // encoding fails after the temporary file was opened for the same key
+            $thrown = null;
+
+            try {
+                $analysisResultCache->store('key', ['invalid' => NAN], new RuleViolationCollection());
+            } catch (JsonException $thrown) {
+            }
+
+            $this->assertInstanceOf(JsonException::class, $thrown);
             $this->assertSame([], glob($cacheDirectory . '/*.tmp'));
             $this->assertSame($payload, (string) file_get_contents($cacheDirectory . '/key.json'));
 
