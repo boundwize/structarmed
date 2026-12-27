@@ -74,7 +74,8 @@ final readonly class InspectBaselineCommand
             if (isset(self::VALUE_OPTIONS[$option])) {
                 $value = $optionAndValue[1] ?? $arguments[++$i] ?? '';
 
-                if ($value === '') {
+                // Without `=`, an option that follows is not the value: `--group --verbose`.
+                if ($value === '' || (! isset($optionAndValue[1]) && $this->isOption($value))) {
                     echo ErrorLine::render(sprintf('Option %s needs a value.', $option));
 
                     return 1;
@@ -150,6 +151,11 @@ final readonly class InspectBaselineCommand
         $this->render($counts, $messages, self::SUBGROUPS[$group], $verbose);
 
         return 0;
+    }
+
+    private function isOption(string $argument): bool
+    {
+        return isset(self::FLAG_OPTIONS[$argument]) || isset(self::VALUE_OPTIONS[explode('=', $argument, 2)[0]]);
     }
 
     /**

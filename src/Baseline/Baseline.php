@@ -19,7 +19,6 @@ use function array_keys;
 use function array_sum;
 use function array_values;
 use function dirname;
-use function file_exists;
 use function file_get_contents;
 use function file_put_contents;
 use function is_array;
@@ -309,9 +308,14 @@ final readonly class Baseline
      */
     public function entries(string $baselinePath, string $basePath): array
     {
+        if ($baselinePath === '') {
+            throw new RuntimeException('Baseline path cannot be empty.');
+        }
+
         $path = Path::resolve($baselinePath, $basePath);
 
-        if (! file_exists($path)) {
+        // A directory exists as well, and cannot be required.
+        if (! is_file($path)) {
             throw new RuntimeException(sprintf('Baseline file [%s] does not exist.', $baselinePath));
         }
 
