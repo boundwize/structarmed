@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Tests\LayerResolver;
 
 use App\Domain\Entities\Order;
+use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\LayerResolver\ChainLayerResolver;
 use Boundwize\StructArmed\LayerResolver\Resolvers\NameRegexLayerResolver;
 use Boundwize\StructArmed\LayerResolver\Resolvers\PathLayerResolver;
@@ -505,5 +506,64 @@ final class PathLayerResolverTest extends TestCase
                 $this->basePath . '/src/Logger/Factory/LoggerFactory.php'
             )
         );
+    }
+
+    public function testNumericLayerNamesAreResolvedAsStrings(): void
+    {
+        // A numeric layer name is an integer as an array key.
+        $architecture      = Architecture::define()
+            ->layer('0', 'src/')
+            ->layer('1', 'src/Domain/', excludePath: 'src/Domain/Internal/')
+            ->layer('10', ['src/Domain/Entities/', 'src/Shared/']);
+        $pathLayerResolver = new PathLayerResolver(
+            layers: $architecture->getLayers(),
+            basePath: $this->basePath,
+            layerExcludePaths: $architecture->getLayerExcludePaths()
+        );
+        $root              = $this->basePath . '/src/Thing.php';
+        $domain            = $this->basePath . '/src/Domain/Thing.php';
+        $entity            = $this->basePath . '/src/Domain/Entities/Thing.php';
+        $internal          = $this->basePath . '/src/Domain/Internal/Thing.php';
+
+        $this->assertSame('0', $pathLayerResolver->resolve('App\\Thing', $root));
+        $this->assertSame('1', $pathLayerResolver->resolve('App\\Thing', $domain));
+        $this->assertSame('10', $pathLayerResolver->resolve('App\\Thing', $entity));
+        $this->assertSame('0', $pathLayerResolver->resolve('App\\Thing', $internal));
+        $this->assertNull($pathLayerResolver->resolve('App\\Thing', '/other/Thing.php'));
+
+        $this->assertSame(['0'], $pathLayerResolver->resolveAll('App\\Thing', $root));
+        $this->assertSame(['0', '1'], $pathLayerResolver->resolveAll('App\\Thing', $domain));
+        $this->assertSame(['0', '1', '10'], $pathLayerResolver->resolveAll('App\\Thing', $entity));
+        $this->assertSame(['0'], $pathLayerResolver->resolveAll('App\\Thing', $internal));
+        $this->assertSame([], $pathLayerResolver->resolveAll('App\\Thing', '/other/Thing.php'));
+
+        // On an equally specific match, the Source layer yields to a numeric
+        // layer as to any other.
+        $withSource = new PathLayerResolver(
+            layers: Architecture::define()->layer('Source', 'src/')->layer('0', 'src/')->getLayers(),
+            basePath: $this->basePath
+        );
+
+        $this->assertSame('0', $withSource->resolve('App\\Thing', $root));
+        $this->assertSame(['Source', '0'], $withSource->resolveAll('App\\Thing', $root));
+    }
+
+    public function testChainResolverKeepsNumericLayerNamesAsStrings(): void
+    {
+        $architecture       = Architecture::define()
+            ->layer('0', 'src/')
+            ->layer('10', 'src/Domain/')
+            ->layerPattern('1', '/^App\\\\Domain\\\\/');
+        $chainLayerResolver = ChainLayerResolver::fromLayerConfig(
+            $architecture->getLayers(),
+            $this->basePath,
+            $architecture->getLayerPatterns()
+        );
+        $file               = $this->basePath . '/src/Domain/Order.php';
+
+        $this->assertSame('1', $chainLayerResolver->resolve('App\\Domain\\Order', $file));
+        $this->assertSame('10', $chainLayerResolver->resolve('App\\Other\\Order', $file));
+        $this->assertSame(['1', '0', '10'], $chainLayerResolver->resolveAll('App\\Domain\\Order', $file));
+        $this->assertSame(['1'], $chainLayerResolver->resolveAll('App\\Domain\\Order', ''));
     }
 }

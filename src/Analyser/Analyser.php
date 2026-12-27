@@ -569,7 +569,14 @@ final readonly class Analyser
                         : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps);
 
                     if (! $isNonClassDependency) {
-                        $scannedName  = $declaredName;
+                        $scannedName = $declaredName;
+
+                        // A skip names the class as declared, whatever the
+                        // letter case of the reference.
+                        if (isset($skippedDepsForNode[$scannedName])) {
+                            continue;
+                        }
+
                         $primaryLayer = $classPrimaryLayerMap[$declaredName];
                     }
                 }

@@ -78,7 +78,8 @@ final readonly class PathLayerResolver implements LayerResolverInterface
                         && ! SourceLayerName::matches((string) $layerName);
 
                     if ($length > $matchedLength || $isSourceTie) {
-                        $matchedLayer  = $layerName;
+                        // A numeric layer name is an integer as an array key.
+                        $matchedLayer  = (string) $layerName;
                         $matchedLength = $length;
                     }
                 }
@@ -89,7 +90,7 @@ final readonly class PathLayerResolver implements LayerResolverInterface
     }
 
     /**
-     * @return int[]|string[]
+     * @return list<string>
      */
     public function resolveAll(string $name, string $filePath): array
     {
@@ -100,7 +101,7 @@ final readonly class PathLayerResolver implements LayerResolverInterface
             foreach ($layerPaths as $layerPath) {
                 if (str_starts_with($pathWithSlash, $layerPath)) {
                     if (! $this->isExcluded($layerName, $pathWithSlash)) {
-                        $matched[] = $layerName;
+                        $matched[] = (string) $layerName;
                     }
 
                     continue 2;

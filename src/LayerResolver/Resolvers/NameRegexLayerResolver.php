@@ -52,14 +52,15 @@ final readonly class NameRegexLayerResolver implements LayerResolverInterface
                 continue;
             }
 
-            return $layerName;
+            // A numeric layer name is an integer as an array key.
+            return (string) $layerName;
         }
 
         return null;
     }
 
     /**
-     * @return int[]|string[]
+     * @return list<string>
      */
     public function resolveAll(string $name, string $filePath): array
     {
@@ -74,7 +75,7 @@ final readonly class NameRegexLayerResolver implements LayerResolverInterface
                 continue;
             }
 
-            $matched[] = $layerName;
+            $matched[] = (string) $layerName;
         }
 
         return $matched;
