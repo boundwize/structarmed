@@ -810,7 +810,7 @@ final class ArchitectureTest extends TestCase
 
         // the applied file is the one recorded for the config cache key
         $this->assertSame(['Working' => 'src/'], $architecture->getLayers());
-        $this->assertSame([$workingDirectory . '/module.php'], $architecture->getImportedFiles());
+        $this->assertSame([realpath($workingDirectory . '/module.php')], $architecture->getImportedFiles());
     }
 
     public function testImportThrowsWhenFileDoesNotReturnCallable(): void
