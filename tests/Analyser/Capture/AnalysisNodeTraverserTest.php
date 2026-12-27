@@ -48,6 +48,7 @@ use App\Support\Money;
 use InvalidArgumentException as Invalid;
 
 use function App\Support\format;
+use function App\Support\probe as function_exists;
 use function strlen;
 
 use const App\Support\LIMIT;
@@ -132,6 +133,11 @@ if (! \function_exists('App\\Domain\\' . ('opt' . 'ional'))) {
         echo TRUE, 10_000, 0.5;
     }
 }
+
+\function_exists(?)('App\Domain\optional');
+(__NAMESPACE__ . '\optional') |> \function_exists(...);
+function_exists(?)('App\Domain\helper');
+'App\Domain\helper' |> function_exists(...);
 PHP;
 
     #[DataProvider('provideCollectionModes')]
