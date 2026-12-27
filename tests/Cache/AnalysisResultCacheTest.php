@@ -443,51 +443,37 @@ final class AnalysisResultCacheTest extends TestCase
         }
     }
 
-    public function testStoresAndLoadsEmptyViolationCollection(): void
+    public function testStoresAndLoadsEmptyAndWriteBufferSpanningViolationCollections(): void
     {
         $cacheDirectory      = $this->createTempDirectory();
         $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
 
         try {
-            $analysisResultCache->store('key', [], new RuleViolationCollection());
+            // 2000 records are written as several buffers, not one
+            foreach ([0, 2000] as $violationCount) {
+                $violations = new RuleViolationCollection();
 
-            $decoded = json_decode(
-                (string) file_get_contents($cacheDirectory . '/key.json'),
-                true,
-                flags: JSON_THROW_ON_ERROR
-            );
-            $loaded  = $analysisResultCache->load('key', []);
+                for ($line = 1; $line <= $violationCount; ++$line) {
+                    $violations->add(new RuleViolation('Forbidden dependency', __FILE__, $line, self::class));
+                }
 
-            $this->assertIsArray($decoded);
-            $this->assertSame(0, $decoded['violationCount']);
-            $this->assertSame([], $decoded['violations']);
-            $this->assertInstanceOf(RuleViolationCollection::class, $loaded);
-            $this->assertCount(0, $loaded);
-        } finally {
-            $this->removeTempDirectory($cacheDirectory);
-        }
-    }
+                $analysisResultCache->store('key', [], $violations);
 
-    public function testStoresAndLoadsViolationsLargerThanTheWriteBuffer(): void
-    {
-        $cacheDirectory      = $this->createTempDirectory();
-        $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
-        $violations          = new RuleViolationCollection();
+                $decoded = json_decode(
+                    (string) file_get_contents($cacheDirectory . '/key.json'),
+                    true,
+                    flags: JSON_THROW_ON_ERROR
+                );
+                $loaded  = $analysisResultCache->load('key', []);
 
-        for ($line = 1; $line <= 2000; ++$line) {
-            $violations->add(new RuleViolation('Forbidden dependency', __FILE__, $line, self::class));
-        }
+                $this->assertIsArray($decoded);
+                $this->assertSame($violationCount, $decoded['violationCount']);
+                $this->assertSame($violations->toArray(), $decoded['violations']);
+                $this->assertInstanceOf(RuleViolationCollection::class, $loaded);
+                $this->assertSame($violations->toArray(), $loaded->toArray());
+            }
 
-        try {
-            $analysisResultCache->store('key', [], $violations);
-
-            // several buffers were written, not one
             $this->assertGreaterThan(3 * 65536, filesize($cacheDirectory . '/key.json'));
-
-            $loaded = $analysisResultCache->load('key', []);
-
-            $this->assertInstanceOf(RuleViolationCollection::class, $loaded);
-            $this->assertSame($violations->toArray(), $loaded->toArray());
         } finally {
             $this->removeTempDirectory($cacheDirectory);
         }
