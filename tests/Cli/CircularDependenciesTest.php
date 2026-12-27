@@ -6,8 +6,8 @@ namespace Boundwize\StructArmed\Tests\Cli;
 
 use Boundwize\StructArmed\Analyser\Analyser;
 use Boundwize\StructArmed\Analyser\AnalyserOptions;
-use Boundwize\StructArmed\Analyser\CircularDependencyDetector;
 use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\Analyser\Dependency\CircularDependencyDetector;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Cache\AnalysisCacheMetadataFactory;
 use Boundwize\StructArmed\Cli\AnalyseCommand;

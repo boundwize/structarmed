@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Boundwize\StructArmed\Analyser;
+namespace Boundwize\StructArmed\Analyser\Dependency;
 
+use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Rule\RuleViolation;
 
 use function array_diff;

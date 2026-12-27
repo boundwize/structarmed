@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Boundwize\StructArmed\Tests\Analyser;
+namespace Boundwize\StructArmed\Tests\Analyser\Dependency;
 
-use Boundwize\StructArmed\Analyser\CircularDependencyDetector;
 use Boundwize\StructArmed\Analyser\ClassNode;
+use Boundwize\StructArmed\Analyser\Dependency\CircularDependencyDetector;
 use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Rule\RuleViolation;
 use PHPUnit\Framework\Attributes\CoversClass;
