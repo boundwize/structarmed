@@ -25,6 +25,7 @@ use Composer\InstalledVersions;
 use Iterator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
 use UnexpectedValueException;
@@ -50,6 +51,9 @@ use function is_dir;
 use function is_readable;
 use function json_decode;
 use function json_encode;
+use function memory_get_peak_usage;
+use function memory_get_usage;
+use function memory_reset_peak_usage;
 use function mkdir;
 use function preg_match;
 use function random_bytes;
@@ -57,6 +61,7 @@ use function rmdir;
 use function str_contains;
 use function str_replace;
 use function str_starts_with;
+use function substr;
 use function sys_get_temp_dir;
 use function touch;
 use function unlink;
@@ -143,13 +148,14 @@ final class AnalysisResultCacheTest extends TestCase
             $loaded = $analysisResultCache->load('key', $metadata);
 
             $this->assertSame(
-                json_encode([
+                [
                     'metadata'             => $metadata,
                     'composerFiles'        => [],
                     'missingComposerFiles' => [],
+                    'violationCount'       => 1,
                     'violations'           => $ruleViolationCollection->toArray(),
-                ], JSON_THROW_ON_ERROR),
-                file_get_contents($cacheDirectory . '/key.json')
+                ],
+                json_decode((string) file_get_contents($cacheDirectory . '/key.json'), true, flags: JSON_THROW_ON_ERROR)
             );
             $this->assertInstanceOf(RuleViolationCollection::class, $loaded);
             $this->assertSame($ruleViolationCollection->toArray(), $loaded->toArray());
@@ -268,8 +274,8 @@ final class AnalysisResultCacheTest extends TestCase
 
             // a payload stored before consulted composer.json files were recorded
             $this->writeCachePayload($cacheDirectory, [
-                'metadata'   => $metadata,
-                'violations' => [],
+                'metadata'       => $metadata,
+                'violationCount' => 0,
             ]);
 
             $this->assertNotInstanceOf(
@@ -322,7 +328,7 @@ final class AnalysisResultCacheTest extends TestCase
                 'metadata'             => $metadata,
                 'composerFiles'        => [],
                 'missingComposerFiles' => [123],
-                'violations'           => [],
+                'violationCount'       => 0,
             ]);
 
             $this->assertNotInstanceOf(
@@ -332,9 +338,9 @@ final class AnalysisResultCacheTest extends TestCase
 
             // a payload stored before missing composer.json candidates were recorded
             $this->writeCachePayload($cacheDirectory, [
-                'metadata'      => $metadata,
-                'composerFiles' => [],
-                'violations'    => [],
+                'metadata'       => $metadata,
+                'composerFiles'  => [],
+                'violationCount' => 0,
             ]);
 
             $this->assertNotInstanceOf(
@@ -349,94 +355,115 @@ final class AnalysisResultCacheTest extends TestCase
         }
     }
 
-    public function testMissesWhenViolationsPayloadIsMalformed(): void
+    public function testMissesWhenViolationRecordsAreMalformed(): void
     {
-        $metadata            = ['configHash' => 'same'];
         $cacheDirectory      = $this->createTempDirectory();
         $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
 
-        $this->writeCachePayload($cacheDirectory, [
-            'metadata'   => $metadata,
-            'violations' => 'bad',
-        ]);
-
         try {
-            $this->assertNotInstanceOf(
-                RuleViolationCollection::class,
-                $analysisResultCache->load('key', $metadata)
-            );
+            foreach (self::malformedViolationRecords() as $case => [$violationCount, $records]) {
+                $header = [
+                    'metadata'             => [],
+                    'composerFiles'        => [],
+                    'missingComposerFiles' => [],
+                    'violationCount'       => $violationCount,
+                ];
+
+                file_put_contents(
+                    $cacheDirectory . '/key.json',
+                    substr(json_encode($header, JSON_THROW_ON_ERROR), 0, -1) . ',"violations":[' . "\n" . $records
+                );
+
+                $this->assertNull($analysisResultCache->load('key', []), $case);
+            }
         } finally {
             $this->removeTempDirectory($cacheDirectory);
         }
     }
 
-    public function testMissesWhenViolationEntryIsMalformed(): void
+    /**
+     * @return Iterator<string, array{mixed, string}>
+     */
+    private static function malformedViolationRecords(): Iterator
     {
-        $metadata            = ['configHash' => 'same'];
+        $validRecord = json_encode([
+            'rule'    => 'rule',
+            'message' => 'Nope',
+            'file'    => __FILE__,
+            'line'    => 10,
+            'class'   => self::class,
+            'layer'   => 'Domain',
+        ], JSON_THROW_ON_ERROR) . "\n";
+
+        yield 'missing count' => [null, "]}\n"];
+        yield 'string count' => ['1', $validRecord . "]}\n"];
+        yield 'negative count' => [-1, "]}\n"];
+        yield 'missing record' => [1, "]}\n"];
+        yield 'truncated after valid record' => [2, str_replace("\n", ",\n", $validRecord)];
+        yield 'invalid JSON after valid record' => [2, str_replace("\n", ",\n", $validRecord) . '{'];
+        yield 'extra record' => [0, $validRecord . "]}\n"];
+        yield 'extra invalid data' => [1, $validRecord . "]}\n{"];
+        yield 'missing closing delimiter' => [1, $validRecord];
+        yield 'blank record' => [1, "\n]}\n"];
+        yield 'scalar record' => [1, "\"bad\"\n]}\n"];
+        yield 'numeric keys' => [1, "[\"bad\"]\n]}\n"];
+        yield 'invalid line type' => [1, str_replace('"line":10', '"line":"10"', $validRecord) . "]}\n"];
+        yield 'missing comma' => [2, $validRecord . $validRecord . "]}\n"];
+        yield 'trailing comma' => [1, str_replace("\n", ",\n", $validRecord) . "]}\n"];
+    }
+
+    public function testStoresMultipleViolationRecordsWithPortableLineEndings(): void
+    {
         $cacheDirectory      = $this->createTempDirectory();
         $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
-
-        $this->writeCachePayload($cacheDirectory, [
-            'metadata'   => $metadata,
-            'violations' => ['bad'],
-        ]);
+        $violations          = new RuleViolationCollection();
+        $violations->add(new RuleViolation("First line\nSecond line", __FILE__, 1, self::class));
+        $violations->add(new RuleViolation('Another violation', __FILE__, 2, '', functionName: 'run'));
 
         try {
-            $this->assertNotInstanceOf(
-                RuleViolationCollection::class,
-                $analysisResultCache->load('key', $metadata)
-            );
+            $analysisResultCache->store('key', [], $violations);
+            $payload = (string) file_get_contents($cacheDirectory . '/key.json');
+
+            $this->assertStringNotContainsString("\r", $payload);
+            $decoded = json_decode($payload, true, flags: JSON_THROW_ON_ERROR);
+            $this->assertIsArray($decoded);
+            $this->assertSame($violations->toArray(), $decoded['violations']);
+
+            foreach (["\n", "\r\n"] as $lineEnding) {
+                file_put_contents($cacheDirectory . '/key.json', str_replace("\n", $lineEnding, $payload));
+                $loaded = $analysisResultCache->load('key', []);
+
+                $this->assertInstanceOf(RuleViolationCollection::class, $loaded);
+                $this->assertSame($violations->toArray(), $loaded->toArray());
+            }
         } finally {
             $this->removeTempDirectory($cacheDirectory);
         }
     }
 
-    public function testMissesWhenViolationEntryHasNumericKeys(): void
+    #[RunInSeparateProcess]
+    public function testLoadingManyViolationsKeepsTemporaryMemoryBounded(): void
     {
-        $metadata            = ['configHash' => 'same'];
         $cacheDirectory      = $this->createTempDirectory();
         $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
+        $violations          = new RuleViolationCollection();
 
-        $this->writeCachePayload($cacheDirectory, [
-            'metadata'   => $metadata,
-            'violations' => [['bad']],
-        ]);
-
-        try {
-            $this->assertNotInstanceOf(
-                RuleViolationCollection::class,
-                $analysisResultCache->load('key', $metadata)
-            );
-        } finally {
-            $this->removeTempDirectory($cacheDirectory);
+        for ($line = 1; $line <= 20000; ++$line) {
+            $violations->add(new RuleViolation('Forbidden dependency', __FILE__, $line, self::class));
         }
-    }
-
-    public function testMissesWhenViolationEntryHasInvalidTypes(): void
-    {
-        $metadata            = ['configHash' => 'same'];
-        $cacheDirectory      = $this->createTempDirectory();
-        $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
-
-        $this->writeCachePayload($cacheDirectory, [
-            'metadata'   => $metadata,
-            'violations' => [
-                [
-                    'rule'    => 'rule',
-                    'message' => 'Nope',
-                    'file'    => __FILE__,
-                    'line'    => '10',
-                    'class'   => self::class,
-                    'layer'   => 'Domain',
-                ],
-            ],
-        ]);
 
         try {
-            $this->assertNotInstanceOf(
-                RuleViolationCollection::class,
-                $analysisResultCache->load('key', $metadata)
-            );
+            $analysisResultCache->store('key', [], $violations);
+            unset($violations);
+
+            memory_reset_peak_usage();
+            $loaded          = $analysisResultCache->load('key', []);
+            $temporaryMemory = memory_get_peak_usage() - memory_get_usage();
+
+            $this->assertInstanceOf(RuleViolationCollection::class, $loaded);
+            $this->assertCount(20000, $loaded);
+            // Allow allocator overhead, but not a second full decoded result.
+            $this->assertLessThan(2 * 1024 * 1024, $temporaryMemory);
         } finally {
             $this->removeTempDirectory($cacheDirectory);
         }
@@ -596,8 +623,8 @@ final class AnalysisResultCacheTest extends TestCase
         mkdir($cacheDirectory . '/nested');
         file_put_contents($cacheDirectory . '/key.json', '["bad"]');
         $this->writeCachePayload($cacheDirectory, [
-            'metadata'   => 'bad',
-            'violations' => [],
+            'metadata'       => 'bad',
+            'violationCount' => 0,
         ], 'other.json');
 
         try {
@@ -709,8 +736,8 @@ final class AnalysisResultCacheTest extends TestCase
 
         try {
             $this->writeCachePayload($cacheDirectory, [
-                'metadata'   => ['configHash' => 'same'],
-                'violations' => [],
+                'metadata'       => ['configHash' => 'same'],
+                'violationCount' => 0,
             ]);
 
             $this->assertTrue($analysisResultCache->shouldInvalidate());
@@ -3591,6 +3618,12 @@ final class AnalysisResultCacheTest extends TestCase
             || preg_match('#^[A-Za-z]:[\\\\/]#', $filename) === 1;
         $path       = $isAbsolute ? $filename : $cacheDirectory . '/' . $filename;
 
-        file_put_contents($path, json_encode($payload, JSON_THROW_ON_ERROR));
+        $json = json_encode($payload, JSON_THROW_ON_ERROR);
+
+        if ($filename === 'key.json') {
+            $json = substr($json, 0, -1) . ',"violations":[' . "\n]}\n";
+        }
+
+        file_put_contents($path, $json);
     }
 }

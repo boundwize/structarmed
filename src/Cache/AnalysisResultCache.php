@@ -23,9 +23,14 @@ use function array_is_list;
 use function array_map;
 use function array_values;
 use function count;
+use function fclose;
+use function feof;
+use function fgets;
 use function file_exists;
 use function file_get_contents;
 use function file_put_contents;
+use function fopen;
+use function fwrite;
 use function hash;
 use function is_array;
 use function is_bool;
@@ -42,6 +47,8 @@ use function rmdir;
 use function rtrim;
 use function scandir;
 use function sprintf;
+use function str_ends_with;
+use function substr;
 use function unlink;
 
 use const JSON_INVALID_UTF8_SUBSTITUTE;
@@ -63,11 +70,11 @@ final class AnalysisResultCache
     private const METADATA_FILE = '_metadata.json';
 
     /**
-     * Format version of the analysis-node payload files. Bump it whenever
-     * their shape, naming, or reference semantics change. It is recorded in
+     * Format version of the result and analysis-node payload files. Bump it
+     * whenever their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 37;
+    public const FORMAT_VERSION = 38;
 
     private readonly string $cacheDirectory;
 
@@ -94,45 +101,67 @@ final class AnalysisResultCache
      */
     public function load(string $key, array $metadata): ?RuleViolationCollection
     {
-        $payload = $this->readPath($this->path($key));
+        $stream = @fopen($this->path($key), 'rb');
 
-        if ($payload === null) {
+        if ($stream === false) {
             return null;
         }
 
-        if (($payload['metadata'] ?? null) !== $metadata) {
-            return null;
-        }
+        try {
+            $header = $this->readHeader($stream);
 
-        if (! is_array($payload['violations'] ?? null)) {
-            return null;
-        }
-
-        $ruleViolationCollection = new RuleViolationCollection();
-
-        foreach ($payload['violations'] as $violation) {
-            if (! is_array($violation)) {
+            if (($header['metadata'] ?? null) !== $metadata) {
                 return null;
             }
 
-            $ruleViolation = $this->ruleViolationFromArray($violation);
+            $violationCount = $header['violationCount'] ?? null;
 
-            if (! $ruleViolation instanceof RuleViolation) {
+            if (! is_int($violationCount) || $violationCount < 0) {
                 return null;
             }
 
-            $ruleViolationCollection->add($ruleViolation);
-        }
+            if (! $this->areComposerFilesUnchanged($header['composerFiles'] ?? null)) {
+                return null;
+            }
 
-        if (! $this->areComposerFilesUnchanged($payload['composerFiles'] ?? null)) {
-            return null;
-        }
+            if (! $this->areComposerFilesStillMissing($header['missingComposerFiles'] ?? null)) {
+                return null;
+            }
 
-        if (! $this->areComposerFilesStillMissing($payload['missingComposerFiles'] ?? null)) {
-            return null;
-        }
+            $ruleViolationCollection = new RuleViolationCollection();
 
-        return $ruleViolationCollection;
+            for ($index = 0; $index < $violationCount; ++$index) {
+                $record = $this->readRecord($stream, $index + 1 < $violationCount);
+
+                if ($record === null) {
+                    return null;
+                }
+
+                $ruleViolation = $this->ruleViolationFromArray($record);
+
+                if (! $ruleViolation instanceof RuleViolation) {
+                    return null;
+                }
+
+                $ruleViolationCollection->add($ruleViolation);
+            }
+
+            // A truncated write or extra records must never become a cache hit.
+            $closingLine = fgets($stream);
+
+            if (
+                $closingLine === false
+                || rtrim($closingLine, "\r\n") !== ']}'
+                || fgets($stream) !== false
+                || ! feof($stream)
+            ) {
+                return null;
+            }
+
+            return $ruleViolationCollection;
+        } finally {
+            fclose($stream);
+        }
     }
 
     /**
@@ -151,14 +180,87 @@ final class AnalysisResultCache
             $composerFiles[$composerFile] = $this->fileHashProvider->hash($composerFile);
         }
 
-        // The nearest composer.json lookup also depends on the ones it probed
-        // and did not find: creating one of them moves the nearest base path.
-        file_put_contents($this->path($key), json_encode([
-            'metadata'             => $metadata,
-            'composerFiles'        => $composerFiles,
-            'missingComposerFiles' => $this->composerJsonProvider->missingFiles(),
-            'violations'           => $ruleViolationCollection->toArray(),
-        ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
+        $stream = fopen($this->path($key), 'wb');
+
+        if ($stream === false) {
+            return;
+        }
+
+        try {
+            // The header records the expected count so interrupted writes miss.
+            // Missing composer.json candidates matter too: creating one changes
+            // which project a rule resolves as the nearest base path.
+            $violationCount = count($ruleViolationCollection);
+            $header         = json_encode([
+                'metadata'             => $metadata,
+                'composerFiles'        => $composerFiles,
+                'missingComposerFiles' => $this->composerJsonProvider->missingFiles(),
+                'violationCount'       => $violationCount,
+            ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+
+            // Leave the object open and write each array entry on its own line.
+            // Binary mode keeps these LF endings unchanged on Windows too.
+            fwrite($stream, substr($header, 0, -1) . ',"violations":[' . "\n");
+            $written = 0;
+
+            foreach ($ruleViolationCollection as $ruleViolation) {
+                $record = json_encode($ruleViolation->toArray(), JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+                $suffix = ++$written < $violationCount ? ",\n" : "\n";
+                fwrite($stream, $record . $suffix);
+            }
+
+            fwrite($stream, "]}\n");
+        } finally {
+            fclose($stream);
+        }
+    }
+
+    /**
+     * @param resource $stream
+     * @return array<string, mixed>|null
+     */
+    private function readHeader($stream): ?array
+    {
+        $line = fgets($stream);
+
+        if ($line === false) {
+            return null;
+        }
+
+        // The first line opens the violations array. Close it temporarily to
+        // decode just the metadata, without reading all violations into memory.
+        $header = json_decode($line . ']}', true);
+
+        return is_array($header) && $this->hasOnlyStringKeys($header) && ($header['violations'] ?? null) === []
+            ? $header
+            : null;
+    }
+
+    /**
+     * @param resource $stream
+     * @return array<string, mixed>|null
+     */
+    private function readRecord($stream, bool $hasNextRecord): ?array
+    {
+        $line = fgets($stream);
+
+        if ($line === false) {
+            return null;
+        }
+
+        $line = rtrim($line, "\r\n");
+
+        if ($hasNextRecord) {
+            if (! str_ends_with($line, ',')) {
+                return null;
+            }
+
+            $line = substr($line, 0, -1);
+        }
+
+        $record = json_decode($line, true);
+
+        return is_array($record) && $this->hasOnlyStringKeys($record) ? $record : null;
     }
 
     private function areComposerFilesStillMissing(mixed $missingComposerFiles): bool
