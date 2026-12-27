@@ -76,4 +76,12 @@ final class AnonymousFunctionNodeTest extends TestCase
         $this->assertTrue($anonymousFunctionNode->usesLanguageConstruct('die'));
         $this->assertFalse($anonymousFunctionNode->usesLanguageConstruct('print'));
     }
+
+    public function testLayerNamedZeroIsKeptAsTheOnlyLayer(): void
+    {
+        $anonymousFunctionNode = new AnonymousFunctionNode(file: '/src/helpers.php', line: 3, layer: '0');
+
+        $this->assertSame(['0'], $anonymousFunctionNode->layers);
+        $this->assertTrue($anonymousFunctionNode->isInLayer('0'));
+    }
 }

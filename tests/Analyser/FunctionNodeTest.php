@@ -105,4 +105,12 @@ final class FunctionNodeTest extends TestCase
         $this->assertFalse($functionNode->usesLanguageConstruct('eval'));
         $this->assertFalse($functionNode->accessesSuperglobals());
     }
+
+    public function testLayerNamedZeroIsKeptAsTheOnlyLayer(): void
+    {
+        $functionNode = new FunctionNode(functionName: 'helper', file: '/src/helpers.php', line: 1, layer: '0');
+
+        $this->assertSame(['0'], $functionNode->layers);
+        $this->assertTrue($functionNode->isInLayer('0'));
+    }
 }

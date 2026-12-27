@@ -502,7 +502,7 @@ PHP,
                 );
             }
 
-            $analysisResultCache = new AnalysisResultCache($basePath, new FileHashProvider(), 'cache');
+            $analysisResultCache = new AnalysisResultCache($basePath, new FileHashProvider(), 'cache-' . $state);
 
             foreach (['cold', 'hot'] as $cacheState) {
                 $this->assertSame(
