@@ -1333,7 +1333,34 @@ PHP;
             [],
         ];
 
-        yield 'unqualified function_exists() invoked and piped' => [
+        yield 'renamed function_exists() import invoked and piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                use function function_exists as has;
+
+                has(?)('App\helper');
+                'App\helper' |> has(...);
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'unqualified function_exists() invoked and piped in the global namespace' => [
+            <<<'PHP'
+                <?php
+
+                function_exists(?)('App\helper');
+                'App\helper' |> function_exists(...);
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        // A namespaced function_exists() may call the name it is given, and
+        // whether one exists is only known once every function is collected.
+        yield 'unqualified function_exists() invoked and piped in a namespace' => [
             <<<'PHP'
                 <?php
                 namespace App;
@@ -1341,7 +1368,23 @@ PHP;
                 function_exists(?)('App\helper');
                 'App\helper' |> function_exists(...);
                 PHP,
-            ['?App\function_exists'],
+            ['?App\function_exists', '@App\helper'],
+            [],
+        ];
+
+        yield 'shadowing namespaced function_exists() invoked' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                function function_exists(string $name): void
+                {
+                    $name();
+                }
+
+                function_exists(?)('App\helper');
+                PHP,
+            ['?App\function_exists', '@App\helper'],
             [],
         ];
 

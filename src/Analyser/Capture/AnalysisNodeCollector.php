@@ -2791,28 +2791,38 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      * `function_exists(...)`: the value it is then invoked or piped with is
      * only probed. Asked on entering the invocation or the pipe, which is
      * before the NameResolver reaches the callee, so an unqualified name is
-     * checked against the function imports here.
+     * resolved through the function imports here.
      */
     private function isOpenFunctionExistsCheck(Expr $callee): bool
     {
         if (
             ! $callee instanceof FuncCall
             || ! $callee->name instanceof Name
-            || $callee->name->toLowerString() !== 'function_exists'
             || ! $callee->isPartialFunctionApplication()
             || $callee->getArg('function', 0) instanceof Arg
         ) {
             return false;
         }
 
-        if ($callee->name instanceof FullyQualified) {
-            return true;
+        $name = $callee->name;
+
+        if ($name instanceof FullyQualified) {
+            return $name->toLowerString() === 'function_exists';
         }
 
-        return $callee->name->isUnqualified() && strcasecmp(
-            $this->namespaceAnalysis->functionAliases['function_exists'] ?? 'function_exists',
-            'function_exists'
-        ) === 0;
+        if (! $name->isUnqualified()) {
+            return false;
+        }
+
+        // Without an import, a name in a namespace may be a namespaced
+        // function that calls the value it is given: PHP falls back to the
+        // global function only when none exists, which is not known here, so
+        // the value stays a reference.
+        $alias        = $name->toLowerString();
+        $functionName = $this->namespaceAnalysis->functionAliases[$alias]
+            ?? ($this->namespaceAnalysis->name === '' ? $alias : '');
+
+        return strcasecmp($functionName, 'function_exists') === 0;
     }
 
     private function resolveFunctionName(Name $name): string
