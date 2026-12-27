@@ -67,7 +67,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 35;
+    public const FORMAT_VERSION = 37;
 
     private readonly string $cacheDirectory;
 
@@ -94,7 +94,7 @@ final class AnalysisResultCache
      */
     public function load(string $key, array $metadata): ?RuleViolationCollection
     {
-        $payload = $this->read($key);
+        $payload = $this->readPath($this->path($key));
 
         if ($payload === null) {
             return null;
@@ -404,7 +404,7 @@ final class AnalysisResultCache
     /** @return array<string, mixed>|null */
     private function analysisNodePayload(string $file, string $namespace): ?array
     {
-        $payload = $this->read($this->analysisNodesKey($file, $namespace));
+        $payload = $this->readPath($this->path($this->analysisNodesKey($file, $namespace)));
 
         if ($payload === null || ($payload['metadata'] ?? null) !== $this->fileHashProvider->hash($file)) {
             return null;
@@ -509,14 +509,6 @@ final class AnalysisResultCache
             $this->path($this->analysisNodesKey($file, $namespace)),
             json_encode($payload, JSON_INVALID_UTF8_SUBSTITUTE | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR)
         );
-    }
-
-    /**
-     * @return array<string, mixed>|null
-     */
-    private function read(string $key): ?array
-    {
-        return $this->readPath($this->path($key));
     }
 
     /**
@@ -749,8 +741,8 @@ final class AnalysisResultCache
         ];
 
         // Left out when empty, as the lists of the body are.
-        if ($functionNode->nonClassDependencies !== []) {
-            $node['nonClassDependencies'] = $functionNode->nonClassDependencies;
+        if ($functionNode->classDependencies !== []) {
+            $node['classDependencies'] = $functionNode->classDependencies;
         }
 
         return $node + $this->functionLikeBodyToArray(
@@ -851,9 +843,9 @@ final class AnalysisResultCache
             $isConditional = $rawNode['isConditional'] ?? null;
             $body          = $this->functionLikeBodyFromArray($rawNode, $file);
 
-            $nonClassDependencies = $rawNode['nonClassDependencies'] ?? [];
+            $classDependencies = $rawNode['classDependencies'] ?? [];
 
-            if (! $this->isStringArray($attributes) || ! $this->isStringArray($nonClassDependencies)) {
+            if (! $this->isStringArray($attributes) || ! $this->isStringArray($classDependencies)) {
                 return null;
             }
 
@@ -878,7 +870,7 @@ final class AnalysisResultCache
                 isConditional:        $isConditional,
                 attributes: array_values($attributes),
                 nestingDepth:         $body['nestingDepth'],
-                nonClassDependencies: array_values($nonClassDependencies),
+                classDependencies:    array_values($classDependencies),
             );
         }
 

@@ -17,10 +17,12 @@ use RecursiveIteratorIterator;
 use SplFileInfo;
 use UnexpectedValueException;
 
+use function chdir;
 use function dirname;
 use function escapeshellarg;
 use function exec;
 use function file_put_contents;
+use function getcwd;
 use function implode;
 use function is_dir;
 use function mkdir;
@@ -132,6 +134,51 @@ final class PhpFileCollectorTest extends TestCase
             ],
             $collected
         );
+    }
+
+    public function testCollectedFilesStayTheSameWhenCanonicalisedAgain(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-collector-repeat');
+
+        $this->createFile($basePath . '/src/A.php');
+        $this->createFile($basePath . '/src/Sub/B.php');
+        $this->createFile($basePath . '/src/Skipped/C.php');
+
+        $canonicalBasePath = realpath($basePath);
+        $this->assertIsString($canonicalBasePath);
+
+        $skipPathMatcher  = SkipPathMatcher::compile($basePath, ['src/Skipped']);
+        $phpFileCollector = new PhpFileCollector();
+        $collected        = $phpFileCollector->collect($basePath . '/src', $skipPathMatcher);
+
+        $workingDirectory = getcwd();
+        $this->assertIsString($workingDirectory);
+        chdir($basePath);
+
+        try {
+            $collectedFromRelativeRoot = $phpFileCollector->collect('src', $skipPathMatcher);
+        } finally {
+            chdir($workingDirectory);
+        }
+
+        $this->assertSame($collected, $collectedFromRelativeRoot);
+
+        foreach ($collected as $file) {
+            $this->assertSame(Path::normalise((string) realpath($file)), $file);
+            $this->assertSame($file, Path::normalise($file, canonicalise: true));
+            $this->assertFalse($skipPathMatcher->isSkipped($file));
+        }
+
+        sort($collected);
+
+        $this->assertSame(
+            [
+                Path::normalise($canonicalBasePath . '/src/A.php'),
+                Path::normalise($canonicalBasePath . '/src/Sub/B.php'),
+            ],
+            $collected
+        );
+        $this->assertTrue($skipPathMatcher->isSkipped($basePath . '/src/Skipped/C.php'));
     }
 
     public function testThrowsWhenDirectoryCannotBeRead(): void

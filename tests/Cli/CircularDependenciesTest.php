@@ -508,6 +508,99 @@ PHP));
         );
     }
 
+    public function testLayerAllowedThroughRulesetReferenceTakesPartInCircle(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-circular-reference');
+
+        // A may use B only through `+X`, which is X and the layers X may use.
+        $architecture = static fn (): Architecture => Architecture::define()
+            ->layer('A', 'src/A/')
+            ->layer('B', 'src/B/')
+            ->layer('C', 'src/C/')
+            ->layer('X', 'src/X/')
+            ->ruleset(['A' => ['+X'], 'X' => ['B', 'C'], 'B' => ['A']])
+            ->forbidCircularDependencies();
+
+        $this->writeSources($basePath, [
+            'src/A/Thing.php' => [
+                'A',
+                <<<'PHP'
+final class Thing
+{
+}
+
+PHP,
+            ],
+            'src/B/Item.php'  => [
+                'B',
+                <<<'PHP'
+final class Item
+{
+    public function __construct(public ?\App\A\Thing $thing = null)
+    {
+    }
+}
+
+PHP,
+            ],
+            'src/C/Part.php'  => [
+                'C',
+                <<<'PHP'
+final class Part
+{
+}
+
+PHP,
+            ],
+            'src/X/Box.php'   => [
+                'X',
+                <<<'PHP'
+final class Box
+{
+    public function __construct(public ?\App\B\Item $item = null, public ?\App\C\Part $part = null)
+    {
+    }
+}
+
+PHP,
+            ],
+        ]);
+
+        $runners = [
+            'sequential' => AnalyserOptions::sequential(),
+            'parallel'   => AnalyserOptions::parallel(2),
+        ];
+
+        // The ruleset allows the circle A → B → A, but no code of A uses B.
+        foreach ($runners as $runner => $analyserOptions) {
+            $this->assertSame([], $this->violations($basePath, $architecture(), $analyserOptions), $runner);
+        }
+
+        file_put_contents($basePath . '/src/A/Thing.php', $this->classSource('A', <<<'PHP'
+final class Thing
+{
+    public function __construct(public ?\App\B\Item $item = null)
+    {
+    }
+}
+
+PHP));
+
+        // The reference is recorded on B, the layer of the class, not on X.
+        foreach ($runners as $runner => $analyserOptions) {
+            $this->assertSame(
+                [
+                    'circular.A: Layers [A] and [B] depend on each other:'
+                    . " [App\A\Thing] uses [App\B\Item]. Allow with except: ['A' => 'B']",
+                    'circular.B: Layers [B] and [A] depend on each other:'
+                    . " [App\B\Item] uses [App\A\Thing]. Allow with except: ['A' => 'B']",
+                ],
+                $this->violations($basePath, $architecture(), $analyserOptions),
+                $runner
+            );
+        }
+    }
+
     public function testFunctionsAndClassesReferToEachOther(): void
     {
         $thing = <<<'PHP'

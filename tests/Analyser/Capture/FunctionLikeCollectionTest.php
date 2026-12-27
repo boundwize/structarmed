@@ -122,6 +122,39 @@ final class FunctionLikeCollectionTest extends TestCase
         $this->assertSame(['Source', 'Domain'], $functionNode->layers);
     }
 
+    public function testClassDependenciesPreserveOrderAndIgnoreCase(): void
+    {
+        $functionNode = $this->collectFunction(<<<'PHP'
+            <?php
+
+            function run(): void
+            {
+                \Vendor\helper();
+                \Vendor\SHARED();
+                new \Vendor\Shared();
+                echo \Vendor\VALUE;
+                (static fn (): \Vendor\Money => new \Vendor\Money())();
+            }
+            PHP);
+
+        $this->assertSame(
+            ['Vendor\helper', 'Vendor\SHARED', 'Vendor\Shared', 'Vendor\VALUE', 'Vendor\Money'],
+            $functionNode->dependencies
+        );
+        $this->assertSame(
+            ['Vendor\SHARED', 'Vendor\Shared', 'Vendor\Money'],
+            $functionNode->classDependencies
+        );
+    }
+
+    public function testClassDependenciesAreEmptyWithoutClassLikeNames(): void
+    {
+        $functionNode = $this->collectFunction('<?php function run(): void { \Vendor\helper(); echo \Vendor\VALUE; }');
+
+        $this->assertSame(['Vendor\helper', 'Vendor\VALUE'], $functionNode->dependencies);
+        $this->assertSame([], $functionNode->classDependencies);
+    }
+
     public function testCollectsFunctionDependenciesWithoutSeedingNamespaceImports(): void
     {
         $functionNode = $this->collectFunction(

@@ -56,6 +56,7 @@ use function gc_disable;
 use function gc_enable;
 use function gc_enabled;
 use function getcwd;
+use function implode;
 use function in_array;
 use function is_dir;
 use function is_file;
@@ -436,9 +437,12 @@ final readonly class Analyser
         }
 
         foreach ($hasRuleset ? $functionNodes : [] as $functionNode) {
-            foreach ($functionNode->nonClassDependencies as $nonClassDependency) {
-                if (isset($classPrimaryLayerMap[$nonClassDependency])) {
-                    $nonClassLayeredClassNames[$nonClassDependency] = $nonClassDependency;
+            foreach ($functionNode->dependencies as $dependency) {
+                if (
+                    isset($classPrimaryLayerMap[$dependency])
+                    && ! in_array($dependency, $functionNode->classDependencies, true)
+                ) {
+                    $nonClassLayeredClassNames[$dependency] = $dependency;
                 }
             }
         }
@@ -484,17 +488,24 @@ final readonly class Analyser
 
         // Named functions are checked after the class nodes, by their own
         // dependencies alone: they take no part in the class hierarchy.
-        $rulesetNodes = $hasRuleset ? [...$classNodes, ...$functionNodes] : [];
+        // Appended in place, as nothing below reads the class nodes alone.
+        $rulesetNodes = $hasRuleset ? $classNodes : [];
+
+        unset($classNodes);
+
+        if ($hasRuleset) {
+            array_push($rulesetNodes, ...$functionNodes);
+        }
 
         unset($functionNodes);
 
         // Declarative ruleset dependency checks, per class and function node.
         foreach ($rulesetNodes as $rulesetNode) {
-            if ($globalSkipPathMatcher->isSkipped($rulesetNode->file)) {
+            if ($rulesetNode->layer === null) {
                 continue;
             }
 
-            if ($rulesetNode->layer === null) {
+            if ($globalSkipPathMatcher->isSkipped($rulesetNode->file)) {
                 continue;
             }
 
@@ -524,11 +535,13 @@ final readonly class Analyser
                 $dependencies       = $rulesetNode->dependencies;
             }
 
+            // Nearly every dependency is a memoised one, so the node's layer
+            // is looked up once here rather than per dependency.
+            $allowedDependencies[$rulesetNode->layer] ??= [];
+            $allowedLayerDependencies                   = &$allowedDependencies[$rulesetNode->layer];
+
             foreach ($dependencies as $dependency) {
-                if (
-                    isset($skippedDepsForNode[$dependency])
-                    || isset($allowedDependencies[$rulesetNode->layer][$dependency])
-                ) {
+                if (isset($skippedDepsForNode[$dependency]) || isset($allowedLayerDependencies[$dependency])) {
                     continue;
                 }
 
@@ -551,7 +564,7 @@ final readonly class Analyser
                     // A function takes no part in the class hierarchy, so
                     // its own record of the name decides.
                     $isNonClassDependency = $rulesetNode instanceof FunctionNode
-                        ? in_array($dependency, $rulesetNode->nonClassDependencies, true)
+                        ? ! in_array($dependency, $rulesetNode->classDependencies, true)
                         : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps);
 
                     if (! $isNonClassDependency) {
@@ -566,7 +579,7 @@ final readonly class Analyser
                 // therefore need not contain the primary layer.
                 if ($primaryLayer === $rulesetNode->layer) {
                     if ($isMemoised) {
-                        $allowedDependencies[$rulesetNode->layer][$dependency] = true;
+                        $allowedLayerDependencies[$dependency] = true;
                     }
 
                     continue;
@@ -593,7 +606,7 @@ final readonly class Analyser
                     if (
                         $excludedLayers !== []
                         && ! ($rulesetNode instanceof FunctionNode
-                            ? in_array($dependency, $rulesetNode->nonClassDependencies, true)
+                            ? ! in_array($dependency, $rulesetNode->classDependencies, true)
                             : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps))
                     ) {
                         $depLayers = array_values(array_diff($depLayers, $excludedLayers));
@@ -615,7 +628,7 @@ final readonly class Analyser
 
                 if ($isAllowed) {
                     if ($isMemoised) {
-                        $allowedDependencies[$rulesetNode->layer][$dependency] = true;
+                        $allowedLayerDependencies[$dependency] = true;
                     }
 
                     continue;
@@ -822,7 +835,7 @@ final readonly class Analyser
      * @param ClassDependencyMaps                 $classDependencyMaps
      * @param array<string, string>               $nonClassLayeredClassNames
      * @param array<string, true>                 $scanScopeLayerMap
-     * @param array<string, list<string>>         $resolvedInheritedDependencies
+     * @param array<string, array<string, string>> $resolvedInheritedDependencies
      * @param array<int, array<string, true>>     $fallbackOnlyCalls See resolveFunctionFallbackCalls()
      */
     private function collectLayerReferences(
@@ -848,6 +861,9 @@ final readonly class Analyser
         $functionComparedLayerMaps = [];
         $sourceNodes               = [];
 
+        // Most nodes are in the same few layers, so those share one map.
+        $sharedLayerMaps = [];
+
         // Lowercase function name → the function, as function names are
         // case-insensitive.
         $calledFunctionNodes = [];
@@ -868,12 +884,19 @@ final readonly class Analyser
                 continue;
             }
 
-            $comparedLayerMap = [];
+            $layersKey        = implode("\0", $rulesetNode->layers);
+            $comparedLayerMap = $sharedLayerMaps[$layersKey] ?? null;
 
-            foreach ($rulesetNode->layers as $layer) {
-                if (! isset($scanScopeLayerMap[$layer]) && ! SourceLayerName::matches($layer)) {
-                    $comparedLayerMap[$layer] = true;
+            if ($comparedLayerMap === null) {
+                $comparedLayerMap = [];
+
+                foreach ($rulesetNode->layers as $layer) {
+                    if (! isset($scanScopeLayerMap[$layer]) && ! SourceLayerName::matches($layer)) {
+                        $comparedLayerMap[$layer] = true;
+                    }
                 }
+
+                $sharedLayerMaps[$layersKey] = $comparedLayerMap;
             }
 
             if ($rulesetNode instanceof ClassNode) {
@@ -967,7 +990,7 @@ final readonly class Analyser
 
                 if ($declaredName !== null) {
                     $isNonClassDependency = $sourceNode instanceof FunctionNode
-                        ? in_array($dependency, $sourceNode->nonClassDependencies, true)
+                        ? ! in_array($dependency, $sourceNode->classDependencies, true)
                         : $this->isNonClassDependency($dependency, $nodeName, $classDependencyMaps);
 
                     if ($isNonClassDependency) {
@@ -1340,7 +1363,7 @@ final readonly class Analyser
     /**
      * @param array<string, list<string>>          $dependencyMap            Keyed by lowercase class-like name
      * @param array<string, array<string, string>> $inheritanceDependencyMap Keyed by lowercase class-like name
-     * @param array<string, list<string>>          $resolvedInheritedDependencies
+     * @param array<string, array<string, string>> $resolvedInheritedDependencies
      * @return list<string>
      */
     private function dependenciesForClass(
@@ -1353,8 +1376,9 @@ final readonly class Analyser
         $dependencies = $dependencyMap[$classNameKey] ?? [];
         $inherited    = $inheritanceDependencyMap[$classNameKey] ?? [];
 
+        // The collector lists each dependency of a class-like once.
         if ($inherited === []) {
-            return array_values(array_unique($dependencies));
+            return $dependencies;
         }
 
         // Deduplicate while merging shared ancestors, retaining first-seen
@@ -1373,28 +1397,26 @@ final readonly class Analyser
                 $cycleDetected
             );
 
-            $dependencies[$dependency] = $dependency;
-
-            foreach ($resolved as $resolvedDependency) {
-                $dependencies[$resolvedDependency] = $resolvedDependency;
-            }
+            $dependencies[$dependency] ??= $dependency;
+            $dependencies               += $resolved;
         }
 
         return array_values($dependencies);
     }
 
     /**
-     * Returns the dependencies the inheritance target brings in, without the
-     * target itself: each caller adds the target in the spelling it was
-     * written with, so the cached list is shared as is.
+     * Returns the dependencies the inheritance target brings in, keyed by
+     * themselves so each caller merges them with one array union, and without
+     * the target itself: each caller adds the target in the spelling it was
+     * written with, so the cached map is shared as is.
      *
      * `$dependencyKey` is the lowercase lookup key of the inheritance target.
      *
      * @param array<string, list<string>>          $dependencyMap            Keyed by lowercase class-like name
      * @param array<string, array<string, string>> $inheritanceDependencyMap Keyed by lowercase class-like name
-     * @param array<string, list<string>>          $resolvedInheritedDependencies
+     * @param array<string, array<string, string>> $resolvedInheritedDependencies
      * @param array<string, true>                  $seen
-     * @return list<string>
+     * @return array<string, string>
      */
     private function dependenciesForInheritanceDependency(
         string $dependencyKey,
@@ -1432,18 +1454,13 @@ final readonly class Analyser
                 $childHasCycle
             );
 
-            $resolvedDependencies[$inheritedDependency] = $inheritedDependency;
-
-            foreach ($resolved as $resolvedDependency) {
-                $resolvedDependencies[$resolvedDependency] = $resolvedDependency;
-            }
+            $resolvedDependencies[$inheritedDependency] ??= $inheritedDependency;
+            $resolvedDependencies                        += $resolved;
 
             $hasCycle = $hasCycle || $childHasCycle;
         }
 
         unset($seen[$dependencyKey]);
-
-        $resolvedDependencies = array_values($resolvedDependencies);
 
         if (! $hasCycle) {
             $resolvedInheritedDependencies[$dependencyKey] = $resolvedDependencies;
@@ -1569,7 +1586,11 @@ final readonly class Analyser
         // and top-level statements — have no ClassNode either, so they are
         // tracked separately.
         foreach (array_keys($extractionResult->references) as $reference) {
-            $used[strtolower($reference)] = true;
+            $classReference = AnalysisNodeCollector::parseClassReference($reference);
+
+            if ($classReference !== null) {
+                $used[strtolower($classReference)] = true;
+            }
         }
 
         $instantiated    = [];
@@ -1872,8 +1893,7 @@ final readonly class Analyser
 
             $namespacedName = AnalysisNodeCollector::parseFunctionFallbackMarker($referenceKey);
 
-            // Plain names are class references. Callable-name strings
-            // also carry a function marker, collected separately.
+            // Plain names are class references only.
             if ($namespacedName === null) {
                 continue;
             }

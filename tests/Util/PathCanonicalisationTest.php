@@ -44,4 +44,40 @@ final class PathCanonicalisationTest extends TestCase
             rmdir($directory);
         }
     }
+
+    public function testCanonicalPathIsNormalisedAndRemembered(): void
+    {
+        // Windows gives the temporary directory with backslashes, which normalisation replaces
+        $directory = Path::normalise(sys_get_temp_dir()) . '/structarmed-path-' . bin2hex(random_bytes(6));
+        $path      = $directory . '/./kept.php';
+
+        mkdir($directory);
+        file_put_contents($path, '<?php');
+
+        try {
+            // realpath() would drop the "/./" segment, so getting the path back as given
+            // shows the remembered entry is reused
+            $this->assertSame($path, Path::normaliseCanonical($path));
+            $this->assertSame($path, Path::normalise($path, canonicalise: true));
+            $this->assertSame($path, Path::normaliseCanonical($path));
+        } finally {
+            unlink($path);
+            rmdir($directory);
+        }
+    }
+
+    public function testCanonicalPathWithCharactersAffectedByNormalisation(): void
+    {
+        $directory = '/structarmed-missing-' . bin2hex(random_bytes(6));
+
+        $this->assertSame(
+            $directory . '/src/Odd/Name.php',
+            Path::normaliseCanonical($directory . '//src\\Odd/Name.php/')
+        );
+        // The normalised spelling was not given, so it is still canonicalised on its own
+        $this->assertSame(
+            $directory . '/src/Odd/Name.php',
+            Path::normalise($directory . '/src/Odd/Name.php', canonicalise: true)
+        );
+    }
 }

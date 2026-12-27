@@ -391,33 +391,24 @@ PHP;
         $this->assertSame(
             [
                 '?App\function_exists',
-                'App\Service',
-                '!App\Service',
+                '@App\Service',
                 'App\Util\Text',
-                'App\Util\TextApp\Nested\Name',
-                '!App\Util\TextApp\Nested\Name',
+                '@App\Util\TextApp\Nested\Name',
                 '?App\missing',
                 '!strlen',
-                'x',
-                '!x',
+                '@x',
                 '!App\Support\boot',
                 'App\Kernel',
-                'App\Dynamic',
-                '!App\Dynamic',
+                '@App\Dynamic',
                 'App\Handler',
-                'App\Runtime',
-                '!App\Runtime',
+                '@App\Runtime',
                 'ReflectionClass',
                 'App\Contract\Handler',
-                'App\Reflected',
-                '!App\Reflected',
+                '@App\Reflected',
                 'App\Attribute\Top',
-                'App\ServiceSuffix',
-                '!App\ServiceSuffix',
-                'App\Closure',
-                '!App\Closure',
-                'Entity',
-                '!Entity',
+                '@App\ServiceSuffix',
+                '@App\Closure',
+                '@Entity',
                 '!trim',
             ],
             $with->getFileReferences()['/fake/path/Foo.php']
@@ -476,6 +467,15 @@ PHP;
         $this->assertNull(AnalysisNodeCollector::parseFunctionReference('App\Direct'));
     }
 
+    public function testStringReferenceCountsAsBothAClassAndAFunction(): void
+    {
+        $this->assertSame('App\Shared', AnalysisNodeCollector::parseClassReference('@App\Shared'));
+        $this->assertSame('App\Shared', AnalysisNodeCollector::parseFunctionReference('@App\Shared'));
+        $this->assertSame('App\Shared', AnalysisNodeCollector::parseClassReference('App\Shared'));
+        $this->assertNull(AnalysisNodeCollector::parseClassReference('!App\Shared'));
+        $this->assertNull(AnalysisNodeCollector::parseClassReference('?App\Shared'));
+    }
+
     public function testCollectsFileReferencesFromProceduralCode(): void
     {
         $code = '<?php namespace App;' . "\n"
@@ -512,7 +512,7 @@ PHP;
         $analysisNodeCollector = $this->makeCollector($code);
 
         $this->assertSame(
-            ['/fake/path/Foo.php' => ['App\Contract', '!App\Contract']],
+            ['/fake/path/Foo.php' => ['@App\Contract']],
             $analysisNodeCollector->getFileReferences()
         );
     }
@@ -528,7 +528,7 @@ PHP;
         // name drops the leading separator so it matches ClassNode::$className.
         // The top-level call itself is recorded as a fallback marker.
         $this->assertSame(
-            ['/fake/path/Foo.php' => ['?App\interface_exists', 'App\Contract', '!App\Contract']],
+            ['/fake/path/Foo.php' => ['?App\interface_exists', '@App\Contract']],
             $analysisNodeCollector->getFileReferences()
         );
     }
@@ -555,10 +555,9 @@ PHP;
 
         $fileReferences = $analysisNodeCollector->getFileReferences()['/fake/path/Foo.php'];
 
-        $this->assertContains('App\double', $fileReferences);
-        $this->assertContains('!App\double', $fileReferences);
-        $this->assertNotContains('App\probed', $fileReferences);
-        $this->assertNotContains('App\not a name', $fileReferences);
+        $this->assertContains('@App\double', $fileReferences);
+        $this->assertNotContains('@App\probed', $fileReferences);
+        $this->assertNotContains('@App\not a name', $fileReferences);
     }
 
     public function testDoesNotCollectNamespaceMagicConstantConcatenationFragmentAsGlobalReference(): void
@@ -589,10 +588,8 @@ PHP;
         $this->assertSame(
             [
                 '/fake/path/Foo.php' => [
-                    'standalone',
-                    '!standalone',
-                    'App\double',
-                    '!App\double',
+                    '@standalone',
+                    '@App\double',
                 ],
             ],
             $analysisNodeCollector->getFileReferences()
@@ -613,8 +610,8 @@ PHP;
 
         $fileReferences = $analysisNodeCollector->getFileReferences()['/fake/path/Foo.php'];
 
-        $this->assertContains('double', $fileReferences);
-        $this->assertNotContains('App\double', $fileReferences);
+        $this->assertContains('@double', $fileReferences);
+        $this->assertNotContains('@App\double', $fileReferences);
     }
 
     public function testCollectsClassOfStaticCallableStringsAsFileReferences(): void
@@ -663,14 +660,13 @@ PHP;
 
         // As with the literal 'App\Handler::run', only the class part is a
         // reference; an invalid method part references nothing, and the plain
-        // class-name concatenation keeps its class and function markers.
+        // class-name concatenation carries one marker for both uses.
         $this->assertSame(
             [
                 '/fake/path/Foo.php' => [
                     '?App\call_user_func',
                     'App\Handler',
-                    'App\Plain',
-                    '!App\Plain',
+                    '@App\Plain',
                     '?App\function_exists',
                 ],
             ],
@@ -707,7 +703,7 @@ PHP;
 
                 $name = 'App\\' . 'Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'three fragments' => [
@@ -716,7 +712,7 @@ PHP;
 
                 $name = 'App' . '\\' . 'Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'fragment with leading separator' => [
@@ -725,7 +721,7 @@ PHP;
 
                 $name = 'App' . '\Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'trailing empty string' => [
@@ -734,7 +730,7 @@ PHP;
 
                 $name = 'App\Service' . '';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'leading empty string' => [
@@ -743,7 +739,7 @@ PHP;
 
                 $name = '' . 'App\Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'nested right operand' => [
@@ -752,7 +748,7 @@ PHP;
 
                 $name = 'App' . ('\\' . 'Service');
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'leading separator fragment' => [
@@ -761,7 +757,7 @@ PHP;
 
                 $name = '\\' . 'App\\' . 'Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'leading separator fragment before namespace constant' => [
@@ -771,7 +767,7 @@ PHP;
 
                 $name = '\\' . __NAMESPACE__ . '\\' . 'Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'namespace constant' => [
@@ -781,7 +777,7 @@ PHP;
 
                 $name = __NAMESPACE__ . '\Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'namespace constant and fragments' => [
@@ -791,7 +787,7 @@ PHP;
 
                 $name = __NAMESPACE__ . '\\' . 'Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'standalone string next to a concatenation' => [
@@ -800,7 +796,7 @@ PHP;
 
                 $names = ['Lone\Standalone', 'App\\' . 'Service'];
                 PHP,
-            ['Lone\Standalone', '!Lone\Standalone', 'App\Service', '!App\Service'],
+            ['@Lone\Standalone', '@App\Service'],
         ];
 
         // A value that is no name is no reference, and neither are its fragments.
@@ -924,7 +920,7 @@ PHP;
 
                 $name = SomeClass::class . 'Suffix';
                 PHP,
-            ['Other\SomeClass', 'Other\SomeClassSuffix', '!Other\SomeClassSuffix'],
+            ['Other\SomeClass', '@Other\SomeClassSuffix'],
         ];
 
         yield 'class name static callable' => [
@@ -952,7 +948,7 @@ PHP;
                     }
                 }
                 PHP,
-            ['App\FactoryProxy', '!App\FactoryProxy'],
+            ['@App\FactoryProxy'],
         ];
 
         // A runtime value leaves the concatenation unresolved: its literal
@@ -964,7 +960,7 @@ PHP;
 
                 $name = $prefix . 'Service';
                 PHP,
-            ['Service', '!Service'],
+            ['@Service'],
         ];
 
         yield 'runtime suffix' => [
@@ -982,7 +978,7 @@ PHP;
 
                 $name = App::PREFIX . 'Service';
                 PHP,
-            ['App', 'Service', '!Service'],
+            ['App', '@Service'],
         ];
 
         yield 'non-string constant operand' => [
@@ -991,7 +987,7 @@ PHP;
 
                 $name = 'App\Version' . 1;
                 PHP,
-            ['App\Version', '!App\Version'],
+            ['@App\Version'],
         ];
 
         yield 'resolved fragments before runtime suffix' => [
@@ -1000,7 +996,7 @@ PHP;
 
                 $name = 'App\\' . 'Service' . $suffix;
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'resolved namespace constant before runtime suffix' => [
@@ -1010,7 +1006,7 @@ PHP;
 
                 $name = __NAMESPACE__ . '\Service' . $suffix;
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
     }
 
@@ -1087,8 +1083,7 @@ PHP;
             [
                 '/fake/path/Foo.php' => [
                     '?App\function_exists',
-                    'App\kept_helper',
-                    '!App\kept_helper',
+                    '@App\kept_helper',
                 ],
             ],
             $analysisNodeCollector->getFileReferences()
@@ -1107,7 +1102,7 @@ PHP;
 
                 foo('App\Value');
                 PHP,
-            ['?App\foo', 'App\Value', '!App\Value'],
+            ['?App\foo', '@App\Value'],
             [],
         ];
 
@@ -1154,7 +1149,7 @@ PHP;
 
                 foo('App\Value', ?, 123);
                 PHP,
-            ['?App\foo', 'App\Value', '!App\Value'],
+            ['?App\foo', '@App\Value'],
             [],
         ];
 
@@ -1165,7 +1160,7 @@ PHP;
 
                 foo(first: ?, second: 'App\Value');
                 PHP,
-            ['?App\foo', 'App\Value', '!App\Value'],
+            ['?App\foo', '@App\Value'],
             [],
         ];
 
@@ -1176,7 +1171,7 @@ PHP;
 
                 foo('App\Value', ...);
                 PHP,
-            ['?App\foo', 'App\Value', '!App\Value'],
+            ['?App\foo', '@App\Value'],
             [],
         ];
 
@@ -1209,7 +1204,7 @@ PHP;
 
                 $service->run(?, 'App\Value');
                 PHP,
-            ['App\Value', '!App\Value'],
+            ['@App\Value'],
             [],
         ];
 
@@ -1266,7 +1261,7 @@ PHP;
 
                 define('KEY', ?);
                 PHP,
-            ['?App\define', 'KEY', '!KEY'],
+            ['?App\define', '@KEY'],
             [],
         ];
     }
