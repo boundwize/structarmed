@@ -361,6 +361,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             ConstFetch::class     => true,
             Variable::class       => true,
             FuncCall::class       => true,
+            Pipe::class           => true,
             Exit_::class          => true,
             ShellExec::class      => true,
             Include_::class       => true,
@@ -818,6 +819,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                         if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
                             $this->namespaceAnalysis->classAliases[$use->getAlias()->toLowerString()] = $name;
                         }
+                    } elseif ($node->type === Use_::TYPE_FUNCTION) {
+                        $this->namespaceAnalysis->functionAliases[$use->getAlias()->toLowerString()] = $name;
                     }
                 }
 
@@ -842,6 +845,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                         if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
                             $this->namespaceAnalysis->classAliases[$use->getAlias()->toLowerString()] = $name;
                         }
+                    } elseif ($type === Use_::TYPE_FUNCTION) {
+                        $this->namespaceAnalysis->functionAliases[$use->getAlias()->toLowerString()] = $name;
                     }
                 }
 
@@ -1750,6 +1755,12 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $name = $node->name;
 
             if (! $name instanceof Name) {
+                // An immediately invoked `function_exists(?)('name')` or
+                // `function_exists(...)('name')` still only probes its name.
+                if ($this->withFileReferences && $this->isOpenFunctionExistsCheck($name)) {
+                    $node->getArg('function', 0)?->value->setAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE, true);
+                }
+
                 return;
             }
 
@@ -1801,6 +1812,17 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 $this->addLanguageConstruct($functionName);
             } else {
                 $this->addFunctionCallName($name);
+            }
+
+            return;
+        }
+
+        // Entered before its operands, so the name piped into
+        // `function_exists(?)` or `function_exists(...)` is marked as a probe
+        // before the String_ and Concat branches see it.
+        if ($node instanceof Pipe) {
+            if ($this->withFileReferences && $this->isOpenFunctionExistsCheck($node->right)) {
+                $node->left->setAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE, true);
             }
 
             return;
@@ -2761,6 +2783,36 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         }
 
         return $calls;
+    }
+
+    /**
+     * Whether the callee is function_exists() with its name left open, as in
+     * `function_exists(?)`, `function_exists(function: ?)`, or
+     * `function_exists(...)`: the value it is then invoked or piped with is
+     * only probed. Asked on entering the invocation or the pipe, which is
+     * before the NameResolver reaches the callee, so an unqualified name is
+     * checked against the function imports here.
+     */
+    private function isOpenFunctionExistsCheck(Expr $callee): bool
+    {
+        if (
+            ! $callee instanceof FuncCall
+            || ! $callee->name instanceof Name
+            || $callee->name->toLowerString() !== 'function_exists'
+            || ! $callee->isPartialFunctionApplication()
+            || $callee->getArg('function', 0) instanceof Arg
+        ) {
+            return false;
+        }
+
+        if ($callee->name instanceof FullyQualified) {
+            return true;
+        }
+
+        return $callee->name->isUnqualified() && strcasecmp(
+            $this->namespaceAnalysis->functionAliases['function_exists'] ?? 'function_exists',
+            'function_exists'
+        ) === 0;
     }
 
     private function resolveFunctionName(Name $name): string

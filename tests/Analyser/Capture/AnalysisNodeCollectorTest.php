@@ -1254,6 +1254,279 @@ PHP;
             [],
         ];
 
+        // Invoking or piping into function_exists() with its name left open
+        // still only probes for that name.
+        yield 'function_exists() placeholder invoked' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists(?)('App\helper');
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() named placeholder invoked' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists(function: ?)(function: 'App\helper');
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() first-class callable invoked' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists(...)('App\helper');
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() placeholder invoked with concatenation' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists(?)('App\hel' . 'per');
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() placeholder piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                'App\helper' |> \function_exists(?);
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() first-class callable piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                'App\helper' |> \function_exists(...);
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() placeholder piped concatenation' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                (__NAMESPACE__ . '\helper') |> \function_exists(?);
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'unqualified function_exists() invoked and piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                function_exists(?)('App\helper');
+                'App\helper' |> function_exists(...);
+                PHP,
+            ['?App\function_exists'],
+            [],
+        ];
+
+        yield 'imported function_exists() invoked and piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                use function function_exists;
+
+                function_exists(?)('App\helper');
+                'App\helper' |> function_exists(...);
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() invoked and piped inside a class method' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                final class Caller
+                {
+                    public function run(): void
+                    {
+                        \function_exists(?)('App\helper');
+                        'App\helper' |> \function_exists(...);
+                    }
+                }
+                PHP,
+            [],
+            [],
+        ];
+
+        yield 'function_exists() invoked and piped inside a function' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                function run(): void
+                {
+                    \function_exists(...)('App\helper');
+                    (__NAMESPACE__ . '\helper') |> \function_exists(?);
+                }
+                PHP,
+            [],
+            [],
+        ];
+
+        // Any other callee leaves the name a reference.
+        yield 'other function placeholder invoked' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \is_callable(?)('App\helper');
+                PHP,
+            ['!is_callable', '@App\helper'],
+            [],
+        ];
+
+        yield 'other function placeholder piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                'App\helper' |> \is_callable(?);
+                PHP,
+            ['@App\helper', '!is_callable'],
+            [],
+        ];
+
+        yield 'namespaced function_exists() invoked and piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \Other\function_exists(?)('App\helper');
+                'App\helper' |> \Other\function_exists(...);
+                PHP,
+            ['!Other\function_exists', '@App\helper'],
+            [],
+        ];
+
+        yield 'relative function_exists() invoked and piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                namespace\function_exists(?)('App\helper');
+                'App\helper' |> namespace\function_exists(...);
+                PHP,
+            ['!App\function_exists', '@App\helper'],
+            [],
+        ];
+
+        yield 'unrelated function aliased as function_exists' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                use function Other\helper as function_exists;
+
+                function_exists(?)('App\helper');
+                'App\helper' |> function_exists(...);
+                PHP,
+            ['!Other\helper', '@App\helper'],
+            [],
+        ];
+
+        yield 'unrelated group-imported function_exists()' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                use function Other\{function_exists};
+
+                function_exists(?)('App\helper');
+                'App\helper' |> function_exists(...);
+                PHP,
+            ['!Other\function_exists', '@App\helper'],
+            [],
+        ];
+
+        // The name is already bound, so the invoked or piped value is not it.
+        yield 'function_exists() with its name bound invoked and piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists('App\bound', ?)('App\helper');
+                'App\helper' |> \function_exists('App\bound', ...);
+                PHP,
+            ['!function_exists', '@App\helper'],
+            [],
+        ];
+
+        yield 'function_exists() result invoked' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists()('App\helper');
+                PHP,
+            ['!function_exists', '@App\helper'],
+            [],
+        ];
+
+        yield 'non-call pipe target' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                'App\helper' |> $callback;
+                PHP,
+            ['@App\helper'],
+            [],
+        ];
+
+        yield 'bound string argument piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                'App\helper' |> foo('App\Value', ?);
+                PHP,
+            ['@App\helper', '?App\foo', '@App\Value'],
+            [],
+        ];
+
+        // A probe does not hide a reference to the same name elsewhere.
+        yield 'probed name referenced elsewhere' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists(?)('App\helper');
+                'App\helper' |> \function_exists(...);
+                foo('App\helper');
+                PHP,
+            ['!function_exists', '?App\foo', '@App\helper'],
+            [],
+        ];
+
         yield 'define() placeholder' => [
             <<<'PHP'
                 <?php
@@ -1285,6 +1558,31 @@ PHP;
         $this->assertSame(
             $expectedFileInstantiations,
             $analysisNodeCollector->getFileInstantiations()['/fake/path/Foo.php'] ?? []
+        );
+    }
+
+    public function testOpenFunctionExistsCheckCollectsNoFileReferencesWhenTheyAreSkipped(): void
+    {
+        $analysisNodeCollector = $this->makeCollector(<<<'PHP'
+            <?php
+
+            namespace App;
+
+            final class Caller
+            {
+                public function run(): void
+                {
+                    \function_exists(?)('App\helper');
+                    'App\helper' |> \function_exists(...);
+                    'App\helper' |> \is_callable(?);
+                }
+            }
+            PHP, withFileReferences: false);
+
+        $this->assertSame([], $analysisNodeCollector->getFileReferences());
+        $this->assertSame(
+            ['function_exists', 'is_callable'],
+            $analysisNodeCollector->getClassNodes()[0]->functionCalls
         );
     }
 
