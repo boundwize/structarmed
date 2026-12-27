@@ -336,7 +336,7 @@ PHP);
 
             // Workers finish in any order, so the names are compared as a set.
             $this->assertEqualsCanonicalizing(
-                ['?App\function_exists', 'App\Service', '!App\Service', 'App\Handler', 'Fragment', '!Fragment'],
+                ['?App\function_exists', '@App\Service', 'App\Handler', '@Fragment'],
                 array_keys($extractionResult->references)
             );
         }
