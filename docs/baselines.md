@@ -186,6 +186,78 @@ The run behaves as if no baseline was configured:
 
 The option stops with an error when combined with `--generate-baseline`, `--prune-baseline`, `--baseline-info`, or `--fail-on-stale-baseline`, which all need the baseline.
 
+## Inspecting The Baseline
+
+A baseline file grows long quickly. To see what it holds without opening it, run `inspect-baseline`:
+
+```bash
+vendor/bin/structarmed inspect-baseline
+```
+
+The command reads the baseline configured with `->baseline()` only: it runs no analysis, so it does not tell which entries are [no longer found](#baseline-info), and it never writes the baseline file.
+
+By default the violations are grouped by rule, with the files of each rule:
+
+```text
+source.must_be_final (5 violations, 2 files)
+  ✗ [src/Foo.php] (2 violations)
+  ✗ [src/Bar.php] (3 violations)
+ruleset.Domain (2 violations, 1 file)
+  ✗ [src/Domain/Order.php] (2 violations)
+```
+
+Pass `--group` to group them another way, as `--group=file` or `--group file`:
+
+| Group | Heading | Lines under it |
+|---|---|---|
+| `rule` (default) | Each rule key | The files the rule is baselined in |
+| `file` | Each file | The rules baselined in the file |
+| `layer` | Each layer | The rules baselined in the layer |
+
+```bash
+vendor/bin/structarmed inspect-baseline --group=layer
+```
+
+```text
+Source (5 violations, 1 rule)
+  ✗ [source.must_be_final] (5 violations)
+(no layer) (2 violations, 1 rule)
+  ✗ [source.must_be_namespaced] (2 violations)
+```
+
+- Violations are counted as the analysis counts them: an entry with a `count` stands for that many, so the headings add up to the `filtered out` plus `no longer found` counts of [`--baseline-info`](#baseline-info).
+- A violation baselined without a layer is listed under `(no layer)`.
+
+Pass `--verbose` to list the messages as well. A message that occurs several times, through a `count` or through identical entries, is printed once with its number of occurrences:
+
+```bash
+vendor/bin/structarmed inspect-baseline --verbose
+```
+
+```text
+source.must_be_final (5 violations, 2 files)
+  ✗ [src/Foo.php] (2 violations)
+    → Class [App\Foo] must be declared final
+    → Class [App\Baz] must be declared final
+  ✗ [src/Bar.php] (3 violations)
+    → Class [App\Bar] must be declared final (x3)
+```
+
+A relative baseline path is resolved against the project root, which `--basepath`, or `-d`, sets when the command runs from another directory. `--config` picks the config file, as for `analyse`:
+
+```bash
+vendor/bin/structarmed inspect-baseline --basepath=path/to/project
+vendor/bin/structarmed inspect-baseline -d path/to/project --config=path/to/structarmed.php
+```
+
+The command exits with code `0` once the baseline is listed. A baseline without any entry is not an error either, and prints a warning:
+
+```text
+Warning: Baseline [structarmed-baseline.php] holds no violations.
+```
+
+It exits with code `1` and an `Error:` line when there is nothing it can list: no config file, no baseline configured, a baseline file that does not exist or does not return an array, an entry whose `rule`, `file` or `message` is not a string, or an unknown `--group`.
+
 ## When To Use A Baseline
 
 Use a baseline when a legacy project has known architecture violations that cannot be fixed in one pass.
