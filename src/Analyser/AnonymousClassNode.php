@@ -12,8 +12,6 @@ use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\RecursiveParentsTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\ScopeTrait;
 
-use function array_filter;
-
 /**
  * An anonymous class declaration (`new class ... {}`). Anonymous classes never
  * become ClassNodes — they cannot be referenced by name — so one is identified
@@ -93,6 +91,6 @@ final class AnonymousClassNode
         public readonly array $nonClassDependencies = [],
         public readonly array $attributes = [],
     ) {
-        $this->layers = $layers ?: array_filter([$this->layer]);
+        $this->layers = $layers ?: ($this->layer === null ? [] : [$this->layer]);
     }
 }

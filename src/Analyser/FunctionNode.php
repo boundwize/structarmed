@@ -10,7 +10,6 @@ use Boundwize\StructArmed\Analyser\NodeConcern\NameQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\NodeQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
 
-use function array_filter;
 use function preg_match;
 use function strrpos;
 use function substr;
@@ -69,7 +68,7 @@ final class FunctionNode
         public readonly int $nestingDepth = 0,
         public readonly array $classDependencies = [],
     ) {
-        $this->layers = $layers ?: array_filter([$this->layer]);
+        $this->layers = $layers ?: ($this->layer === null ? [] : [$this->layer]);
     }
 
     /**

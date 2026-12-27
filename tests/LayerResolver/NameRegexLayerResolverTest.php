@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Tests\LayerResolver;
 
+use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\LayerResolver\Resolvers\NameRegexLayerResolver;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -176,5 +177,31 @@ final class NameRegexLayerResolverTest extends TestCase
 
         $this->assertContains('URI', $layers);
         $this->assertNotContains('HTTP', $layers);
+    }
+
+    public function testNumericLayerNamesAreResolvedAsStrings(): void
+    {
+        // A numeric layer name is an integer as an array key.
+        $nameRegexLayerResolver = new NameRegexLayerResolver(
+            Architecture::define()
+                ->layerPattern('0', '/^App\\\\Core\\\\/', '/Exception$/')
+                ->layerPattern('1', ['/^App\\\\Store\\\\/', '/^App\\\\Core\\\\Shared\\\\/'])
+                ->layerPattern('10', '/^App\\\\/')
+                ->getLayerPatterns()
+        );
+
+        $this->assertSame('0', $nameRegexLayerResolver->resolve('App\\Core\\Product', '/fake.php'));
+        $this->assertSame('1', $nameRegexLayerResolver->resolve('App\\Store\\Cart', '/fake.php'));
+        $this->assertSame('10', $nameRegexLayerResolver->resolve('App\\Other\\Thing', '/fake.php'));
+        $this->assertSame('10', $nameRegexLayerResolver->resolve('App\\Core\\CoreException', '/fake.php'));
+        $this->assertNull($nameRegexLayerResolver->resolve('Vendor\\Thing', '/fake.php'));
+
+        $this->assertSame(['0', '10'], $nameRegexLayerResolver->resolveAll('App\\Core\\Product', '/fake.php'));
+        $this->assertSame(
+            ['0', '1', '10'],
+            $nameRegexLayerResolver->resolveAll('App\\Core\\Shared\\Money', '/fake.php')
+        );
+        $this->assertSame(['10'], $nameRegexLayerResolver->resolveAll('App\\Core\\CoreException', '/fake.php'));
+        $this->assertSame([], $nameRegexLayerResolver->resolveAll('Vendor\\Thing', '/fake.php'));
     }
 }

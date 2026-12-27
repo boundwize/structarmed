@@ -180,7 +180,8 @@ vendor/bin/structarmed analyse --no-baseline
 
 The run behaves as if no baseline was configured:
 
-- Baselined violations are reported, and fail the run, like any other.
+- Baselined violations are reported like any other.
+- The exit code follows the [report](../cli/#reports) as usual: with violations, the `console`, `summary`, and `json` reports exit with `1`, while the `github` report still exits with `0`.
 - The baseline file is neither read nor written, so a [missing baseline file](#missing-baseline-file) gives no warning, and no error with the `json` report.
 - `--fix` can be combined with it.
 

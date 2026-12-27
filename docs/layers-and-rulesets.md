@@ -378,7 +378,7 @@ A custom [preset](../custom-rules-and-presets/#custom-presets) can register matc
 
 ## Declarative Rulesets
 
-Once layers are defined, declare which layers each layer is allowed to depend on. A dependency is allowed when any of its resolved layers is the source class's primary layer or appears in that layer's allowed list. It is a violation when none of its resolved layers meets either condition.
+Once layers are defined, declare which layers each layer is allowed to depend on. A dependency is allowed when any of its resolved layers is the primary layer of the class or named function using it, or appears in that layer's allowed list. It is a violation when none of its resolved layers meets either condition.
 
 ```php
 return Architecture::define()
@@ -512,7 +512,7 @@ When a specific class-to-class dependency is a known exception, suppress it with
 ->skipClassViolation('App\\Log\\ChromeLoggerHandler', 'App\\HTTP\\ResponseInterface')
 ```
 
-The first argument is the fully-qualified violating class name. The second argument is one or more dependency FQNs to ignore for that class.
+The first argument is the fully-qualified violating class name. The second argument is one or more dependency FQNs to ignore for that class. A scanned class-like is skipped by its name as declared, in whatever letter case the code refers to it: skipping `App\Pager\PagerInterface` also covers a reference written `App\Pager\PAGERINTERFACE`. The names of constants stay case-sensitive.
 
 ### Skipping Function-Level Violations
 
@@ -670,4 +670,4 @@ return Architecture::define()
 
 ### Analysing Only Some Paths
 
-The graph holds only the classes of the current run. When analysing a subset of paths, a circle can be missed because one of its directions was not scanned, and the direction with fewer references can change. Run the check on the whole project.
+The graph holds only the class-likes and named functions scanned in the current run. When analysing a subset of paths, a circle can be missed because one of its directions was not scanned, and the direction with fewer references can change. Run the check on the whole project.

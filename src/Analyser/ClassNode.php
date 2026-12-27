@@ -12,7 +12,6 @@ use Boundwize\StructArmed\Analyser\NodeConcern\NodeQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\RecursiveParentsTrait;
 
-use function array_filter;
 use function in_array;
 use function ltrim;
 use function preg_match;
@@ -96,7 +95,7 @@ final class ClassNode
         public readonly array $signatures = [],
         public readonly array $attributes = [],
     ) {
-        $this->layers = $layers ?: array_filter([$this->layer]);
+        $this->layers = $layers ?: ($this->layer === null ? [] : [$this->layer]);
     }
 
     /**

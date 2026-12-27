@@ -10,6 +10,8 @@ use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\Dependency\CircularDependencyDetector;
 use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Cache\AnalysisCacheMetadataFactory;
+use Boundwize\StructArmed\Cache\AnalysisResultCache;
+use Boundwize\StructArmed\Cache\FileHashProvider;
 use Boundwize\StructArmed\Cli\AnalyseCommand;
 use Boundwize\StructArmed\Composer\ComposerJsonProvider;
 use Boundwize\StructArmed\Exception\ViolationsFoundException;
@@ -279,6 +281,313 @@ PHP));
                 $this->assertEqualsCanonicalizing([$layer, $dependencyLayer], $allowedPairs[0]);
             }
         }
+    }
+
+    public function testNumericLayerNamesWorkInEveryRunnerAndCacheState(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-circular-numeric-layers');
+        $uses     = <<<'PHP'
+final class %s
+{
+    public function __construct(public ?\App\%s $dependency = null)
+    {
+    }
+}
+
+PHP;
+
+        $this->writeSources($basePath, [
+            'src/Core/Product.php' => ['Core', sprintf($uses, 'Product', 'Store\Cart')],
+            'src/Store/Cart.php'   => ['Store', sprintf($uses, 'Cart', 'Core\Product')],
+            'src/Ten/Thing.php'    => ['Ten', sprintf($uses, 'Thing', 'Core\Product')],
+        ]);
+        // A numeric layer name is an integer as an array key, in the layers,
+        // the ruleset and the allowed pairs alike.
+        file_put_contents($basePath . '/structarmed.php', <<<'PHP'
+<?php
+
+declare(strict_types=1);
+
+use Boundwize\StructArmed\Architecture;
+
+$architecture = Architecture::define();
+
+is_file(__DIR__ . '/pattern')
+    ? $architecture
+        ->layerPattern('0', '/^App\\\\Core\\\\/')
+        ->layerPattern('1', '/^App\\\\Store\\\\/')
+        ->layerPattern('10', '/^App\\\\Ten\\\\/')
+    : $architecture
+        ->layer('0', 'src/Core/')
+        ->layer('1', 'src/Store/')
+        ->layer('10', 'src/Ten/');
+
+return $architecture
+    ->ruleset(['0' => ['1'], '1' => ['0'], '10' => ['1']])
+    ->forbidCircularDependencies(except: is_file(__DIR__ . '/allowed') ? ['1' => '0'] : []);
+
+PHP);
+
+        $ruleset  = 'ruleset.10: Class [App\Ten\Thing] in layer [10] must not depend on'
+            . ' [App\Core\Product] which belongs to layer [0]';
+        $circular = [
+            'Layers [0] and [1] depend on each other: [App\Core\Product] uses [App\Store\Cart].'
+                . " Allow with except: ['1' => '0']",
+            'Layers [1] and [0] depend on each other: [App\Store\Cart] uses [App\Core\Product].'
+                . " Allow with except: ['1' => '0']",
+        ];
+        $reported = ['circular.0: ' . $circular[0], 'circular.1: ' . $circular[1], $ruleset];
+        $uncached = ['--no-cache', '--disable-parallel'];
+
+        foreach (['path', 'pattern'] as $kind) {
+            if ($kind === 'pattern') {
+                touch($basePath . '/pattern');
+            }
+
+            foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
+                $this->assertSame(
+                    $reported,
+                    $this->violations($basePath, $this->configuredArchitecture($basePath), $analyserOptions),
+                    $kind
+                );
+            }
+
+            // The second run reads the layers of every node from the cache.
+            $analysisResultCache = new AnalysisResultCache($basePath, new FileHashProvider(), 'cache-' . $kind);
+
+            foreach (['cold', 'hot'] as $cacheState) {
+                $this->assertSame(
+                    $reported,
+                    $this->violations(
+                        $basePath,
+                        $this->configuredArchitecture($basePath),
+                        analysisResultCache: $analysisResultCache
+                    ),
+                    $kind . ', ' . $cacheState . ' cache'
+                );
+            }
+
+            $this->assertSame($circular, $this->analyse($basePath, $uncached), $kind);
+            $this->assertSame($circular, $this->analyse($basePath), $kind);
+            $this->assertSame($circular, $this->analyse($basePath), $kind);
+
+            // The suggested except entry, read back from the message.
+            $this->assertSame(1, preg_match("/ Allow with except: \\['(.+)' => '(.+)'\\]$/", $circular[0], $matches));
+            $this->assertSame(
+                [$ruleset],
+                $this->violations(
+                    $basePath,
+                    $this->configuredArchitecture($basePath)
+                        ->forbidCircularDependencies(except: [$matches[1] ?? '' => $matches[2] ?? ''])
+                ),
+                $kind
+            );
+
+            // The same entry, as the config file holds it.
+            touch($basePath . '/allowed');
+
+            $this->assertSame(
+                [$ruleset],
+                $this->violations($basePath, $this->configuredArchitecture($basePath)),
+                $kind
+            );
+            $this->assertSame([], $this->analyse($basePath), $kind);
+            $this->assertSame([], $this->analyse($basePath, $uncached), $kind);
+
+            unlink($basePath . '/allowed');
+        }
+    }
+
+    public function testSkipsNameTheDeclaredClassWhateverTheLetterCaseOfTheReference(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-circular-skip-letter-case');
+        $uses     = <<<'PHP'
+final class %s
+{
+    public function __construct(public ?\App\%s $first = null, public ?\App\%s $second = null)
+    {
+    }
+}
+
+PHP;
+
+        // Every reference from Core spells the class Cart as CART.
+        $this->writeSources($basePath, [
+            'src/Core/Product.php'   => ['Core', sprintf($uses, 'Product', 'Store\CART', 'Store\CART')],
+            'src/Core/Catalog.php'   => ['Core', sprintf($uses, 'Catalog', 'Store\CART', 'Store\CART')],
+            'src/Core/functions.php' => [
+                'Core',
+                <<<'PHP'
+function make(): object
+{
+    return new \App\Store\CART();
+}
+
+function build(): object
+{
+    return new \App\Store\CART();
+}
+
+PHP,
+            ],
+            'src/Store/Cart.php'     => ['Store', sprintf($uses, 'Cart', 'Core\Product', 'Core\Catalog')],
+        ]);
+
+        $ruleset  = static fn (string $node): string => 'ruleset.Core: ' . $node
+            . ' in layer [Core] must not depend on [App\Store\CART] which belongs to layer [Store]';
+        $circular = static fn (string $layer, string $other, string $node, string $dependency): string => sprintf(
+            'circular.%s: Layers [%s] and [%s] depend on each other: [%s] uses [%s].'
+                . " Allow with except: ['Core' => 'Store']",
+            $layer,
+            $layer,
+            $other,
+            $node,
+            $dependency
+        );
+
+        $architecture = static fn (): Architecture => Architecture::define()
+            ->layer('Core', 'src/Core/')
+            ->layer('Store', 'src/Store/')
+            ->ruleset(['Core' => [], 'Store' => ['Core']])
+            ->forbidCircularDependencies();
+
+        $storeUsesCatalog = $circular('Store', 'Core', 'App\Store\Cart', 'App\Core\Catalog');
+        $storeUsesProduct = $circular('Store', 'Core', 'App\Store\Cart', 'App\Core\Product');
+
+        $states = [
+            // Four references from Core, two from Store.
+            'no skip' => [
+                $architecture(),
+                [
+                    $storeUsesCatalog,
+                    $storeUsesProduct,
+                    $ruleset('Class [App\Core\Catalog]'),
+                    $ruleset('Class [App\Core\Product]'),
+                    $ruleset('Function [App\Core\build()]'),
+                    $ruleset('Function [App\Core\make()]'),
+                ],
+            ],
+            // The skips name the class as declared. Catalog and build() are
+            // of the same layer and still reported: two references each way.
+            'skipped by class name' => [
+                $architecture()
+                    ->skipClassViolation('App\Core\Product', 'App\Store\Cart')
+                    ->skipFunctionViolation('App\Core\make', 'App\Store\Cart'),
+                [
+                    $circular('Core', 'Store', 'App\Core\Catalog', 'App\Store\Cart'),
+                    $circular('Core', 'Store', 'App\Core\build()', 'App\Store\Cart'),
+                    $storeUsesCatalog,
+                    $storeUsesProduct,
+                    $ruleset('Class [App\Core\Catalog]'),
+                    $ruleset('Function [App\Core\build()]'),
+                ],
+            ],
+            // A skip that spells the name as the reference does was honoured before.
+            'skipped as referenced' => [
+                $architecture()
+                    ->skipClassViolation('App\Core\Product', 'App\Store\CART')
+                    ->skipClassViolation('App\Core\Catalog', 'App\Store\Cart')
+                    ->skipFunctionViolation('App\Core\make', 'App\Store\CART')
+                    ->skipFunctionViolation('App\Core\build', 'App\Store\Cart'),
+                [],
+            ],
+        ];
+
+        foreach ($states as $state => [$stateArchitecture, $expected]) {
+            foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
+                $this->assertSame(
+                    $expected,
+                    $this->violations($basePath, $stateArchitecture, $analyserOptions),
+                    $state
+                );
+            }
+
+            $analysisResultCache = new AnalysisResultCache($basePath, new FileHashProvider(), 'cache-' . $state);
+
+            foreach (['cold', 'hot'] as $cacheState) {
+                $this->assertSame(
+                    $expected,
+                    $this->violations($basePath, $stateArchitecture, analysisResultCache: $analysisResultCache),
+                    $state . ', ' . $cacheState . ' cache'
+                );
+            }
+        }
+
+        // A constant or a function named like the class, in any letter case,
+        // is not the class: a skip of the class leaves it reported, and the
+        // name of a constant is case-sensitive.
+        $this->writeSources($basePath, [
+            'src/Store/functions.php'      => [
+                'Store',
+                <<<'PHP'
+const CART = 1;
+
+function cart(): int
+{
+    return 1;
+}
+
+PHP,
+            ],
+            'src/Core/Quota.php'           => [
+                'Core',
+                <<<'PHP'
+final class Quota
+{
+    public function limit(): int
+    {
+        return \App\Store\CART + \App\Store\CART();
+    }
+}
+
+PHP,
+            ],
+            'src/Core/quota_functions.php' => [
+                'Core',
+                <<<'PHP'
+function limit(): int
+{
+    return \App\Store\CART;
+}
+
+function call(): int
+{
+    return \App\Store\CART();
+}
+
+PHP,
+            ],
+        ]);
+
+        $patterns = static fn (): Architecture => Architecture::define()
+            ->layerPattern('Core', '/^App\\\\Core\\\\/')
+            ->layerPattern('Store', '/^App\\\\Store\\\\/')
+            ->ruleset(['Core' => []])
+            ->skipClassViolation('App\Core\Product', 'App\Store\Cart')
+            ->skipClassViolation('App\Core\Catalog', 'App\Store\Cart')
+            ->skipFunctionViolation('App\Core\make', 'App\Store\Cart')
+            ->skipFunctionViolation('App\Core\build', 'App\Store\Cart')
+            ->skipClassViolation('App\Core\Quota', 'App\Store\Cart')
+            ->skipFunctionViolation('App\Core\limit', 'App\Store\Cart')
+            ->skipFunctionViolation('App\Core\call', 'App\Store\Cart');
+
+        $this->assertSame(
+            [
+                $ruleset('Class [App\Core\Quota]'),
+                $ruleset('Function [App\Core\call()]'),
+                $ruleset('Function [App\Core\limit()]'),
+            ],
+            $this->violations($basePath, $patterns())
+        );
+        $this->assertSame(
+            [$ruleset('Function [App\Core\call()]')],
+            $this->violations(
+                $basePath,
+                $patterns()
+                    ->skipClassViolation('App\Core\Quota', ['App\Store\Cart', 'App\Store\CART'])
+                    ->skipFunctionViolation('App\Core\limit', 'App\Store\CART')
+            )
+        );
     }
 
     public function testSourceNestedAndSharedLayersCauseNoFalsePositives(): void
@@ -1191,6 +1500,7 @@ PHP,
         Architecture $architecture,
         ?AnalyserOptions $analyserOptions = null,
         bool $sorted = true,
+        ?AnalysisResultCache $analysisResultCache = null,
     ): array {
         $violations = array_map(
             static fn (RuleViolation $ruleViolation): string => sprintf(
@@ -1199,7 +1509,7 @@ PHP,
                 $ruleViolation->message
             ),
             iterator_to_array(
-                (new Analyser($basePath))->analyse(
+                (new Analyser($basePath, $analysisResultCache))->analyse(
                     $architecture,
                     [],
                     null,
@@ -1214,6 +1524,18 @@ PHP,
         }
 
         return $violations;
+    }
+
+    /**
+     * @phpstan-impure the config file reads marker files of the project
+     */
+    private function configuredArchitecture(string $basePath): Architecture
+    {
+        $architecture = require $basePath . '/structarmed.php';
+
+        $this->assertInstanceOf(Architecture::class, $architecture);
+
+        return $architecture;
     }
 
     private function makeProject(): string

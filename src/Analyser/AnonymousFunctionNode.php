@@ -10,8 +10,6 @@ use Boundwize\StructArmed\Analyser\NodeConcern\NodeQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\ScopeTrait;
 
-use function array_filter;
-
 /**
  * An anonymous function: a closure (`function () {}`) or an arrow function
  * (`fn () => ...`). It has no name of its own, so it is identified by its file
@@ -73,7 +71,7 @@ final class AnonymousFunctionNode
         public readonly array $attributes = [],
         public readonly int $nestingDepth = 0,
     ) {
-        $this->layers = $layers ?: array_filter([$this->layer]);
+        $this->layers = $layers ?: ($this->layer === null ? [] : [$this->layer]);
     }
 
     public function getType(): string
