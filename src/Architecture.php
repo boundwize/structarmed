@@ -213,7 +213,8 @@ final class Architecture
             throw new InvalidArgumentException(sprintf('Circular import of configuration [%s].', $file));
         }
 
-        $configure = require $file;
+        // the resolved path, since a relative one is searched for in the include_path first
+        $configure = require $importedFile;
 
         if (! is_callable($configure)) {
             throw new InvalidArgumentException(

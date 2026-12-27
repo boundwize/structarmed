@@ -21,9 +21,15 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+use function chdir;
 use function file_put_contents;
+use function get_include_path;
+use function getcwd;
 use function realpath;
+use function set_include_path;
 use function sprintf;
+
+use const PATH_SEPARATOR;
 
 #[CoversClass(Architecture::class)]
 final class ArchitectureTest extends TestCase
@@ -769,6 +775,42 @@ final class ArchitectureTest extends TestCase
 
         $this->assertTrue($architecture->hasDocblockDependencies());
         $this->assertFalse($architecture->withDocblockDependencies(false)->hasDocblockDependencies());
+    }
+
+    public function testImportAppliesRelativeFileOfWorkingDirectoryNotOfIncludePath(): void
+    {
+        $workingDirectory = (string) realpath($this->makeTemporaryDirectory('structarmed-import'));
+        $includeDirectory = $this->makeTemporaryDirectory('structarmed-import');
+
+        foreach ([[$workingDirectory, 'Working'], [$includeDirectory, 'Included']] as [$directory, $layer]) {
+            file_put_contents($directory . '/module.php', sprintf(<<<'PHP'
+                <?php
+
+                use Boundwize\StructArmed\Architecture;
+
+                return static function (Architecture $architecture): void {
+                    $architecture->layer('%s', 'src/');
+                };
+
+                PHP, $layer));
+        }
+
+        $previousWorkingDirectory = (string) getcwd();
+        $previousIncludePath      = (string) get_include_path();
+
+        chdir($workingDirectory);
+        set_include_path($includeDirectory . PATH_SEPARATOR . $previousIncludePath);
+
+        try {
+            $architecture = Architecture::define()->import('module.php');
+        } finally {
+            set_include_path($previousIncludePath);
+            chdir($previousWorkingDirectory);
+        }
+
+        // the applied file is the one recorded for the config cache key
+        $this->assertSame(['Working' => 'src/'], $architecture->getLayers());
+        $this->assertSame([$workingDirectory . '/module.php'], $architecture->getImportedFiles());
     }
 
     public function testImportThrowsWhenFileDoesNotReturnCallable(): void
