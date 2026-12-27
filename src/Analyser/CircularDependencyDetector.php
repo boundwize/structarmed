@@ -137,14 +137,7 @@ final class CircularDependencyDetector
                 $reported[] = [$layer, $target];
                 $summary    = sprintf('Layers [%s] and [%s] depend on each other', $layer, $target);
 
-                foreach ($this->nodes[$layer][$target] as $index => $node) {
-                    $violations[] = $this->violation(
-                        $node,
-                        $this->dependencies[$layer][$target][$index],
-                        $target,
-                        $summary
-                    );
-                }
+                $this->appendViolations($violations, $layer, $target, $summary);
             }
         }
 
@@ -184,18 +177,29 @@ final class CircularDependencyDetector
                     implode(' → ', [...$loop, $loop[0]])
                 );
 
-                foreach ($this->nodes[$layer][$target] as $index => $node) {
-                    $violations[] = $this->violation(
-                        $node,
-                        $this->dependencies[$layer][$target][$index],
-                        $target,
-                        $summary
-                    );
-                }
+                $this->appendViolations($violations, $layer, $target, $summary);
             }
         } while ($reported !== []);
 
         return $violations;
+    }
+
+    /**
+     * Adds one violation per reference from $layer to $target: each node with
+     * the dependency at the same position.
+     *
+     * @param list<RuleViolation> $violations
+     */
+    private function appendViolations(array &$violations, string $layer, string $target, string $summary): void
+    {
+        foreach ($this->nodes[$layer][$target] as $index => $node) {
+            $violations[] = $this->violation(
+                $node,
+                $this->dependencies[$layer][$target][$index],
+                $target,
+                $summary
+            );
+        }
     }
 
     /**
