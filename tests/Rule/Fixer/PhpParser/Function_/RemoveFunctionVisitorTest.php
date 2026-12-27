@@ -13,16 +13,21 @@ use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Name;
 use PhpParser\Node\Scalar\MagicConst\Namespace_;
 use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt;
 use PhpParser\Node\Stmt\ClassMethod;
 use PhpParser\Node\Stmt\Function_;
 use PhpParser\Node\Stmt\If_;
 use PhpParser\Node\Stmt\Namespace_ as NamespaceStmt;
+use PhpParser\Node\Stmt\Use_;
 use PhpParser\NodeTraverser;
 use PhpParser\NodeVisitor\NameResolver;
 use PhpParser\ParserFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+
+use function array_filter;
+use function array_values;
 
 #[CoversClass(RemoveFunctionVisitor::class)]
 final class RemoveFunctionVisitorTest extends TestCase
@@ -213,6 +218,525 @@ final class RemoveFunctionVisitorTest extends TestCase
         $this->assertCount(1, $namespace->stmts);
         $this->assertInstanceOf(If_::class, $namespace->stmts[0]);
         $this->assertSame([], $namespace->stmts[0]->stmts);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function invokedFunctionExistsGuardProvider(): iterable
+    {
+        yield 'invoked placeholder' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \function_exists(?)('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'invoked named placeholder' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \function_exists(function: ?)(function: 'App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'invoked first-class callable' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \function_exists(...)('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'pipe into placeholder' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! ('App\unused' |> \function_exists(?))) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'pipe into first-class callable' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! ('App\unused' |> \function_exists(...))) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'invoked placeholder, namespace concat' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \function_exists(?)(__NAMESPACE__ . '\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'pipe from namespace concat' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! ((__NAMESPACE__ . '\unused') |> \function_exists(?))) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'unqualified invoked placeholder' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! function_exists(?)('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'aliased direct call' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                use function function_exists as exists;
+
+                if (! exists('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'aliased invoked placeholder' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                use function function_exists as exists;
+
+                if (! exists(?)('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'aliased pipe' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                use function function_exists as exists;
+
+                if (! ('App\unused' |> exists(...))) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+    }
+
+    #[DataProvider('invokedFunctionExistsGuardProvider')]
+    public function testRemovesInvokedFunctionExistsGuardNamingRemovedFunction(string $code): void
+    {
+        $this->assertSame([], $this->removeUnusedFromNamespace($code));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unsafeFunctionExistsGuardProvider(): iterable
+    {
+        yield 'relative namespaced function_exists' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! namespace\function_exists('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'namespaced invoked placeholder' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \Other\function_exists(?)('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'namespaced pipe' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! ('App\unused' |> \Other\function_exists(?))) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'another function imported under the name' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                use function Other\exists as function_exists;
+
+                if (! function_exists(?)('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'unrelated alias' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                use function is_callable as exists;
+
+                if (! exists(?)('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'unrelated function placeholder' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \is_callable(?)('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'pipe into unrelated function' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! ('App\unused' |> \is_callable(?))) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'pipe into a direct call' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! ('App\unused' |> \function_exists('App\unused'))) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'pipe into bound name' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! ('App\unused' |> \function_exists('App\unused', ...))) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'another function' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \function_exists(?)('App\other')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'pipe from another function' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! ('App\other' |> \function_exists(?))) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'dynamic argument' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \function_exists(?)($name)) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'argument with side effects' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \function_exists(?)(name())) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'pipe from side effects' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! (name() |> \function_exists(?))) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'extra argument with side effects' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \function_exists(?)('App\unused', name())) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'direct call with extra argument' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \function_exists('App\unused', name())) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'unpacked argument' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \function_exists(?)(...['App\unused'])) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'other named argument' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \function_exists(?)(name: 'App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'placeholder invoked into a placeholder' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! \function_exists(?)(?)) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'not a call' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! $declared) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'dynamic callee' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! $exists('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'non-negated invoked placeholder' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (\function_exists(?)('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'non-negated pipe' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if ('App\unused' |> \function_exists(?)) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'negation piped' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! 'App\unused' |> \function_exists(?)) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+    }
+
+    #[DataProvider('unsafeFunctionExistsGuardProvider')]
+    public function testKeepsFunctionExistsGuardThatIsNotSafelyIdentifiable(string $code): void
+    {
+        $statements = $this->removeUnusedFromNamespace($code);
+
+        $this->assertCount(1, $statements);
+        $this->assertInstanceOf(If_::class, $statements[0]);
+        $this->assertSame([], $statements[0]->stmts);
+    }
+
+    public function testKeepsAlreadyEmptyInvokedFunctionExistsGuardOfAnotherFunction(): void
+    {
+        $statements = $this->removeUnusedFromNamespace(<<<'PHP'
+            <?php
+
+            namespace App;
+
+            if (! \function_exists(?)('App\other')) {
+            }
+
+            function unused(): void {}
+            PHP);
+
+        $this->assertCount(1, $statements);
+        $this->assertInstanceOf(If_::class, $statements[0]);
+    }
+
+    public function testKeepsInvokedFunctionExistsGuardWithRemainingStatement(): void
+    {
+        $statements = $this->removeUnusedFromNamespace(<<<'PHP'
+            <?php
+
+            namespace App;
+
+            if (! \function_exists(?)('App\unused')) {
+                function unused(): void {}
+
+                echo 'declared';
+            }
+            PHP);
+
+        $this->assertCount(1, $statements);
+        $this->assertInstanceOf(If_::class, $statements[0]);
+        $this->assertCount(1, $statements[0]->stmts);
+    }
+
+    /**
+     * The statements left in the namespace, uses aside, once `App\unused` is
+     * removed, with names resolved the way the fixer resolves them.
+     *
+     * @return list<Stmt>
+     */
+    private function removeUnusedFromNamespace(string $code): array
+    {
+        $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($code);
+
+        $statements = (new NodeTraverser(
+            new NameResolver(options: ['replaceNodes' => false]),
+            new RemoveFunctionVisitor('App\\unused'),
+        ))->traverse($ast ?? []);
+
+        $namespace = $statements[0] ?? null;
+
+        $this->assertInstanceOf(NamespaceStmt::class, $namespace);
+
+        return array_values(array_filter(
+            $namespace->stmts,
+            static fn (Stmt $stmt): bool => ! $stmt instanceof Use_,
+        ));
     }
 
     public function testRemovesNamespaceConcatFunctionExistsGuardNamingRemovedFunction(): void

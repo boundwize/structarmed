@@ -7,6 +7,7 @@ namespace Boundwize\StructArmed\Rule\Fixer\PhpParser\Function_;
 use PhpParser\Node;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\BinaryOp\Concat;
+use PhpParser\Node\Expr\BinaryOp\Pipe;
 use PhpParser\Node\Expr\BooleanNot;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Name;
@@ -18,13 +19,16 @@ use PhpParser\Node\Stmt\Namespace_;
 use PhpParser\NodeVisitor;
 use PhpParser\NodeVisitorAbstract;
 
+use function count;
 use function ltrim;
 use function strcasecmp;
 
 /**
  * Removes a function declaration, and the `if (! function_exists('...'))`
  * guard naming a removed function when removing it leaves that guard with an
- * empty block and no `else` or `elseif`.
+ * empty block and no `else` or `elseif`. The check may also run through an
+ * immediately invoked `function_exists(?)` or `function_exists(...)`, or
+ * through a pipe into one.
  */
 final class RemoveFunctionVisitor extends NodeVisitorAbstract
 {
@@ -81,18 +85,7 @@ final class RemoveFunctionVisitor extends NodeVisitorAbstract
             return false;
         }
 
-        $funcCall = $if->cond->expr;
-
-        if (
-            ! $funcCall instanceof FuncCall
-            || ! $funcCall->name instanceof Name
-            || $funcCall->name->toLowerString() !== 'function_exists'
-            || $funcCall->isPartialFunctionApplication()
-        ) {
-            return false;
-        }
-
-        $guardedFunctionName = $this->guardedFunctionName($funcCall->getArgs()[0]->value ?? null);
+        $guardedFunctionName = $this->guardedFunctionName($this->checkedExpr($if->cond->expr));
 
         if ($guardedFunctionName === null) {
             return false;
@@ -105,6 +98,62 @@ final class RemoveFunctionVisitor extends NodeVisitorAbstract
         }
 
         return false;
+    }
+
+    /**
+     * The expression a guard condition hands to the native `function_exists()`:
+     * the argument of a direct call, of an immediately invoked partial
+     * application or first-class callable, or the left side of a pipe into
+     * one. Null when the condition runs no such check, as a partial
+     * application that is never invoked only creates a closure.
+     */
+    private function checkedExpr(Expr $expr): ?Expr
+    {
+        if ($expr instanceof Pipe) {
+            return $this->isFunctionExistsPlaceholder($expr->right) ? $expr->left : null;
+        }
+
+        if (! $expr instanceof FuncCall) {
+            return null;
+        }
+
+        if (! $this->isFunctionExistsPlaceholder($expr->name) && ! $this->isFunctionExists($expr->name)) {
+            return null;
+        }
+
+        if ($expr->isPartialFunctionApplication() || count($expr->getRawArgs()) !== 1) {
+            return null;
+        }
+
+        return $expr->getArg('function', 0)?->value;
+    }
+
+    /**
+     * Whether the node is `function_exists(?)` or `function_exists(...)`: a
+     * closure taking the function name as its only argument.
+     */
+    private function isFunctionExistsPlaceholder(Node $node): bool
+    {
+        return $node instanceof FuncCall
+            && $this->isFunctionExists($node->name)
+            && $node->isPartialFunctionApplication()
+            && count($node->getRawArgs()) === 1;
+    }
+
+    /**
+     * Whether the name is the native `function_exists`, going by the name the
+     * NameResolver resolved, when it ran: an imported alias of it counts, a
+     * namespaced function or another function imported under its name does not.
+     */
+    private function isFunctionExists(Node $name): bool
+    {
+        if (! $name instanceof Name) {
+            return false;
+        }
+
+        $resolvedName = $name->getAttribute('resolvedName');
+
+        return ($resolvedName instanceof Name ? $resolvedName : $name)->toLowerString() === 'function_exists';
     }
 
     /**
