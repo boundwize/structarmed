@@ -21,6 +21,7 @@ use PhpParser\NodeVisitorAbstract;
 
 use function count;
 use function ltrim;
+use function spl_object_id;
 use function strcasecmp;
 
 /**
@@ -32,8 +33,14 @@ use function strcasecmp;
  */
 final class RemoveFunctionVisitor extends NodeVisitorAbstract
 {
-    /** @var list<string> */
-    private array $removedFunctionNames = [];
+    /**
+     * The `if` statements holding the function to remove among their own
+     * statements, by object id: an `if` that was empty before is no guard
+     * emptied by the removal.
+     *
+     * @var array<int, true>
+     */
+    private array $declaringIfIds = [];
 
     /** The namespace being traversed, as `__NAMESPACE__` evaluates to: empty in the global namespace */
     private string $currentNamespace = '';
@@ -49,6 +56,14 @@ final class RemoveFunctionVisitor extends NodeVisitorAbstract
             $this->currentNamespace = (string) $node->name;
         }
 
+        if ($node instanceof If_) {
+            foreach ($node->stmts as $stmt) {
+                if ($this->isFunctionToRemove($stmt)) {
+                    $this->declaringIfIds[spl_object_id($node)] = true;
+                }
+            }
+        }
+
         return null;
     }
 
@@ -58,26 +73,23 @@ final class RemoveFunctionVisitor extends NodeVisitorAbstract
             return $this->isEmptiedFunctionExistsGuard($node) ? NodeVisitor::REMOVE_NODE : null;
         }
 
-        if (! $node instanceof Function_) {
-            return null;
-        }
+        return $this->isFunctionToRemove($node) ? NodeVisitor::REMOVE_NODE : null;
+    }
 
-        if (! isset($node->namespacedName)) {
-            return null;
-        }
-
-        if ($node->namespacedName->toString() !== $this->functionName) {
-            return null;
-        }
-
-        $this->removedFunctionNames[] = $this->functionName;
-
-        return NodeVisitor::REMOVE_NODE;
+    private function isFunctionToRemove(Node $node): bool
+    {
+        return $node instanceof Function_
+            && isset($node->namespacedName)
+            && $node->namespacedName->toString() === $this->functionName;
     }
 
     private function isEmptiedFunctionExistsGuard(If_ $if): bool
     {
         if ($if->stmts !== [] || $if->elseifs !== [] || $if->else instanceof Node) {
+            return false;
+        }
+
+        if (! isset($this->declaringIfIds[spl_object_id($if)])) {
             return false;
         }
 
@@ -87,17 +99,7 @@ final class RemoveFunctionVisitor extends NodeVisitorAbstract
 
         $guardedFunctionName = $this->guardedFunctionName($this->checkedExpr($if->cond->expr));
 
-        if ($guardedFunctionName === null) {
-            return false;
-        }
-
-        foreach ($this->removedFunctionNames as $removedFunctionName) {
-            if (strcasecmp($guardedFunctionName, $removedFunctionName) === 0) {
-                return true;
-            }
-        }
-
-        return false;
+        return $guardedFunctionName !== null && strcasecmp($guardedFunctionName, $this->functionName) === 0;
     }
 
     /**
@@ -135,7 +137,7 @@ final class RemoveFunctionVisitor extends NodeVisitorAbstract
     private function isFunctionExistsPlaceholder(Node $node): bool
     {
         return $node instanceof FuncCall
-            && $this->isFunctionExists($node->name)
+            && $this->isFunctionExists($node->name, allowNamespaceFallback: false)
             && $node->isPartialFunctionApplication()
             && count($node->getRawArgs()) === 1;
     }
@@ -144,8 +146,14 @@ final class RemoveFunctionVisitor extends NodeVisitorAbstract
      * Whether the name is the native `function_exists`, going by the name the
      * NameResolver resolved, when it ran: an imported alias of it counts, a
      * namespaced function or another function imported under its name does not.
+     *
+     * An unqualified name without an import, inside a namespace, falls back
+     * to the native function only when the namespace declares none of that
+     * name, which is not known here. The usual direct call relies on that
+     * fallback; an invoked or piped placeholder does not, as the collector
+     * keeps the name it probes referenced in that case.
      */
-    private function isFunctionExists(Node $name): bool
+    private function isFunctionExists(Node $name, bool $allowNamespaceFallback = true): bool
     {
         if (! $name instanceof Name) {
             return false;
@@ -153,7 +161,15 @@ final class RemoveFunctionVisitor extends NodeVisitorAbstract
 
         $resolvedName = $name->getAttribute('resolvedName');
 
-        return ($resolvedName instanceof Name ? $resolvedName : $name)->toLowerString() === 'function_exists';
+        if ($resolvedName instanceof Name) {
+            return $resolvedName->toLowerString() === 'function_exists';
+        }
+
+        if (! $allowNamespaceFallback && ! $name->isFullyQualified() && $this->currentNamespace !== '') {
+            return false;
+        }
+
+        return $name->toLowerString() === 'function_exists';
     }
 
     /**

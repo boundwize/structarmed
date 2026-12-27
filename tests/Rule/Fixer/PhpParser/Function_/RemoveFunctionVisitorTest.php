@@ -309,18 +309,6 @@ final class RemoveFunctionVisitorTest extends TestCase
                 PHP,
         ];
 
-        yield 'unqualified invoked placeholder' => [
-            <<<'PHP'
-                <?php
-
-                namespace App;
-
-                if (! function_exists(?)('App\unused')) {
-                    function unused(): void {}
-                }
-                PHP,
-        ];
-
         yield 'aliased direct call' => [
             <<<'PHP'
                 <?php
@@ -619,6 +607,42 @@ final class RemoveFunctionVisitorTest extends TestCase
                 PHP,
         ];
 
+        yield 'unqualified invoked placeholder in a namespace' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! function_exists(?)('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'unqualified invoked first-class callable in a namespace' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! function_exists(...)('App\unused')) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
+        yield 'unqualified pipe in a namespace' => [
+            <<<'PHP'
+                <?php
+
+                namespace App;
+
+                if (! ('App\unused' |> function_exists(?))) {
+                    function unused(): void {}
+                }
+                PHP,
+        ];
+
         yield 'dynamic callee' => [
             <<<'PHP'
                 <?php
@@ -695,6 +719,119 @@ final class RemoveFunctionVisitorTest extends TestCase
         $this->assertInstanceOf(If_::class, $statements[0]);
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function alreadyEmptyGuardOfRemovedFunctionProvider(): iterable
+    {
+        yield 'direct call' => ["! \\function_exists('App\\unused')"];
+        yield 'invoked placeholder' => ["! \\function_exists(?)('App\\unused')"];
+        yield 'pipe' => ["! ('App\\unused' |> \\function_exists(?))"];
+    }
+
+    #[DataProvider('alreadyEmptyGuardOfRemovedFunctionProvider')]
+    public function testKeepsAlreadyEmptyGuardNamingRemovedFunctionAfterItsDeclaration(string $condition): void
+    {
+        $statements = $this->removeUnusedFromNamespace(<<<PHP
+            <?php
+
+            namespace App;
+
+            function unused(): void {}
+
+            if ({$condition}) {
+            }
+            PHP);
+
+        $this->assertCount(1, $statements);
+        $this->assertInstanceOf(If_::class, $statements[0]);
+    }
+
+    public function testKeepsGuardEmptiedOfNestedDeclarationOnly(): void
+    {
+        $statements = $this->removeUnusedFromNamespace(<<<'PHP'
+            <?php
+
+            namespace App;
+
+            if (! \function_exists(?)('App\unused')) {
+                if (PHP_VERSION_ID >= 80600) {
+                    function unused(): void {}
+                }
+            }
+            PHP);
+
+        $this->assertCount(1, $statements);
+        $this->assertInstanceOf(If_::class, $statements[0]);
+        $this->assertCount(1, $statements[0]->stmts);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function globalNamespaceGuardProvider(): iterable
+    {
+        yield 'unqualified invoked placeholder' => ["! function_exists(?)('unused')"];
+        yield 'unqualified invoked first-class callable' => ["! function_exists(...)('unused')"];
+        yield 'unqualified pipe' => ["! ('unused' |> function_exists(?))"];
+    }
+
+    #[DataProvider('globalNamespaceGuardProvider')]
+    public function testRemovesUnqualifiedInvokedFunctionExistsGuardInGlobalNamespace(string $condition): void
+    {
+        $code = <<<PHP
+            <?php
+
+            if ({$condition}) {
+                function unused(): void {}
+            }
+            PHP;
+
+        $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($code);
+
+        $statements = (new NodeTraverser(new NameResolver(options: ['replaceNodes' => false])))
+            ->traverse($ast ?? []);
+        $statements = (new NodeTraverser(new RemoveFunctionVisitor('unused')))->traverse($statements);
+
+        $this->assertSame([], $statements);
+    }
+
+    public function testFunctionExistsNamespaceFallbackWithoutResolvedNames(): void
+    {
+        $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse(<<<'PHP'
+            <?php
+
+            namespace App;
+
+            if (! function_exists(?)('App\unused')) {
+                function unused(): void {}
+            }
+
+            if (! \function_exists(?)('App\unused')) {
+                function unused(): void {}
+            }
+            PHP);
+
+        // Only the declarations are named, as the hand-built nodes of the
+        // other tests are: the condition names carry no resolved name.
+        $namespace = $ast[0] ?? null;
+
+        $this->assertInstanceOf(NamespaceStmt::class, $namespace);
+
+        foreach ($namespace->stmts as $if) {
+            $this->assertInstanceOf(If_::class, $if);
+            $this->assertInstanceOf(Function_::class, $if->stmts[0]);
+
+            $if->stmts[0]->namespacedName = new Name('App\\unused');
+        }
+
+        (new NodeTraverser(new RemoveFunctionVisitor('App\\unused')))->traverse([$namespace]);
+
+        $this->assertCount(1, $namespace->stmts);
+        $this->assertInstanceOf(If_::class, $namespace->stmts[0]);
+        $this->assertSame([], $namespace->stmts[0]->stmts);
+    }
+
     public function testKeepsInvokedFunctionExistsGuardWithRemainingStatement(): void
     {
         $statements = $this->removeUnusedFromNamespace(<<<'PHP'
@@ -724,10 +861,10 @@ final class RemoveFunctionVisitorTest extends TestCase
     {
         $ast = (new ParserFactory())->createForNewestSupportedVersion()->parse($code);
 
-        $statements = (new NodeTraverser(
-            new NameResolver(options: ['replaceNodes' => false]),
-            new RemoveFunctionVisitor('App\\unused'),
-        ))->traverse($ast ?? []);
+        // Names are resolved ahead of the fixer visitors, in a traversal of their own.
+        $statements = (new NodeTraverser(new NameResolver(options: ['replaceNodes' => false])))
+            ->traverse($ast ?? []);
+        $statements = (new NodeTraverser(new RemoveFunctionVisitor('App\\unused')))->traverse($statements);
 
         $namespace = $statements[0] ?? null;
 
