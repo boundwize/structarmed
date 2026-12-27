@@ -23,6 +23,7 @@ use Boundwize\StructArmed\Rule\RuleViolation;
 use Boundwize\StructArmed\Rule\RuleViolationCollection;
 use Composer\InstalledVersions;
 use Iterator;
+use JsonSerializable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
@@ -41,6 +42,7 @@ use function clearstatcache;
 use function file_exists;
 use function file_get_contents;
 use function file_put_contents;
+use function filesize;
 use function glob;
 use function hash;
 use function hash_file;
@@ -441,6 +443,169 @@ final class AnalysisResultCacheTest extends TestCase
         }
     }
 
+    public function testStoresAndLoadsEmptyViolationCollection(): void
+    {
+        $cacheDirectory      = $this->createTempDirectory();
+        $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
+
+        try {
+            $analysisResultCache->store('key', [], new RuleViolationCollection());
+
+            $decoded = json_decode(
+                (string) file_get_contents($cacheDirectory . '/key.json'),
+                true,
+                flags: JSON_THROW_ON_ERROR
+            );
+            $loaded  = $analysisResultCache->load('key', []);
+
+            $this->assertIsArray($decoded);
+            $this->assertSame(0, $decoded['violationCount']);
+            $this->assertSame([], $decoded['violations']);
+            $this->assertInstanceOf(RuleViolationCollection::class, $loaded);
+            $this->assertCount(0, $loaded);
+        } finally {
+            $this->removeTempDirectory($cacheDirectory);
+        }
+    }
+
+    public function testStoresAndLoadsViolationsLargerThanTheWriteBuffer(): void
+    {
+        $cacheDirectory      = $this->createTempDirectory();
+        $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
+        $violations          = new RuleViolationCollection();
+
+        for ($line = 1; $line <= 2000; ++$line) {
+            $violations->add(new RuleViolation('Forbidden dependency', __FILE__, $line, self::class));
+        }
+
+        try {
+            $analysisResultCache->store('key', [], $violations);
+
+            // several buffers were written, not one
+            $this->assertGreaterThan(3 * 65536, filesize($cacheDirectory . '/key.json'));
+
+            $loaded = $analysisResultCache->load('key', []);
+
+            $this->assertInstanceOf(RuleViolationCollection::class, $loaded);
+            $this->assertSame($violations->toArray(), $loaded->toArray());
+        } finally {
+            $this->removeTempDirectory($cacheDirectory);
+        }
+    }
+
+    public function testMissesWhenCacheFileIsEmptyOrHasNoViolationCount(): void
+    {
+        $cacheDirectory      = $this->createTempDirectory();
+        $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
+
+        try {
+            file_put_contents($cacheDirectory . '/key.json', '');
+
+            $this->assertNull($analysisResultCache->load('key', []));
+
+            $this->writeCachePayload($cacheDirectory, [
+                'metadata'             => [],
+                'composerFiles'        => [],
+                'missingComposerFiles' => [],
+            ]);
+
+            $this->assertNull($analysisResultCache->load('key', []));
+        } finally {
+            $this->removeTempDirectory($cacheDirectory);
+        }
+    }
+
+    public function testConcurrentStoresNeverMixPayloads(): void
+    {
+        $cacheDirectory = $this->createTempDirectory();
+        $slowCache      = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
+        $otherCache     = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
+
+        $slowViolations = new RuleViolationCollection();
+        $slowViolations->add(new RuleViolation('Slow', __FILE__, 1, self::class));
+
+        $otherViolations = new RuleViolationCollection();
+        $otherViolations->add(new RuleViolation('Other first', __FILE__, 2, self::class));
+        $otherViolations->add(new RuleViolation('Other second', __FILE__, 3, self::class));
+
+        // Encoding the slow run's header happens after it opened its file:
+        // the other run stores a longer payload under the same key right then.
+        $interleave = new class ($otherCache, $otherViolations, $cacheDirectory) implements JsonSerializable {
+            public ?string $payloadSeenWhileWriting = null;
+
+            public function __construct(
+                private readonly AnalysisResultCache $analysisResultCache,
+                private readonly RuleViolationCollection $ruleViolationCollection,
+                private readonly string $cacheDirectory,
+            ) {
+            }
+
+            public function jsonSerialize(): string
+            {
+                $this->analysisResultCache->store('key', ['run' => 'other'], $this->ruleViolationCollection);
+                $this->payloadSeenWhileWriting = (string) file_get_contents($this->cacheDirectory . '/key.json');
+
+                return 'slow';
+            }
+        };
+
+        try {
+            $slowCache->store('key', ['run' => $interleave], $slowViolations);
+
+            // while the slow run was still writing, readers saw the other run's complete payload
+            $this->assertIsString($interleave->payloadSeenWhileWriting);
+            $seen = json_decode($interleave->payloadSeenWhileWriting, true, flags: JSON_THROW_ON_ERROR);
+
+            $this->assertIsArray($seen);
+            $this->assertSame(['run' => 'other'], $seen['metadata']);
+            $this->assertSame($otherViolations->toArray(), $seen['violations']);
+
+            // the slow run finished last, so its complete payload replaced the other one
+            $loaded = $slowCache->load('key', ['run' => 'slow']);
+
+            $this->assertInstanceOf(RuleViolationCollection::class, $loaded);
+            $this->assertSame($slowViolations->toArray(), $loaded->toArray());
+            $this->assertNull($slowCache->load('key', ['run' => 'other']));
+            $this->assertSame([], glob($cacheDirectory . '/*.tmp'));
+        } finally {
+            $this->removeTempDirectory($cacheDirectory);
+        }
+    }
+
+    public function testFailedStoreKeepsPreviousPayloadAndLeavesNoTemporaryFile(): void
+    {
+        $cacheDirectory      = $this->createTempDirectory();
+        $analysisResultCache = new AnalysisResultCache(__DIR__, new FileHashProvider(), $cacheDirectory);
+        $violations          = new RuleViolationCollection();
+        $violations->add(new RuleViolation('Kept', __FILE__, 1, self::class));
+
+        try {
+            $analysisResultCache->store('key', [], $violations);
+            $payload = (string) file_get_contents($cacheDirectory . '/key.json');
+
+            // the temporary file cannot be created below a missing directory
+            $analysisResultCache->store('missing/key', [], new RuleViolationCollection());
+
+            $this->assertDirectoryDoesNotExist($cacheDirectory . '/missing');
+
+            // the temporary file cannot replace a directory
+            mkdir($cacheDirectory . '/nested.json');
+            $analysisResultCache->store('nested', [], new RuleViolationCollection());
+
+            $this->assertDirectoryExists($cacheDirectory . '/nested.json');
+            $this->assertSame([], glob($cacheDirectory . '/*.tmp'));
+            $this->assertSame($payload, (string) file_get_contents($cacheDirectory . '/key.json'));
+
+            $loaded = $analysisResultCache->load('key', []);
+
+            $this->assertInstanceOf(RuleViolationCollection::class, $loaded);
+            $this->assertSame($violations->toArray(), $loaded->toArray());
+        } finally {
+            @rmdir($cacheDirectory . '/nested.json');
+            $this->removeTempDirectory($cacheDirectory);
+        }
+    }
+
     #[RunInSeparateProcess]
     public function testLoadingManyViolationsKeepsTemporaryMemoryBounded(): void
     {
@@ -541,6 +706,7 @@ final class AnalysisResultCacheTest extends TestCase
             $hash . '.json',
             'analysis-nodes-' . $hash . '.json',
             'class-nodes-' . $hash . '.json',
+            $hash . '.json.0123456789abcdef.tmp',
             'structarmed-worker-abc123',
         ];
 

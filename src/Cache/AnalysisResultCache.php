@@ -22,6 +22,7 @@ use UnexpectedValueException;
 use function array_is_list;
 use function array_map;
 use function array_values;
+use function bin2hex;
 use function count;
 use function fclose;
 use function feof;
@@ -43,11 +44,14 @@ use function json_decode;
 use function json_encode;
 use function mkdir;
 use function preg_match;
+use function random_bytes;
+use function rename;
 use function rmdir;
 use function rtrim;
 use function scandir;
 use function sprintf;
 use function str_ends_with;
+use function strlen;
 use function substr;
 use function unlink;
 
@@ -75,6 +79,9 @@ final class AnalysisResultCache
      * the metadata marker, so older caches are cleared on their next use.
      */
     public const FORMAT_VERSION = 38;
+
+    /** Bytes of violation records gathered before each write. */
+    private const WRITE_BUFFER_BYTES = 65536;
 
     private readonly string $cacheDirectory;
 
@@ -180,39 +187,73 @@ final class AnalysisResultCache
             $composerFiles[$composerFile] = $this->fileHashProvider->hash($composerFile);
         }
 
-        $stream = fopen($this->path($key), 'wb');
+        // Concurrent runs can share a key: write a private temporary file and
+        // rename it into place, so that a reader or another writer only ever
+        // sees one run's complete payload, never a mix of two.
+        $path          = $this->path($key);
+        $temporaryPath = sprintf('%s.%s.tmp', $path, bin2hex(random_bytes(8)));
+        $stream        = @fopen($temporaryPath, 'xb');
 
         if ($stream === false) {
             return;
         }
 
+        $isWritten = false;
+
         try {
             // The header records the expected count so interrupted writes miss.
             // Missing composer.json candidates matter too: creating one changes
             // which project a rule resolves as the nearest base path.
-            $violationCount = count($ruleViolationCollection);
-            $header         = json_encode([
+            $header = json_encode([
                 'metadata'             => $metadata,
                 'composerFiles'        => $composerFiles,
                 'missingComposerFiles' => $this->composerJsonProvider->missingFiles(),
-                'violationCount'       => $violationCount,
+                'violationCount'       => count($ruleViolationCollection),
             ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
 
-            // Leave the object open and write each array entry on its own line.
-            // Binary mode keeps these LF endings unchanged on Windows too.
-            fwrite($stream, substr($header, 0, -1) . ',"violations":[' . "\n");
-            $written = 0;
-
-            foreach ($ruleViolationCollection as $ruleViolation) {
-                $record = json_encode($ruleViolation->toArray(), JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
-                $suffix = ++$written < $violationCount ? ",\n" : "\n";
-                fwrite($stream, $record . $suffix);
-            }
-
-            fwrite($stream, "]}\n");
+            $isWritten = $this->writeViolations($stream, $header, $ruleViolationCollection);
         } finally {
             fclose($stream);
+
+            // A failed or partial write keeps the previous payload.
+            if (! $isWritten || ! @rename($temporaryPath, $path)) {
+                @unlink($temporaryPath);
+            }
         }
+    }
+
+    /**
+     * Writes are buffered: one fwrite() per violation is a system call each,
+     * which made storing thousands of violations several times slower.
+     *
+     * @param resource $stream
+     * @return bool Whether every byte was written
+     */
+    private function writeViolations(
+        $stream,
+        string $header,
+        RuleViolationCollection $ruleViolationCollection,
+    ): bool {
+        // Leave the object open and write each array entry on its own line.
+        // Binary mode keeps these LF endings unchanged on Windows too.
+        $buffer         = substr($header, 0, -1) . ',"violations":[' . "\n";
+        $violationCount = count($ruleViolationCollection);
+        $written        = 0;
+        $isWritten      = true;
+
+        foreach ($ruleViolationCollection as $ruleViolation) {
+            $record  = json_encode($ruleViolation->toArray(), JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
+            $buffer .= $record . (++$written < $violationCount ? ",\n" : "\n");
+
+            if (strlen($buffer) >= self::WRITE_BUFFER_BYTES) {
+                $isWritten = fwrite($stream, $buffer) === strlen($buffer) && $isWritten;
+                $buffer    = '';
+            }
+        }
+
+        $buffer .= "]}\n";
+
+        return fwrite($stream, $buffer) === strlen($buffer) && $isWritten;
     }
 
     /**
@@ -318,6 +359,7 @@ final class AnalysisResultCache
         //
         // - _metadata.json
         // - 8679959e514dd177bc6fd1830ee55b48.json                violation payloads
+        // - 8679959e514dd177bc6fd1830ee55b48.json.<token>.tmp    violation payload left by an interrupted write
         // - analysis-nodes-0a489b7052209b1aa6ce9a7c07ce0627.json per-file payloads (0.17.0+)
         // - class-nodes-0a489b7052209b1aa6ce9a7c07ce0627.json    per-file payloads (pre 0.17.0: to be cleared later)
         // - structarmed-worker-*                                 worker temp files left by an interrupted run
@@ -338,7 +380,8 @@ final class AnalysisResultCache
             if (
                 $filename === self::METADATA_FILE
                 || preg_match(
-                    '/^(?:(?:analysis-nodes-|class-nodes-)?[a-f0-9]{32}\.json|structarmed-worker-.+)$/',
+                    '/^(?:(?:analysis-nodes-|class-nodes-)?[a-f0-9]{32}\.json(?:\.[a-f0-9]{16}\.tmp)?'
+                    . '|structarmed-worker-.+)$/',
                     $filename,
                 ) === 1
             ) {
