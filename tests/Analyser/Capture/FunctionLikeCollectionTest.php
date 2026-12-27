@@ -751,6 +751,132 @@ final class FunctionLikeCollectionTest extends TestCase
             'namespace App; (fn () => foo()) |> Closure::bind(?, new \stdClass())',
             false,
         ];
+        yield 'invoked nested partial Closure bind with object' => [
+            \Closure::class . '::bind(?, ?)(?, $object)(fn () => 42)',
+            true,
+        ];
+        yield 'invoked nested partial Closure bind with closure' => [
+            \Closure::class . '::bind(?, ?)(?, $object)(function () { return 42; })',
+            true,
+        ];
+        yield 'invoked partial first-class Closure bind with object' => [
+            \Closure::class . '::bind(...)(?, $object)(fn () => 42)',
+            true,
+        ];
+        yield 'arrow piped into nested partial Closure bind with object' => [
+            '(fn () => 42) |> ' . \Closure::class . '::bind(?, ?)(?, $object)',
+            true,
+        ];
+        yield 'invoked multi-level partial Closure bind with object' => [
+            \Closure::class . '::bind(...)(?, ?)(?, $object)(fn () => 42)',
+            true,
+        ];
+        yield 'invoked partial Closure bind with reordered named placeholders' => [
+            \Closure::class . '::bind(newThis: ?, closure: ?)($object, fn () => 42)',
+            true,
+        ];
+        yield 'invoked nested partial Closure bind with named object' => [
+            \Closure::class . '::bind(?, ?)(newThis: $object, closure: ?)(fn () => 42)',
+            true,
+        ];
+        yield 'invoked partial Closure bind with named object and variadic placeholder' => [
+            \Closure::class . '::bind(newThis: $object, ...)(fn () => 42)',
+            true,
+        ];
+        yield 'nested partial Closure bind awaiting its object' => [
+            '$bind = ' . \Closure::class . '::bind(?, ?)(fn () => 42, ?)',
+            true,
+        ];
+        yield 'invoked nested partial bind on an aliased Closure import' => [
+            'namespace App; use Closure as Binder; Binder::bind(?, ?)(?, $object)(fn () => 42)',
+            true,
+        ];
+        yield 'invoked nested partial Closure bind with explicit null' => [
+            \Closure::class . '::bind(?, ?)(?, null)(fn () => 42)',
+            false,
+        ];
+        yield 'invoked partial first-class Closure bind with explicit null' => [
+            \Closure::class . '::bind(...)(?, null)(fn () => 42)',
+            false,
+        ];
+        yield 'invoked partial Closure bind with reordered named placeholders and explicit null' => [
+            \Closure::class . '::bind(newThis: ?, closure: ?)(null, fn () => 42)',
+            false,
+        ];
+        yield 'invoked nested partial Closure bind with named explicit null' => [
+            \Closure::class . '::bind(?, ?)(newThis: null, closure: ?)(fn () => 42)',
+            false,
+        ];
+        yield 'invoked partial Closure bind with named explicit null and variadic placeholder' => [
+            \Closure::class . '::bind(newThis: null, ...)(fn () => 42)',
+            false,
+        ];
+        yield 'arrow piped into nested partial Closure bind with explicit null' => [
+            '(fn () => 42) |> ' . \Closure::class . '::bind(?, ?)(?, null)',
+            false,
+        ];
+        yield 'arrow piped into nested partial Closure bind as the object' => [
+            '(fn () => 42) |> ' . \Closure::class . '::bind(?, ?)($closure, ?)',
+            false,
+        ];
+        yield 'invoked result of a nested partial Closure bind' => [
+            \Closure::class . '::bind(?, ?)($closure, $object)(fn () => 42)',
+            false,
+        ];
+        yield 'invoked nested partial unrelated static bind call' => [
+            'Other::bind(?, ?)(?, $object)(fn () => 42)',
+            false,
+        ];
+        yield 'invoked nested partial bind on a namespaced class named Closure' => [
+            'namespace App; Closure::bind(?, ?)(?, $object)(fn () => 42)',
+            false,
+        ];
+        yield 'ordinary nested function call' => ['wrap()($object)(fn () => 42)', false];
+        yield 'nested partial application of a function' => ['array_map(?, ?)(?, [1])(fn () => 42)', false];
+        yield 'arrow piped into nested partial application of a function' => [
+            '(fn () => 42) |> array_map(?, ?)(?, [1])',
+            false,
+        ];
+        yield 'invoked nested partial Closure bind with object after the closure' => [
+            \Closure::class . '::bind(?, ?)(fn () => 42, ?)($object)',
+            true,
+        ];
+        yield 'invoked first-class partial Closure bind with object after the closure' => [
+            \Closure::class . '::bind(...)(fn () => 42, ...)($object)',
+            true,
+        ];
+        yield 'invoked partial Closure bind holding the closure with object' => [
+            \Closure::class . '::bind(fn () => 42, ?)($object)',
+            true,
+        ];
+        yield 'object piped into partial Closure bind holding the closure' => [
+            '$object |> ' . \Closure::class . '::bind(fn () => 42, ?)',
+            true,
+        ];
+        yield 'invoked nested partial Closure bind with explicit null after the closure' => [
+            \Closure::class . '::bind(?, ?)(fn () => 42, ?)(null)',
+            false,
+        ];
+        yield 'invoked nested partial Closure bind with named explicit null after the closure' => [
+            \Closure::class . '::bind(?, ?)(fn () => 42, ?)(newThis: null)',
+            false,
+        ];
+        yield 'invoked first-class partial Closure bind with explicit null after the closure' => [
+            \Closure::class . '::bind(...)(fn () => 42, ...)(null)',
+            false,
+        ];
+        yield 'invoked partial Closure bind holding the closure with explicit null' => [
+            \Closure::class . '::bind(fn () => 42, ?)(null)',
+            false,
+        ];
+        yield 'explicit null piped into partial Closure bind holding the closure' => [
+            'null |> ' . \Closure::class . '::bind(fn () => 42, ?)',
+            false,
+        ];
+        yield 'explicit null piped into nested partial Closure bind holding the closure' => [
+            'null |> ' . \Closure::class . '::bind(?, ?)(fn () => 42, ?)',
+            false,
+        ];
         yield 'indirect bindTo is outside direct AST scope' => [
             '$closure = function (): void { foo(); }; $closure->bindTo(new stdClass())',
             false,
