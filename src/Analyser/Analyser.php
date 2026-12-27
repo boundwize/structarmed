@@ -1586,7 +1586,11 @@ final readonly class Analyser
         // and top-level statements — have no ClassNode either, so they are
         // tracked separately.
         foreach (array_keys($extractionResult->references) as $reference) {
-            $used[strtolower($reference)] = true;
+            $classReference = AnalysisNodeCollector::parseClassReference($reference);
+
+            if ($classReference !== null) {
+                $used[strtolower($classReference)] = true;
+            }
         }
 
         $instantiated    = [];
@@ -1889,8 +1893,7 @@ final readonly class Analyser
 
             $namespacedName = AnalysisNodeCollector::parseFunctionFallbackMarker($referenceKey);
 
-            // Plain names are class references. Callable-name strings
-            // also carry a function marker, collected separately.
+            // Plain names are class references only.
             if ($namespacedName === null) {
                 continue;
             }

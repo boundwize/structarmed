@@ -449,6 +449,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     /** Resolved function references cannot collide with class-like names. */
     private const FUNCTION_REFERENCE_PREFIX = '!';
 
+    /** A name in a string can refer to both a class-like and a callable function. */
+    private const STRING_REFERENCE_PREFIX = '@';
+
     /** @var array<string, list<string>> */
     private array $fileInstantiations = [];
 
@@ -601,9 +604,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * References to class-likes made outside any class-like scope, per file —
-     * procedural functions and top-level statements. Function references use
-     * resolved or fallback markers so they cannot keep class-likes alive.
+     * Plain names refer to class-likes. Resolved and fallback function
+     * references carry their own markers. A name in a string has one
+     * marker shared by both usage checks.
      *
      * @return array<string, list<string>>
      */
@@ -728,12 +731,22 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             : null;
     }
 
+    public static function parseClassReference(string $reference): ?string
+    {
+        return match ($reference[0] ?? '') {
+            self::STRING_REFERENCE_PREFIX => substr($reference, 1),
+            self::FUNCTION_REFERENCE_PREFIX, self::FUNCTION_FALLBACK_MARKER_PREFIX => null,
+            default => $reference,
+        };
+    }
+
     /** The resolved function name carried by a file reference, or null. */
     public static function parseFunctionReference(string $reference): ?string
     {
-        return str_starts_with($reference, self::FUNCTION_REFERENCE_PREFIX)
-            ? substr($reference, strlen(self::FUNCTION_REFERENCE_PREFIX))
-            : null;
+        return match ($reference[0] ?? '') {
+            self::FUNCTION_REFERENCE_PREFIX, self::STRING_REFERENCE_PREFIX => substr($reference, 1),
+            default => null,
+        };
     }
 
     public function enterNode(Node $node): ?int
@@ -2273,8 +2286,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             preg_match(self::CLASS_LIKE_STRING_PATTERN, $value) === 1
             && ! isset(self::KEYWORD_CONSTANTS[strtolower($value)])
         ) {
-            $this->fileReferenceAnalysis->references[$value]                                   = true;
-            $this->fileReferenceAnalysis->references[self::FUNCTION_REFERENCE_PREFIX . $value] = true;
+            $this->fileReferenceAnalysis->references[self::STRING_REFERENCE_PREFIX . $value] = true;
         }
     }
 
