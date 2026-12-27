@@ -48,11 +48,22 @@ final class CircularDependencyDetector
     private const LAYERS_IN_SHORTEST_LOOP = 3;
 
     /**
-     * Source layer → target layer → the references between them.
+     * Source layer → target layer → the nodes that reference the target layer.
      *
-     * @var array<string, array<string, list<array{ClassNode|FunctionNode, string}>>>
+     * A reference is a node and the dependency it uses, kept at the same
+     * position of two lists: one small array per reference would take about
+     * four times the memory.
+     *
+     * @var array<string, array<string, list<ClassNode|FunctionNode>>>
      */
-    private array $references = [];
+    private array $nodes = [];
+
+    /**
+     * Source layer → target layer → the dependency each node of $nodes uses.
+     *
+     * @var array<string, array<string, list<string>>>
+     */
+    private array $dependencies = [];
 
     /** @var array<string, array<string, true>> layer → the other layer of an allowed pair */
     private array $allowedPairs = [];
@@ -84,7 +95,8 @@ final class CircularDependencyDetector
             return;
         }
 
-        $this->references[$layer][$dependencyLayer][] = [$node, $dependency];
+        $this->nodes[$layer][$dependencyLayer][]        = $node;
+        $this->dependencies[$layer][$dependencyLayer][] = $dependency;
     }
 
     /**
@@ -94,15 +106,15 @@ final class CircularDependencyDetector
     {
         // Extraction order varies with cache state and parallel workers, so
         // the graph is walked by layer name.
-        ksort($this->references, SORT_STRING);
+        ksort($this->nodes, SORT_STRING);
 
         $targets = [];
 
-        foreach ($this->references as $layer => $references) {
-            ksort($references, SORT_STRING);
+        foreach ($this->nodes as $layer => $nodesByTarget) {
+            ksort($nodesByTarget, SORT_STRING);
 
             // A numeric layer name is an integer as an array key.
-            $targets[$layer] = array_map(strval(...), array_keys($references));
+            $targets[$layer] = array_map(strval(...), array_keys($nodesByTarget));
         }
 
         $violations = [];
@@ -112,25 +124,20 @@ final class CircularDependencyDetector
             $layer = (string) $layer;
 
             foreach ($layerTargets as $target) {
-                if (! isset($this->references[$target][$layer])) {
+                if (! isset($this->nodes[$target][$layer])) {
                     continue;
                 }
 
                 // The weaker direction is the cheaper one to remove. Equal
                 // counts leave no weaker side, so both are reported.
-                if (count($this->references[$layer][$target]) > count($this->references[$target][$layer])) {
+                if (count($this->nodes[$layer][$target]) > count($this->nodes[$target][$layer])) {
                     continue;
                 }
 
                 $reported[] = [$layer, $target];
+                $summary    = sprintf('Layers [%s] and [%s] depend on each other', $layer, $target);
 
-                foreach ($this->references[$layer][$target] as [$node, $dependency]) {
-                    $violations[] = $this->violation($node, $dependency, $target, sprintf(
-                        'Layers [%s] and [%s] depend on each other',
-                        $layer,
-                        $target
-                    ));
-                }
+                $this->appendViolations($violations, $layer, $target, $summary);
             }
         }
 
@@ -156,7 +163,7 @@ final class CircularDependencyDetector
 
                 foreach ($loop as $index => $layer) {
                     $target  = $loop[$index + 1] ?? $loop[0];
-                    $links[] = [count($this->references[$layer][$target]), $layer, $target];
+                    $links[] = [count($this->nodes[$layer][$target]), $layer, $target];
                 }
 
                 // Fewest references first, then by layer name.
@@ -165,17 +172,34 @@ final class CircularDependencyDetector
                 [, $layer, $target] = $links[0];
 
                 $reported[] = [$layer, $target];
+                $summary    = sprintf(
+                    'Layers form a circular dependency [%s]',
+                    implode(' → ', [...$loop, $loop[0]])
+                );
 
-                foreach ($this->references[$layer][$target] as [$node, $dependency]) {
-                    $violations[] = $this->violation($node, $dependency, $target, sprintf(
-                        'Layers form a circular dependency [%s]',
-                        implode(' → ', [...$loop, $loop[0]])
-                    ));
-                }
+                $this->appendViolations($violations, $layer, $target, $summary);
             }
         } while ($reported !== []);
 
         return $violations;
+    }
+
+    /**
+     * Adds one violation per reference from $layer to $target: each node with
+     * the dependency at the same position.
+     *
+     * @param list<RuleViolation> $violations
+     */
+    private function appendViolations(array &$violations, string $layer, string $target, string $summary): void
+    {
+        foreach ($this->nodes[$layer][$target] as $index => $node) {
+            $violations[] = $this->violation(
+                $node,
+                $this->dependencies[$layer][$target][$index],
+                $target,
+                $summary
+            );
+        }
     }
 
     /**
