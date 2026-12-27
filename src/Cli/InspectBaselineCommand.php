@@ -4,22 +4,31 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Cli;
 
+use Boundwize\StructArmed\Baseline\Baseline;
 use Boundwize\StructArmed\Config\ConfigLoader;
 use Boundwize\StructArmed\Report\ErrorLine;
 use Boundwize\StructArmed\Report\WarningLine;
 use Boundwize\StructArmed\Util\Path;
+use InvalidArgumentException;
 use RuntimeException;
 
+use function array_keys;
+use function array_sum;
 use function count;
 use function explode;
-use function file_exists;
-use function in_array;
+use function implode;
 use function is_array;
 use function is_dir;
+use function is_string;
 use function sprintf;
 
 use const PHP_EOL;
 
+/**
+ * Prints what the configured baseline holds, grouped by rule, file or layer.
+ * It reads the config and the baseline file only: no file is scanned, no rule
+ * is evaluated, and the baseline is not written.
+ */
 final readonly class InspectBaselineCommand
 {
     private const VALUE_OPTIONS = [
@@ -32,6 +41,22 @@ final readonly class InspectBaselineCommand
     private const FLAG_OPTIONS = [
         '--verbose' => 'verbose',
     ];
+
+    /**
+     * Each group, and what its violations are listed by.
+     */
+    private const SUBGROUPS = [
+        'rule'  => 'file',
+        'file'  => 'rule',
+        'layer' => 'rule',
+    ];
+
+    private const NO_LAYER = '(no layer)';
+
+    public function __construct(
+        private Baseline $baseline = new Baseline()
+    ) {
+    }
 
     /**
      * @param list<string> $arguments
@@ -47,7 +72,15 @@ final readonly class InspectBaselineCommand
             $option         = $optionAndValue[0];
 
             if (isset(self::VALUE_OPTIONS[$option])) {
-                $options[self::VALUE_OPTIONS[$option]] = $optionAndValue[1] ?? $arguments[++$i] ?? '';
+                $value = $optionAndValue[1] ?? $arguments[++$i] ?? '';
+
+                if ($value === '') {
+                    echo ErrorLine::render(sprintf('Option %s needs a value.', $option));
+
+                    return 1;
+                }
+
+                $options[self::VALUE_OPTIONS[$option]] = $value;
                 continue;
             }
 
@@ -57,6 +90,18 @@ final readonly class InspectBaselineCommand
             }
 
             echo ErrorLine::render(sprintf('Unknown option: %s', $argument), printHelp: true);
+
+            return 1;
+        }
+
+        $group = $options['group'] ?? 'rule';
+
+        if (! isset(self::SUBGROUPS[$group])) {
+            echo ErrorLine::render(sprintf(
+                'Unknown group [%s], expected one of: %s.',
+                $group,
+                implode(', ', array_keys(self::SUBGROUPS))
+            ));
 
             return 1;
         }
@@ -73,133 +118,134 @@ final readonly class InspectBaselineCommand
             }
         }
 
-        $configFile = $options['config'] ?? null;
+        $verbose = isset($options['verbose']);
 
-        if ($configFile === null) {
-            try {
-                $configFile = ConfigLoader::discover($workingDirectory, $basePath);
-            } catch (RuntimeException) {
-                // error found when resolving config file
-                return 1;
+        try {
+            $baselinePath = ConfigLoader::load(
+                $options['config'] ?? ConfigLoader::discover($workingDirectory, $basePath)
+            )->getBaseline();
+
+            if ($baselinePath === null) {
+                throw new RuntimeException('No baseline configured, set one with ->baseline().');
             }
-        }
 
-        $architecture = ConfigLoader::load($configFile);
-
-        $baseline = $architecture->getBaseline();
-
-        if (null === $baseline) {
-            echo ErrorLine::render("No baseline configured.");
-
-            return 1;
-        }
-
-        if (! file_exists($baseline)) {
-            echo ErrorLine::render(sprintf("Baseline path [%s] not found.", $baseline));
+            [$counts, $messages] = $this->aggregate(
+                $this->baseline->entries($baselinePath, $basePath),
+                $baselinePath,
+                $group,
+                $verbose
+            );
+        } catch (RuntimeException | InvalidArgumentException $exception) {
+            echo ErrorLine::render($exception->getMessage());
 
             return 1;
         }
 
-        $violations = $this->getViolations($baseline, $basePath);
-
-        if (count($violations) === 0) {
-            echo WarningLine::render(sprintf('No violations found into baseline path [%s]', $baseline));
+        if ($counts === []) {
+            echo WarningLine::render(sprintf('Baseline [%s] holds no violations.', $baselinePath)) . PHP_EOL;
 
             return 0;
         }
 
-        $group    = $options['group'] ?? 'rule';
-        $verbose  = $options['verbose'] ?? false;
-        $useColor = ColorSupport::detect();
-
-        $groupAllowed = ['rule', 'file', 'layer'];
-        if (! in_array($group, $groupAllowed, true)) {
-            echo ErrorLine::render(sprintf("Unknown group [%s]. Cannot render baseline file contents.", $group));
-
-            return 1;
-        }
-
-        $results = [];
-
-        $level1 = $group;
-
-        $level2 = match ($group) {
-            'rule' => 'file',
-            default => 'rule',
-        };
-
-        foreach ($violations as $violation) {
-            $results[$violation[$level1]]                      ??= [];
-            $results[$violation[$level1]][$violation[$level2]] ??= [];
-
-            $results[$violation[$level1]][$violation[$level2]][] = $verbose ? $violation['message'] : 1;
-        }
-
-        foreach ($results as $key => $values) {
-            $pluralSuffix = count($values) === 1 ? '' : 's';
-
-            echo sprintf(
-                '%s %s',
-                ColorSupport::wrap($key, '36', $useColor),
-                ColorSupport::wrap(sprintf('(%s %s%s)', count($values), $level2, $pluralSuffix), '32', $useColor),
-            );
-            echo PHP_EOL;
-
-            foreach ($values as $id => $messages) {
-                $pluralSuffix = count($messages) === 1 ? '' : 's';
-
-                echo sprintf(
-                    '  %s [%s] %s',
-                    ColorSupport::wrap('✗', '91', $useColor),
-                    ColorSupport::wrap($id, '36', $useColor),
-                    ColorSupport::wrap(sprintf('(%s message%s)', count($messages), $pluralSuffix), '32', $useColor),
-                );
-                echo PHP_EOL;
-
-                if ($verbose) {
-                    foreach ($messages as $message) {
-                        echo '    → ' . ColorSupport::wrap((string) $message, '33', $useColor);
-                        echo PHP_EOL;
-                    }
-                }
-            }
-        }
+        $this->render($counts, $messages, self::SUBGROUPS[$group], $verbose);
 
         return 0;
     }
 
     /**
-     * @return array<int, array<string, string>>
+     * Counts the violations of each group and subgroup, an entry with a `count`
+     * standing for that many. The messages are kept for the verbose output only,
+     * once each with its number of occurrences.
+     *
+     * @param array<mixed, mixed> $entries
+     * @param key-of<self::SUBGROUPS> $group
+     * @return array{
+     *     array<array-key, array<array-key, positive-int>>,
+     *     array<array-key, array<array-key, array<array-key, positive-int>>>
+     * }
      */
-    private function getViolations(string $baselinePath, string $basePath): array
+    private function aggregate(array $entries, string $baselinePath, string $group, bool $verbose): array
     {
-        $path = Path::resolve($baselinePath, $basePath);
+        $counts   = [];
+        $messages = [];
 
-        if (! file_exists($path)) {
-            throw new RuntimeException(sprintf('Baseline file [%s] does not exist.', $baselinePath));
-        }
+        foreach ($entries as $position => $entry) {
+            $entry   = is_array($entry) ? $entry : [];
+            $rule    = $entry['rule'] ?? null;
+            $file    = $entry['file'] ?? null;
+            $message = $entry['message'] ?? null;
+            // A violation outside of any layer is baselined with a null layer.
+            $layer = $entry['layer'] ?? self::NO_LAYER;
 
-        /** @var array<int, array<string, string>> $violations */
-        $violations = require $path;
+            if (! is_string($rule) || ! is_string($file) || ! is_string($message) || ! is_string($layer)) {
+                throw new RuntimeException(sprintf(
+                    'Baseline file [%s] has an invalid entry at position [#%s]: '
+                    . 'rule, file and message must be strings, and layer a string or null.',
+                    $baselinePath,
+                    $position
+                ));
+            }
 
-        if (! is_array($violations)) {  // @phpstan-ignore function.alreadyNarrowedType
-            throw new RuntimeException(sprintf('Baseline file [%s] must return an array.', $baselinePath));
-        }
+            $subKey = $group === 'rule' ? $file : $rule;
+            $count  = $this->baseline->entryCount($entry);
+            $key    = match ($group) {
+                'rule'  => $rule,
+                'file'  => $file,
+                'layer' => $layer,
+            };
 
-        foreach ($violations as $position => $violation) {
-            foreach (['rule', 'layer', 'file', 'message'] as $key) {
-                if (! isset($violation[$key])) {
-                    throw new RuntimeException(
-                        sprintf(
-                            'Baseline file [%s] has invalid content on violation position [#%d].',
-                            $baselinePath,
-                            $position
-                        )
-                    );
-                }
+            $counts[$key][$subKey] = ($counts[$key][$subKey] ?? 0) + $count;
+
+            if ($verbose) {
+                $messages[$key][$subKey][$message] = ($messages[$key][$subKey][$message] ?? 0) + $count;
             }
         }
 
-        return $violations;
+        return [$counts, $messages];
+    }
+
+    /**
+     * @param array<array-key, array<array-key, positive-int>> $counts
+     * @param array<array-key, array<array-key, array<array-key, positive-int>>> $messages
+     */
+    private function render(array $counts, array $messages, string $subgroup, bool $verbose): void
+    {
+        $useColor = ColorSupport::detect();
+
+        // A numeric rule, file, layer or message is an int as an array key.
+        foreach ($counts as $key => $subCounts) {
+            echo sprintf(
+                '%s %s',
+                ColorSupport::wrap((string) $key, '36', $useColor),
+                ColorSupport::wrap(sprintf(
+                    '(%s, %s)',
+                    $this->quantity(array_sum($subCounts), 'violation'),
+                    $this->quantity(count($subCounts), $subgroup)
+                ), '32', $useColor),
+            ) . PHP_EOL;
+
+            foreach ($subCounts as $subKey => $count) {
+                echo sprintf(
+                    '  %s [%s] %s',
+                    ColorSupport::wrap('✗', '91', $useColor),
+                    ColorSupport::wrap((string) $subKey, '36', $useColor),
+                    ColorSupport::wrap(sprintf('(%s)', $this->quantity($count, 'violation')), '32', $useColor),
+                ) . PHP_EOL;
+
+                if (! $verbose) {
+                    continue;
+                }
+
+                foreach ($messages[$key][$subKey] as $message => $occurrences) {
+                    echo '    → ' . ColorSupport::wrap((string) $message, '33', $useColor)
+                        . ($occurrences > 1 ? sprintf(' (x%d)', $occurrences) : '') . PHP_EOL;
+                }
+            }
+        }
+    }
+
+    private function quantity(int $count, string $noun): string
+    {
+        return sprintf('%d %s%s', $count, $noun, $count === 1 ? '' : 's');
     }
 }

@@ -7,7 +7,7 @@ nav_order: 8
 # CLI
 {: .no_toc }
 
-StructArmed provides commands for initialization, analysis, reports, the layer dependency graph, baselines, help, and version output.
+StructArmed provides commands for initialization, analysis, reports, the layer dependency graph, baselines and their inspection, help, and version output.
 
 ## Contents
 {: .no_toc }
@@ -267,18 +267,31 @@ vendor/bin/structarmed analyse --prune-baseline
 # Report every violation, leaving the configured baseline out for this run.
 vendor/bin/structarmed analyse --no-baseline
 
-# Inspect contents of the current violations in a baseline file
-# Show the summary violations: number of violations per rule whatever layer or file it may found
-vendor/bin/structarmed inspect-baseline --config=structarmed.php --group rule
+# List what the configured baseline holds, by rule (the default), file, or layer.
+vendor/bin/structarmed inspect-baseline
+vendor/bin/structarmed inspect-baseline --group=file
+vendor/bin/structarmed inspect-baseline --group=layer
 
-# Show the summary violations: number of violations per layer and rule whatever file it may found
-vendor/bin/structarmed inspect-baseline --config=structarmed.php --group layer
-
-# Show the summary violations: number of violations per file and rule whatever layer it may found
-vendor/bin/structarmed inspect-baseline --config=structarmed.php --group file
+# List the messages too.
+vendor/bin/structarmed inspect-baseline --verbose
 ```
 
-See [Baselines](../baselines/) for details.
+`inspect-baseline` reads the baseline configured with `->baseline()` without running an analysis or writing the file:
+
+```text
+source.must_be_final (5 violations, 2 files)
+  ✗ [src/Foo.php] (2 violations)
+  ✗ [src/Bar.php] (3 violations)
+```
+
+| Option | Description |
+|---|---|
+| `--group=rule\|file\|layer` | What the violations are grouped by: `rule` (the default) lists the files of each rule, `file` the rules of each file, and `layer` the rules of each layer. `--group layer` works too. |
+| `--verbose` | Lists the messages under each line, a repeated one once with its number of occurrences, as in `(x3)`. |
+| `--config=path/to/structarmed.php` | The config file to read the baseline path from. |
+| `-d`, `--basepath=path/to/project` | The project root a relative baseline path is resolved against. |
+
+See [Baselines](../baselines/#inspecting-the-baseline) for details.
 
 ## Progress Output
 
