@@ -682,8 +682,8 @@ final class AnalysisResultCache
             }
 
             if (
-                ! $this->isStringArray($implements)
-                || ! $this->isStringArray($traits)
+                ! $this->isStringList($implements)
+                || ! $this->isStringList($traits)
                 || ! $this->isStringArray($layers)
                 || ! $this->isStringArray($dependencies)
                 || ! $this->isStringArray($nonClassDependencies)
@@ -1645,6 +1645,16 @@ final class AnalysisResultCache
         }
 
         return true;
+    }
+
+    /**
+     * A list read from the cache as it is, without re-indexing.
+     *
+     * @phpstan-assert-if-true list<string> $value
+     */
+    private function isStringList(mixed $value): bool
+    {
+        return $this->isStringArray($value) && array_is_list($value);
     }
 
     /**
