@@ -1654,7 +1654,17 @@ final class AnalysisResultCache
      */
     private function isStringList(mixed $value): bool
     {
-        return $this->isStringArray($value) && array_is_list($value);
+        if (! is_array($value) || ! array_is_list($value)) {
+            return false;
+        }
+
+        foreach ($value as $item) {
+            if (! is_string($item)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
