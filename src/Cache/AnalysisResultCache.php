@@ -706,8 +706,8 @@ final class AnalysisResultCache
                 file:                  $file,
                 line:                  $line,
                 extends:               $extends,
-                implements:            $implements,
-                traits:                $traits,
+                implements:            array_values($implements),
+                traits:                array_values($traits),
                 layer:                 $layer,
                 enclosingClassName:    $enclosingClassName,
                 enclosingFunctionName: $enclosingFunctionName,
@@ -769,9 +769,9 @@ final class AnalysisResultCache
      * entries small.
      *
      * @param list<string> $dependencies
-     * @param string[]     $functionCalls
-     * @param string[]     $superglobals
-     * @param string[]     $languageConstructs
+     * @param list<string> $functionCalls
+     * @param list<string> $superglobals
+     * @param list<string> $languageConstructs
      * @param list<string> $layers
      * @return array<string, mixed>
      */

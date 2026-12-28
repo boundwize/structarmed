@@ -2735,10 +2735,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      *     nonClassDependencies: list<string>,
      *     constantFetches: list<string>,
      *     signatures: list<ClassSignature>,
-     *     functionCalls: string[],
-     *     superglobals: string[],
-     *     languageConstructs: string[],
-     *     traits: string[],
+     *     functionCalls: list<string>,
+     *     superglobals: list<string>,
+     *     languageConstructs: list<string>,
+     *     traits: list<string>,
      *     constants: ConstantNode[],
      *     properties: PropertyNode[],
      *     methods: MethodNode[],
@@ -2898,7 +2898,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * @return string[]
+     * @return list<string>
      */
     private function collectImplements(ClassLike $classLike): array
     {
@@ -2932,7 +2932,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * @return string[]
+     * @return list<string>
      */
     private function collectInterfaceExtends(ClassLike $classLike): array
     {

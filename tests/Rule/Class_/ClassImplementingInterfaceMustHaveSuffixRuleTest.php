@@ -83,8 +83,8 @@ final class ClassImplementingInterfaceMustHaveSuffixRuleTest extends TestCase
     }
 
     /**
-     * @param string[] $implements
-     * @param string[] $interfaceExtends
+     * @param list<string> $implements
+     * @param list<string> $interfaceExtends
      */
     private function makeNode(
         string $className,

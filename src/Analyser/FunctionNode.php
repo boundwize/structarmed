@@ -33,9 +33,9 @@ final class FunctionNode
     /**
      * @param string       $functionName       Fully-qualified function name
      * @param list<string> $dependencies       Fully-qualified class, function, or constant dependencies
-     * @param string[]     $functionCalls      Functions called within this function
-     * @param string[]     $superglobals       Superglobals accessed ($_GET, $_POST, etc.)
-     * @param string[]     $languageConstructs Language constructs used (exit, die, etc.)
+     * @param list<string> $functionCalls      Functions called within this function
+     * @param list<string> $superglobals       Superglobals accessed ($_GET, $_POST, etc.)
+     * @param list<string> $languageConstructs Language constructs used (exit, die, etc.)
      * @param list<string> $layers             All layer names this function belongs to; defaults to [$layer]
      * @param bool         $isConditional      Declared in a conditional, a loop or another function, so it
      *                                         only exists once that code has run

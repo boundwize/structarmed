@@ -54,7 +54,7 @@ final class ClassLikeAnalysis
     /** @var array<string, true> */
     public array $languageConstructs = [];
 
-    /** @var string[] */
+    /** @var list<string> */
     public array $traits = [];
 
     /** @var Analyser\ConstantNode[] */

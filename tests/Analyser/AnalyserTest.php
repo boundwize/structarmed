@@ -2694,7 +2694,7 @@ final class AnalyserTest extends TestCase
             public function evaluate(
                 ClassNode|FunctionNode|AnonymousClassNode|AnonymousFunctionNode $node
             ): ?RuleViolation {
-                $this->calls[] = array_values($node->functionCalls);
+                $this->calls[] = $node->functionCalls;
 
                 return null;
             }

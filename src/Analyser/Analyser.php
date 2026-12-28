@@ -1744,7 +1744,7 @@ final readonly class Analyser
      * The declared functions the unresolved calls reach through a fallback
      * marker only.
      *
-     * @param string[]              $functionCalls
+     * @param list<string>          $functionCalls
      * @param array<string, string> $declaredMarkers
      * @return array<string, true>
      */
@@ -1771,7 +1771,7 @@ final readonly class Analyser
     }
 
     /**
-     * @param string[] $functionCalls
+     * @param list<string> $functionCalls
      * @param array<string, bool> $declared
      * @param array<string, list<string>> $resolvedCalls
      * @param array<string, string> $declaredMarkers
@@ -2073,7 +2073,7 @@ final readonly class Analyser
                 : [];
             $parentInterfaceMap[$classNameKey] = $classNode->interfaceExtends !== []
                 ? array_values(array_unique([...$classNode->implements, ...$classNode->interfaceExtends]))
-                : array_values($classNode->implements);
+                : $classNode->implements;
         }
 
         foreach ($classNodes as $classNode) {

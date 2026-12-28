@@ -48,8 +48,8 @@ final class AnonymousClassNode
     public array $layers;
 
     /**
-     * @param string[]       $implements            Interface names this anonymous class implements
-     * @param string[]       $traits                Trait names this anonymous class uses
+     * @param list<string>   $implements            Interface names this anonymous class implements
+     * @param list<string>   $traits                Trait names this anonymous class uses
      * @param string|null    $enclosingClassName    Innermost named class-like this anonymous class is declared in
      * @param string|null    $enclosingFunctionName Innermost named function this anonymous class is declared in
      * @param bool           $hasEmptyParentheses   Whether `()` follows `class` although no constructor argument
@@ -62,9 +62,9 @@ final class AnonymousClassNode
      * @param MethodNode[]   $methods               Methods of this anonymous class
      * @param ConstantNode[] $constants             Constants of this anonymous class
      * @param PropertyNode[] $properties            Properties of this anonymous class
-     * @param string[]       $functionCalls         Functions called within this anonymous class
-     * @param string[]       $superglobals          Superglobals accessed ($_GET, $_POST, etc.)
-     * @param string[]       $languageConstructs    Language constructs used (exit, die, etc.)
+     * @param list<string>   $functionCalls         Functions called within this anonymous class
+     * @param list<string>   $superglobals          Superglobals accessed ($_GET, $_POST, etc.)
+     * @param list<string>   $languageConstructs    Language constructs used (exit, die, etc.)
      * @param list<string> $attributes Fully-qualified attribute names on this declaration
      */
     public function __construct(
