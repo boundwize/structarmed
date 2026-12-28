@@ -40,15 +40,10 @@ final readonly class PhpFileCollector
         $isCanonical        = PHP_OS_FAMILY !== 'Windows'
             && $canonicalDirectory !== false
             && dirname($canonicalDirectory) !== $canonicalDirectory;
+        $directory          = $isCanonical ? $canonicalDirectory : $directory;
 
         $files = [];
-        $this->collectInto(
-            $files,
-            $isCanonical ? $canonicalDirectory : $directory,
-            $skipPathMatcher,
-            $isCanonical,
-            $scanRoots
-        );
+        $this->collectInto($files, $directory, $skipPathMatcher, $isCanonical, $scanRoots);
 
         return $files;
     }
