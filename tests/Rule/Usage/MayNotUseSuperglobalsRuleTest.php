@@ -14,7 +14,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MayNotUseSuperglobalsRule::class)]
 final class MayNotUseSuperglobalsRuleTest extends TestCase
 {
-    /** @param array<string> $superglobals */
+    /** @param list<string> $superglobals */
     private function makeNode(
         array $superglobals,
         string $layer = 'Model',

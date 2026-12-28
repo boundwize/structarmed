@@ -30,9 +30,9 @@ use function trim;
  *
  * @property list<string> $layers All layer names this node belongs to; assigned in each node's constructor
  * @property-read list<string> $dependencies       Fully-qualified class, function, or constant dependencies
- * @property      string[]     $functionCalls      Functions called within this node
- * @property-read string[]     $superglobals       Superglobals accessed ($_GET, $_POST, etc.)
- * @property-read string[]     $languageConstructs Language constructs used (exit, die, etc.)
+ * @property      list<string> $functionCalls      Functions called within this node
+ * @property-read list<string> $superglobals       Superglobals accessed ($_GET, $_POST, etc.)
+ * @property-read list<string> $languageConstructs Language constructs used (exit, die, etc.)
  */
 trait NodeQueryTrait
 {
@@ -79,7 +79,7 @@ trait NodeQueryTrait
      * unqualified call in a namespace to a function not declared in the same
      * file is collected as a fallback marker until then.
      *
-     * @param string[] $functionCalls
+     * @param list<string> $functionCalls
      */
     public function setFunctionCalls(array $functionCalls): void
     {

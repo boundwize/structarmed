@@ -1266,6 +1266,12 @@ final class AnalysisResultCacheTest extends TestCase
         yield 'entry with invalid traits' => [
             [['file' => '/Foo.php', 'line' => 7, 'extends' => null, 'traits' => 'invalid']],
         ];
+        yield 'entry with implements not a list' => [
+            [['file' => '/Foo.php', 'line' => 7, 'extends' => null, 'implements' => [1 => 'App\Contract']]],
+        ];
+        yield 'entry with traits not a list' => [
+            [['file' => '/Foo.php', 'line' => 7, 'extends' => null, 'traits' => [1 => 'App\Shared']]],
+        ];
         yield 'entry with invalid isReadonly' => [
             [['file' => '/Foo.php', 'line' => 7, 'extends' => null, 'isReadonly' => 'yes']],
         ];

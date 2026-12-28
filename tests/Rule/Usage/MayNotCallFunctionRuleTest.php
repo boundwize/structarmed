@@ -19,7 +19,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MayNotCallFunctionRule::class)]
 final class MayNotCallFunctionRuleTest extends TestCase
 {
-    /** @param array<string> $functionCalls */
+    /** @param list<string> $functionCalls */
     private function makeNode(
         array $functionCalls,
         string $layer = 'Domain',

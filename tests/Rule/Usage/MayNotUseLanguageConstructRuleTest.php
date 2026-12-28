@@ -14,7 +14,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MayNotUseLanguageConstructRule::class)]
 final class MayNotUseLanguageConstructRuleTest extends TestCase
 {
-    /** @param array<string> $languageConstructs */
+    /** @param list<string> $languageConstructs */
     private function makeNode(
         array $languageConstructs,
         string $layer = 'Domain',
@@ -98,7 +98,7 @@ final class MayNotUseLanguageConstructRuleTest extends TestCase
      * recorded as `exit`; `die;`/`die(1);` as `die` — the two recorded spellings
      * cover the four code forms.
      *
-     * @param array<string> $recordedConstructs
+     * @param list<string> $recordedConstructs
      */
     #[DataProvider('exitDieAliasProvider')]
     public function testExitAndDieAreSymmetricAliases(string $configured, array $recordedConstructs): void
@@ -115,7 +115,7 @@ final class MayNotUseLanguageConstructRuleTest extends TestCase
         );
     }
 
-    /** @return iterable<string, array{string, array<string>}> */
+    /** @return iterable<string, array{string, list<string>}> */
     public static function exitDieAliasProvider(): iterable
     {
         yield 'ban exit, code used exit' => ['exit', ['exit']];
@@ -128,7 +128,7 @@ final class MayNotUseLanguageConstructRuleTest extends TestCase
      * Two rules banning one spelling each, as the DDD and MVC presets register
      * them, turn the alias off so a usage is reported by one of them only.
      *
-     * @param array<string> $recordedConstructs
+     * @param list<string> $recordedConstructs
      */
     #[DataProvider('exactSpellingProvider')]
     public function testWithoutAliasOnlyTheConfiguredSpellingMatches(
@@ -147,7 +147,7 @@ final class MayNotUseLanguageConstructRuleTest extends TestCase
         $this->assertSame($expectsViolation, $violation instanceof RuleViolation);
     }
 
-    /** @return iterable<string, array{string, array<string>, bool}> */
+    /** @return iterable<string, array{string, list<string>, bool}> */
     public static function exactSpellingProvider(): iterable
     {
         yield 'ban exit, code used exit' => ['exit', ['exit'], true];
