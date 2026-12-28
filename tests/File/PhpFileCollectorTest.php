@@ -181,6 +181,39 @@ final class PhpFileCollectorTest extends TestCase
         $this->assertTrue($skipPathMatcher->isSkipped($basePath . '/src/Skipped/C.php'));
     }
 
+    public function testOnlyConfiguredRootsAreVisitedOnceBeforeFileDeduplication(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-collector-roots');
+        $this->createFile($basePath . '/src/Sub/Nested/A.php');
+        $this->createFile($basePath . '/src/B.php');
+        mkdir($basePath . '/src/Empty');
+
+        $parent    = Path::normalise($basePath . '/src', canonicalise: true);
+        $child     = $parent . '/Sub';
+        $empty     = $parent . '/Empty';
+        $collector = new PhpFileCollector();
+        $matcher   = SkipPathMatcher::compile($basePath, []);
+        $all       = $collector->collect($parent, $matcher);
+        $nested    = [$child . '/Nested/A.php'];
+
+        $roots = [$parent => false, $child => false, $empty => false];
+        $this->assertSame($all, $collector->collect($parent, $matcher, $roots));
+        if (PHP_OS_FAMILY === 'Windows') {
+            // Junctions prevent assuming that a walk stays canonical.
+            $this->assertSame([$parent => false, $child => false, $empty => false], $roots);
+            $this->assertSame($nested, $collector->collect($child, $matcher, $roots));
+
+            return;
+        }
+
+        $this->assertSame([$parent => true, $child => true, $empty => true], $roots);
+        $this->assertSame([], $collector->collect($child, $matcher, $roots));
+
+        $roots = [$parent => false, $child => false];
+        $this->assertSame($nested, $collector->collect($child, $matcher, $roots));
+        $this->assertSame([$parent . '/B.php'], $collector->collect($parent, $matcher, $roots));
+    }
+
     public function testThrowsWhenDirectoryCannotBeRead(): void
     {
         $basePath = $this->makeTemporaryDirectory('structarmed-collector-unreadable');

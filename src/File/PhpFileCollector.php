@@ -24,10 +24,14 @@ use const SCANDIR_SORT_NONE;
 final readonly class PhpFileCollector
 {
     /**
+     * @param array<string, bool> $scanRoots Configured directories mapped to whether they were visited.
      * @return list<string>
      */
-    public function collect(string $directory, SkipPathMatcher $skipPathMatcher): array
-    {
+    public function collect(
+        string $directory,
+        SkipPathMatcher $skipPathMatcher,
+        array &$scanRoots = []
+    ): array {
         // Walking from the canonical root keeps every entry canonical, since symlinks
         // are pruned and entry names are joined verbatim, so no per-file realpath() is
         // needed. Not so for a filesystem root (its own parent), whose children are
@@ -38,20 +42,36 @@ final readonly class PhpFileCollector
             && dirname($canonicalDirectory) !== $canonicalDirectory;
 
         $files = [];
-        $this->collectInto($files, $isCanonical ? $canonicalDirectory : $directory, $skipPathMatcher, $isCanonical);
+        $this->collectInto(
+            $files,
+            $isCanonical ? $canonicalDirectory : $directory,
+            $skipPathMatcher,
+            $isCanonical,
+            $scanRoots
+        );
 
         return $files;
     }
 
     /**
      * @param list<string> $files
+     * @param array<string, bool> $scanRoots
      */
     private function collectInto(
         array &$files,
         string $directory,
         SkipPathMatcher $skipPathMatcher,
-        bool $isCanonical
+        bool $isCanonical,
+        array &$scanRoots
     ): void {
+        if ($isCanonical && isset($scanRoots[$directory])) {
+            if ($scanRoots[$directory]) {
+                return;
+            }
+
+            $scanRoots[$directory] = true;
+        }
+
         $names = @scandir($directory, SCANDIR_SORT_NONE);
 
         // A directory left out silently would pass the analysis with files missing.
@@ -78,7 +98,7 @@ final readonly class PhpFileCollector
             }
 
             if ($type === 'dir') {
-                $this->collectInto($files, $path, $skipPathMatcher, $isCanonical);
+                $this->collectInto($files, $path, $skipPathMatcher, $isCanonical, $scanRoots);
 
                 continue;
             }
