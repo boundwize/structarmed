@@ -39,6 +39,19 @@ final class SkipPathMatcherTest extends TestCase
         $this->assertSame($before, $instances->getValue());
     }
 
+    public function testOnlyRuleChecksRetainSkipDecisions(): void
+    {
+        $matcher = SkipPathMatcher::compile('/project', ['vendor/']);
+        $results = new ReflectionProperty(SkipPathMatcher::class, 'results');
+
+        $this->assertTrue($matcher->isSkipped('/project/vendor', isCanonical: true));
+        $this->assertFalse($matcher->isSkipped('/project/src/Foo.php', isCanonical: true));
+        $this->assertSame([], $results->getValue($matcher));
+
+        $this->assertFalse($matcher->isSkipped('/project/src/Foo.php'));
+        $this->assertSame(['/project/src/Foo.php' => false], $results->getValue($matcher));
+    }
+
     public function testReleasingClonePreservesSharedInstance(): void
     {
         $matcher = SkipPathMatcher::compile('/cloned-project', ['vendor/']);

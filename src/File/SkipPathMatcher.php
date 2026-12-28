@@ -32,8 +32,7 @@ use function substr;
  * and matching directories also skip their descendants.
  *
  * Live instances are shared per (base path, skip paths) pair, ignoring skip path
- * order and duplicates, and memoise per-path
- * results, since the same decision is requested for the same file by many rules.
+ * order and duplicates. Rule checks share memoised decisions for the same file.
  */
 final class SkipPathMatcher
 {
@@ -147,9 +146,12 @@ final class SkipPathMatcher
             return false;
         }
 
-        return $this->results[$path] ??= $this->computeIsSkipped(
-            Path::normalise($path, canonicalise: ! $isCanonical)
-        );
+        // The directory walk checks each entry once. Save the cache for repeated rule checks.
+        if ($isCanonical) {
+            return $this->computeIsSkipped(Path::normalise($path));
+        }
+
+        return $this->results[$path] ??= $this->computeIsSkipped(Path::normalise($path, canonicalise: true));
     }
 
     private function computeIsSkipped(string $normalisedPath): bool
