@@ -48,8 +48,8 @@ final class AnonymousClassNode
     public array $layers;
 
     /**
-     * @param list<string>   $implements            Interface names this anonymous class implements
-     * @param list<string>   $traits                Trait names this anonymous class uses
+     * @param string[]       $implements            Interface names this anonymous class implements
+     * @param string[]       $traits                Trait names this anonymous class uses
      * @param string|null    $enclosingClassName    Innermost named class-like this anonymous class is declared in
      * @param string|null    $enclosingFunctionName Innermost named function this anonymous class is declared in
      * @param bool           $hasEmptyParentheses   Whether `()` follows `class` although no constructor argument
