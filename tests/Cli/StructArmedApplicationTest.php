@@ -2110,7 +2110,8 @@ LOG, (string) file_get_contents($basePath . '/fix.log'));
         // ChildInterface keeps BaseInterface "used" until the fixer removes it,
         // which makes BaseInterface newly unused — a single --fix run must keep
         // fixing until no violations remain.
-        file_put_contents($basePath . '/src/BaseInterface.php', <<<'PHP'
+        mkdir($basePath . '/src/Exception');
+        file_put_contents($basePath . '/src/Exception/BaseInterface.php', <<<'PHP'
 <?php
 
 declare(strict_types=1);
@@ -2141,7 +2142,7 @@ use Boundwize\StructArmed\Architecture;
 use Boundwize\StructArmed\Preset\Preset;
 
 return Architecture::define()
-    ->withPreset(Preset::YAGNI(sourcePaths: ['src/']));
+    ->withPreset(Preset::YAGNI(sourcePaths: ['src/', 'src/Exception/']));
 PHP);
 
         try {
@@ -2160,7 +2161,7 @@ PHP);
             $this->assertStringContainsString('2 violations have been fixed.', $this->withoutAnsi($output));
             $this->assertStringContainsString('No violations found', $output);
             $this->assertFileDoesNotExist($basePath . '/src/ChildInterface.php');
-            $this->assertFileDoesNotExist($basePath . '/src/BaseInterface.php');
+            $this->assertFileDoesNotExist($basePath . '/src/Exception/BaseInterface.php');
         } finally {
             $this->removeTempDirectory($basePath);
         }

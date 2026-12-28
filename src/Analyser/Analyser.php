@@ -2361,6 +2361,7 @@ final readonly class Analyser
         // are still evaluated, and fixed, without their files being listed.
         $composerFiles = $scanPaths === [] ? $this->composerFilesForAnalysis($architecture) : [];
         $scanPaths     = $this->scanPaths($layers, $scanPaths);
+        $paths         = [];
 
         foreach (array_unique($scanPaths) as $layerPath) {
             $fullPath = Path::normalise(
@@ -2368,23 +2369,36 @@ final readonly class Analyser
                 canonicalise: true
             );
 
-            if ($skipPathMatcher->isSkipped($fullPath)) {
+            if (isset($paths[$fullPath]) || $skipPathMatcher->isSkipped($fullPath)) {
                 continue;
             }
 
             if (is_file($fullPath)) {
                 if (Path::isAnalysableFile($fullPath, $this->basePath)) {
-                    $files[] = $fullPath;
+                    $paths[$fullPath] = false;
                 }
 
                 continue;
             }
 
-            if (! is_dir($fullPath)) {
+            if (is_dir($fullPath)) {
+                $paths[$fullPath] = true;
+            }
+        }
+
+        // Keep files and directories in first-seen order. A parent may visit a later
+        // root, but pruning a subtree must leave any unreached root eligible.
+        $directories = array_keys($paths, true, true);
+        $scanRoots   = count($directories) > 1 ? array_fill_keys($directories, false) : [];
+
+        foreach ($paths as $fullPath => $isDirectory) {
+            if (! $isDirectory) {
+                $files[] = $fullPath;
+
                 continue;
             }
 
-            foreach ($this->phpFileCollector->collect($fullPath, $skipPathMatcher) as $file) {
+            foreach ($this->phpFileCollector->collect($fullPath, $skipPathMatcher, $scanRoots) as $file) {
                 $files[] = $file;
             }
         }

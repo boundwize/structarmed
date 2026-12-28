@@ -5477,6 +5477,67 @@ PHP;
         $this->assertTrue($progress->finished);
     }
 
+    public function testOverlappingLayersPreserveFirstSeenOrderAcrossCollections(): void
+    {
+        $basePath = $this->makeTempProject([
+            'composer.json'             => '{"autoload":{"psr-4":{"App\\\\":"src/"}}}',
+            'src/Foo/Nested/Deep/A.php' => '<?php',
+            'src/Foo/B.php'             => '<?php',
+            'src/FooBar/C.php'          => '<?php',
+            'src/D.php'                 => '<?php',
+            'src/Ignored/E.php'         => '<?php',
+            'src/Foo/Generated/F.php'   => '<?php',
+        ]);
+        mkdir($basePath . '/src/Empty');
+
+        $root         = Path::normalise($basePath, canonicalise: true);
+        $analyser     = new Analyser($basePath);
+        $architecture = Architecture::define()
+            ->layer('Deep', 'src/Foo/Nested/Deep/')
+            ->layer('Shared', ['src/FooBar', 'src/Foo/Nested', 'src/Foo'])
+            ->layer('Alias', $root . '/src/Foo/')
+            ->skip(['src/*/Generated', 'src/Ignored']);
+
+        $expected = [
+            $root . '/src/Foo/Nested/Deep/A.php',
+            $root . '/src/FooBar/C.php',
+            $root . '/src/Foo/B.php',
+            $root . '/src/D.php',
+        ];
+        // Composer supplies the parent after the specific layers.
+        $this->assertSame(
+            [$expected, $expected],
+            [$analyser->filesForAnalysis($architecture), $analyser->filesForAnalysis($architecture)]
+        );
+
+        $architecture->layer('Source', ['src/', 'src/Empty', 'src/', 'missing']);
+        $this->assertSame($expected, $analyser->filesForAnalysis($architecture));
+
+        unlink($root . '/src/D.php');
+        file_put_contents($root . '/src/Empty/New.php', '<?php');
+        $expected[3] = $root . '/src/Empty/New.php';
+        $this->assertSame($expected, $analyser->filesForAnalysis($architecture));
+    }
+
+    public function testExplicitOverlappingPathsKeepFilesInPlaceAndOverrideLayers(): void
+    {
+        $basePath     = $this->makeTempProject([
+            'composer.json'       => '{}',
+            'src/Foo/A.php'       => '<?php',
+            'src/Foo/Child/B.php' => '<?php',
+            'other/C.php'         => '<?php',
+        ]);
+        $root         = Path::normalise($basePath, canonicalise: true);
+        $analyser     = new Analyser($basePath);
+        $architecture = Architecture::define()->layer('Source', 'other/');
+        $paths        = ['src/Foo/A.php', 'composer.json', 'src', 'src/Foo', 'src/Foo/Child/', $root . '/src'];
+
+        $this->assertSame(
+            [$root . '/src/Foo/A.php', $root . '/composer.json', $root . '/src/Foo/Child/B.php'],
+            $analyser->filesForAnalysis($architecture, $paths)
+        );
+    }
+
     public function testFilesForAnalysisIgnoresDirectorySymlinks(): void
     {
         $basePath = $this->makeTempProject([
@@ -5484,6 +5545,7 @@ PHP;
             'src/Docs/read.md' => '# ignored',
         ]);
         mkdir($basePath . '/LinkedDirectory');
+        file_put_contents($basePath . '/LinkedDirectory/Bar.php', '<?php');
         symlink($basePath . '/LinkedDirectory', $basePath . '/src/LinkedDirectory');
 
         $architecture = Architecture::define()
@@ -5493,6 +5555,12 @@ PHP;
 
         $this->assertCount(1, $files);
         $this->assertStringEndsWith('/src/Foo.php', $this->normalisePath($files[0]));
+
+        // The parent prunes the link. An explicit path through it must still be scanned.
+        $this->assertSame(
+            [$files[0], Path::normalise($basePath . '/LinkedDirectory/Bar.php', canonicalise: true)],
+            (new Analyser($basePath))->filesForAnalysis($architecture, ['src', 'src/LinkedDirectory'])
+        );
     }
 
     public function testFilesForAnalysisWithAbsoluteScanPath(): void
