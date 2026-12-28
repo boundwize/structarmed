@@ -6,7 +6,7 @@ use Boundwize\Pyrameter\Config\PyrameterConfig;
 
 return PyrameterConfig::defaults()
     ->targetShape(
-        unit: ['min' => 52],
-        integration: ['max' => 48],
+        unit: ['min' => 58],
+        integration: ['max' => 42],
     )
     ->failOnViolation();

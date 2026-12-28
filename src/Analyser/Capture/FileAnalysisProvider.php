@@ -153,7 +153,7 @@ final class FileAnalysisProvider
      *                                                               analysis-node traversal recorded
      *                                                               for the file; the provider never
      *                                                               walks the AST for them itself.
-     * @param list<array{int, string, int|float}> $numericLiterals Numeric literals recorded by the
+     * @param list<array{int, string, int|float}> $largeNumericLiterals Large numeric literals recorded by the
      *                                                               same analysis-node traversal.
      * @param array<string, true>|null $localFunctions Lower-cased namespaced names of the functions
      *                                                 the file declares unconditionally, as the same
@@ -166,7 +166,7 @@ final class FileAnalysisProvider
     public function analyse(
         string $file,
         array $nonCanonicalKeywordConstants = [],
-        array $numericLiterals = [],
+        array $largeNumericLiterals = [],
         ?array $localFunctions = null,
         array $attributesWithEmptyParentheses = [],
     ): FileAnalysis {
@@ -202,7 +202,7 @@ final class FileAnalysisProvider
             hasSideEffects: $fileState['hasSideEffects'],
             sideEffectLine: $fileState['sideEffectLine'],
             nonCanonicalKeywordConstants: $nonCanonicalKeywordConstants,
-            numericLiterals: $numericLiterals,
+            largeNumericLiterals: $largeNumericLiterals,
             attributesWithEmptyParentheses: $attributesWithEmptyParentheses,
         );
 

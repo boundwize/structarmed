@@ -67,7 +67,7 @@ final class AnalysisResultCache
      * their shape, naming, or reference semantics change. It is recorded in
      * the metadata marker, so older caches are cleared on their next use.
      */
-    public const FORMAT_VERSION = 34;
+    public const FORMAT_VERSION = 39;
 
     private readonly string $cacheDirectory;
 
@@ -94,7 +94,7 @@ final class AnalysisResultCache
      */
     public function load(string $key, array $metadata): ?RuleViolationCollection
     {
-        $payload = $this->read($key);
+        $payload = $this->readPath($this->path($key));
 
         if ($payload === null) {
             return null;
@@ -404,7 +404,7 @@ final class AnalysisResultCache
     /** @return array<string, mixed>|null */
     private function analysisNodePayload(string $file, string $namespace): ?array
     {
-        $payload = $this->read($this->analysisNodesKey($file, $namespace));
+        $payload = $this->readPath($this->path($this->analysisNodesKey($file, $namespace)));
 
         if ($payload === null || ($payload['metadata'] ?? null) !== $this->fileHashProvider->hash($file)) {
             return null;
@@ -514,14 +514,6 @@ final class AnalysisResultCache
     /**
      * @return array<string, mixed>|null
      */
-    private function read(string $key): ?array
-    {
-        return $this->readPath($this->path($key));
-    }
-
-    /**
-     * @return array<string, mixed>|null
-     */
     private function readPath(string $path): ?array
     {
         if (! file_exists($path)) {
@@ -538,18 +530,18 @@ final class AnalysisResultCache
      */
     private function ruleViolationFromArray(array $violation): ?RuleViolation
     {
-        $ruleKey        = $violation['rule'] ?? null;
-        $message        = $violation['message'] ?? null;
-        $file           = $violation['file'] ?? null;
-        $line           = $violation['line'] ?? null;
-        $className      = $violation['class'] ?? null;
-        $layer          = $violation['layer'] ?? null;
-        $method         = $violation['method'] ?? null;
-        $constant       = $violation['constant'] ?? null;
-        $property       = $violation['property'] ?? null;
-        $function       = $violation['function'] ?? null;
-        $numericLiteral = $violation['numericLiteral'] ?? null;
-        $fixable        = $violation['fixable'] ?? false;
+        $ruleKey             = $violation['rule'] ?? null;
+        $message             = $violation['message'] ?? null;
+        $file                = $violation['file'] ?? null;
+        $line                = $violation['line'] ?? null;
+        $className           = $violation['class'] ?? null;
+        $layer               = $violation['layer'] ?? null;
+        $method              = $violation['method'] ?? null;
+        $constant            = $violation['constant'] ?? null;
+        $property            = $violation['property'] ?? null;
+        $function            = $violation['function'] ?? null;
+        $largeNumericLiteral = $violation['largeNumericLiteral'] ?? null;
+        $fixable             = $violation['fixable'] ?? false;
 
         if (
             ! is_string($ruleKey)
@@ -562,7 +554,7 @@ final class AnalysisResultCache
             || ($constant !== null && ! is_string($constant))
             || ($property !== null && ! is_string($property))
             || ($function !== null && ! is_string($function))
-            || ($numericLiteral !== null && ! is_string($numericLiteral))
+            || ($largeNumericLiteral !== null && ! is_string($largeNumericLiteral))
             || ! is_bool($fixable)
         ) {
             return null;
@@ -580,7 +572,7 @@ final class AnalysisResultCache
             constantName: $constant,
             propertyName: $property,
             functionName: $function,
-            numericLiteral: $numericLiteral,
+            largeNumericLiteral: $largeNumericLiteral,
         );
     }
 
@@ -613,17 +605,17 @@ final class AnalysisResultCache
         ];
 
         $lists = [
-            'implements'           => array_values($anonymousClassNode->implements),
-            'traits'               => array_values($anonymousClassNode->traits),
+            'implements'           => $anonymousClassNode->implements,
+            'traits'               => $anonymousClassNode->traits,
             'layers'               => $anonymousClassNode->layers,
             'dependencies'         => $anonymousClassNode->dependencies,
             'nonClassDependencies' => $anonymousClassNode->nonClassDependencies,
             'methods'              => array_map($this->methodNodeToArray(...), $anonymousClassNode->methods),
             'constants'            => array_map($this->constantNodeToArray(...), $anonymousClassNode->constants),
             'properties'           => array_map($this->propertyNodeToArray(...), $anonymousClassNode->properties),
-            'functionCalls'        => array_values($anonymousClassNode->functionCalls),
-            'superglobals'         => array_values($anonymousClassNode->superglobals),
-            'languageConstructs'   => array_values($anonymousClassNode->languageConstructs),
+            'functionCalls'        => $anonymousClassNode->functionCalls,
+            'superglobals'         => $anonymousClassNode->superglobals,
+            'languageConstructs'   => $anonymousClassNode->languageConstructs,
         ];
 
         foreach ($lists as $key => $list) {
@@ -690,8 +682,8 @@ final class AnalysisResultCache
             }
 
             if (
-                ! $this->isStringArray($implements)
-                || ! $this->isStringArray($traits)
+                ! $this->isStringList($implements)
+                || ! $this->isStringList($traits)
                 || ! $this->isStringArray($layers)
                 || ! $this->isStringArray($dependencies)
                 || ! $this->isStringArray($nonClassDependencies)
@@ -742,11 +734,18 @@ final class AnalysisResultCache
      */
     private function functionNodeToArray(FunctionNode $functionNode): array
     {
-        return [
+        $node = [
             'functionName'  => $functionNode->functionName,
             'attributes'    => $functionNode->attributes,
             'isConditional' => $functionNode->isConditional,
-        ] + $this->functionLikeBodyToArray(
+        ];
+
+        // Left out when empty, as the lists of the body are.
+        if ($functionNode->classDependencies !== []) {
+            $node['classDependencies'] = $functionNode->classDependencies;
+        }
+
+        return $node + $this->functionLikeBodyToArray(
             $functionNode->line,
             $functionNode->layer,
             $functionNode->hasReturnType,
@@ -770,9 +769,9 @@ final class AnalysisResultCache
      * entries small.
      *
      * @param list<string> $dependencies
-     * @param string[]     $functionCalls
-     * @param string[]     $superglobals
-     * @param string[]     $languageConstructs
+     * @param list<string> $functionCalls
+     * @param list<string> $superglobals
+     * @param list<string> $languageConstructs
      * @param list<string> $layers
      * @return array<string, mixed>
      */
@@ -809,7 +808,7 @@ final class AnalysisResultCache
 
         foreach ($lists as $key => $list) {
             if ($list !== []) {
-                $body[$key] = array_values($list);
+                $body[$key] = $list;
             }
         }
 
@@ -844,7 +843,9 @@ final class AnalysisResultCache
             $isConditional = $rawNode['isConditional'] ?? null;
             $body          = $this->functionLikeBodyFromArray($rawNode, $file);
 
-            if (! $this->isStringArray($attributes)) {
+            $classDependencies = $rawNode['classDependencies'] ?? [];
+
+            if (! $this->isStringArray($attributes) || ! $this->isStringArray($classDependencies)) {
                 return null;
             }
 
@@ -869,6 +870,7 @@ final class AnalysisResultCache
                 isConditional:        $isConditional,
                 attributes: array_values($attributes),
                 nestingDepth:         $body['nestingDepth'],
+                classDependencies:    array_values($classDependencies),
             );
         }
 
@@ -1080,18 +1082,18 @@ final class AnalysisResultCache
             'nonClassDependencies' => $classNode->nonClassDependencies,
             'constantFetches'      => $classNode->constantFetches,
             'signatures'           => array_map($this->classSignatureToArray(...), $classNode->signatures),
-            'implements'           => array_values($classNode->implements),
-            'interfaceExtends'     => array_values($classNode->interfaceExtends),
+            'implements'           => $classNode->implements,
+            'interfaceExtends'     => $classNode->interfaceExtends,
             'parentClasses'        => $classNode->parentClasses,
             'parentInterfaces'     => $classNode->parentInterfaces,
-            'traits'               => array_values($classNode->traits),
+            'traits'               => $classNode->traits,
             'methods'              => array_map($this->methodNodeToArray(...), $classNode->methods),
             'constants'            => array_map($this->constantNodeToArray(...), $classNode->constants),
             'properties'           => array_map($this->propertyNodeToArray(...), $classNode->properties),
             'enumCases'            => array_map($this->enumCaseNodeToArray(...), $classNode->enumCases),
-            'functionCalls'        => array_values($classNode->functionCalls),
-            'superglobals'         => array_values($classNode->superglobals),
-            'languageConstructs'   => array_values($classNode->languageConstructs),
+            'functionCalls'        => $classNode->functionCalls,
+            'superglobals'         => $classNode->superglobals,
+            'languageConstructs'   => $classNode->languageConstructs,
             'layers'               => $classNode->layers,
             'attributes'           => $classNode->attributes,
         ];
@@ -1517,8 +1519,8 @@ final class AnalysisResultCache
             $analysis['nonCanonicalKeywordConstants'] = $fileAnalysis->nonCanonicalKeywordConstants;
         }
 
-        if ($fileAnalysis->numericLiterals !== []) {
-            $analysis['numericLiterals'] = $fileAnalysis->numericLiterals;
+        if ($fileAnalysis->largeNumericLiterals !== []) {
+            $analysis['largeNumericLiterals'] = $fileAnalysis->largeNumericLiterals;
         }
 
         if ($fileAnalysis->attributesWithEmptyParentheses !== []) {
@@ -1548,7 +1550,7 @@ final class AnalysisResultCache
         ] = $scalars;
 
         $nonCanonicalKeywordConstants   = $analysis['nonCanonicalKeywordConstants'] ?? [];
-        $numericLiterals                = $analysis['numericLiterals'] ?? [];
+        $largeNumericLiterals           = $analysis['largeNumericLiterals'] ?? [];
         $attributesWithEmptyParentheses = $analysis['attributesWithEmptyParentheses'] ?? [];
 
         if (
@@ -1560,7 +1562,7 @@ final class AnalysisResultCache
             || ! is_bool($hasSideEffects)
             || ! is_int($sideEffectLine)
             || ! $this->isLineAndStringList($nonCanonicalKeywordConstants)
-            || ! $this->isNumericLiteralList($numericLiterals)
+            || ! $this->isLargeNumericLiteralList($largeNumericLiterals)
             || ! $this->isLineAndStringList($attributesWithEmptyParentheses)
         ) {
             return null;
@@ -1576,7 +1578,7 @@ final class AnalysisResultCache
             hasSideEffects: $hasSideEffects,
             sideEffectLine: $sideEffectLine,
             nonCanonicalKeywordConstants: $nonCanonicalKeywordConstants,
-            numericLiterals: $numericLiterals,
+            largeNumericLiterals: $largeNumericLiterals,
             attributesWithEmptyParentheses: $attributesWithEmptyParentheses,
         );
     }
@@ -1609,19 +1611,19 @@ final class AnalysisResultCache
     /**
      * @phpstan-assert-if-true list<array{int, string, int|float}> $value
      */
-    private function isNumericLiteralList(mixed $value): bool
+    private function isLargeNumericLiteralList(mixed $value): bool
     {
         if (! is_array($value) || ! array_is_list($value)) {
             return false;
         }
 
-        foreach ($value as $numericLiteral) {
+        foreach ($value as $largeNumericLiteral) {
             if (
-                ! is_array($numericLiteral)
-                || count($numericLiteral) !== 3
-                || ! is_int($numericLiteral[0] ?? null)
-                || ! is_string($numericLiteral[1] ?? null)
-                || (! is_int($numericLiteral[2] ?? null) && ! is_float($numericLiteral[2] ?? null))
+                ! is_array($largeNumericLiteral)
+                || count($largeNumericLiteral) !== 3
+                || ! is_int($largeNumericLiteral[0] ?? null)
+                || ! is_string($largeNumericLiteral[1] ?? null)
+                || (! is_int($largeNumericLiteral[2] ?? null) && ! is_float($largeNumericLiteral[2] ?? null))
             ) {
                 return false;
             }
@@ -1638,6 +1640,26 @@ final class AnalysisResultCache
     {
         foreach ($array as $key => $value) {
             if (! is_string($key)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * A list read from the cache as it is, without re-indexing.
+     *
+     * @phpstan-assert-if-true list<string> $value
+     */
+    private function isStringList(mixed $value): bool
+    {
+        if (! is_array($value) || ! array_is_list($value)) {
+            return false;
+        }
+
+        foreach ($value as $item) {
+            if (! is_string($item)) {
                 return false;
             }
         }

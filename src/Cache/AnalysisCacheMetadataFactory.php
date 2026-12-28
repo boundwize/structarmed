@@ -32,6 +32,8 @@ final readonly class AnalysisCacheMetadataFactory
      * @param list<string> $scanPaths
      * @param list<string> $files
      * @param bool         $withDocblockDependencies Whether docblock dependencies are collected
+     * @param bool         $forbidsCircularDependencies Whether circular layer dependencies are reported
+     * @param list<array{string, string}> $allowedCircularDependencyPairs Layer pairs left out of that check
      * @return array<string, mixed>
      */
     public function metadata(
@@ -40,6 +42,8 @@ final readonly class AnalysisCacheMetadataFactory
         array $scanPaths,
         array $files,
         bool $withDocblockDependencies = false,
+        bool $forbidsCircularDependencies = false,
+        array $allowedCircularDependencyPairs = [],
     ): array {
         sort($files, SORT_STRING);
 
@@ -60,6 +64,11 @@ final readonly class AnalysisCacheMetadataFactory
             $metadata['withDocblockDependencies'] = true;
         }
 
+        // The allowed pairs only matter while the check is on.
+        if ($forbidsCircularDependencies) {
+            $metadata['circularDependencies'] = $allowedCircularDependencyPairs;
+        }
+
         return $metadata;
     }
 
@@ -68,13 +77,20 @@ final readonly class AnalysisCacheMetadataFactory
      */
     public function key(array $metadata): string
     {
-        return hash('xxh128', json_encode([
+        $key = [
             'version'                      => $metadata['version'] ?? null,
             'basePath'                     => $metadata['basePath'] ?? null,
             'configPath'                   => $metadata['configPath'] ?? null,
             'composerGeneratedVersionHash' => $metadata['composerGeneratedVersionHash'] ?? null,
             'scanPaths'                    => $metadata['scanPaths'] ?? [],
-        ], JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
+        ];
+
+        // Added only when set, so the key of every other run stays as it was.
+        if (isset($metadata['circularDependencies'])) {
+            $key['circularDependencies'] = $metadata['circularDependencies'];
+        }
+
+        return hash('xxh128', json_encode($key, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR));
     }
 
     public function fileHash(string $path): string

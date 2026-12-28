@@ -14,7 +14,7 @@ use Boundwize\StructArmed\Analyser\Capture\CollectorState\NamespaceAnalysis;
 use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\ClassSignature;
 use Boundwize\StructArmed\Analyser\EnumCaseNode;
-use Boundwize\StructArmed\LayerResolver\Resolvers\NamespaceLayerResolver;
+use Boundwize\StructArmed\LayerResolver\Resolvers\PathLayerResolver;
 use PhpParser\Modifiers;
 use PhpParser\Node\Const_;
 use PhpParser\Node\Name;
@@ -113,7 +113,7 @@ PHP);
         $this->assertSame([], $analysisNodeCollector->getNonCanonicalKeywordConstants());
     }
 
-    public function testCollectsNumericLiteralSpellingsAndValues(): void
+    public function testCollectsLargeNumericLiteralSpellingsAndValues(): void
     {
         $analysisNodeCollector = $this->makeCollector(<<<'PHP'
 <?php
@@ -123,6 +123,9 @@ PHP);
 0xFFFFFF;
 1e10;
 10000.5;
+999;
+999.9;
+1000;
 PHP);
 
         $this->assertSame(
@@ -132,13 +135,14 @@ PHP);
                 [5, '0xFFFFFF', 16777215],
                 [6, '1e10', 10000000000.0],
                 [7, '10000.5', 10000.5],
+                [10, '1000', 1000],
             ],
-            $analysisNodeCollector->getNumericLiterals(),
+            $analysisNodeCollector->getLargeNumericLiterals(),
         );
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Bar.php');
 
-        $this->assertSame([], $analysisNodeCollector->getNumericLiterals());
+        $this->assertSame([], $analysisNodeCollector->getLargeNumericLiterals());
     }
 
     public function testCollectsAttributesSpellingEmptyParentheses(): void
@@ -185,7 +189,7 @@ final class Foo
 PHP, withFileAnalysis: false);
 
         $this->assertSame([], $analysisNodeCollector->getNonCanonicalKeywordConstants());
-        $this->assertSame([], $analysisNodeCollector->getNumericLiterals());
+        $this->assertSame([], $analysisNodeCollector->getLargeNumericLiterals());
         $this->assertSame([], $analysisNodeCollector->getAttributesWithEmptyParentheses());
 
         $classNodes = $analysisNodeCollector->getClassNodes();
@@ -270,15 +274,15 @@ PHP);
         bool $withSignatures = false,
         bool $withFileReferences = true,
     ): AnalysisNodeCollector {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector(
-            $namespaceLayerResolver,
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector(
+            $pathLayerResolver,
             $withFileAnalysis,
             $withSignatures,
             $withFileReferences
         );
-        $parser                 = (new ParserFactory())->createForNewestSupportedVersion();
-        $ast                    = $parser->parse($code);
+        $parser                = (new ParserFactory())->createForNewestSupportedVersion();
+        $ast                   = $parser->parse($code);
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Foo.php', $parser->getTokens());
 
@@ -325,7 +329,7 @@ $runtime = __NAMESPACE__ . '\Runtime' . $handler;
 (new ReflectionClass('App\Reflected'))->run();
 
 #[\App\Attribute\Top()]
-const LIMIT = 10;
+const LIMIT = 1000;
 
 #[\App\Attribute\Marker]
 final class Service implements Handler
@@ -333,7 +337,7 @@ final class Service implements Handler
     public const NAME = self::class . 'Suffix';
 
     #[\App\Attribute\Route()]
-    public function run(Handler $next, int $count = 0x10): ?object
+    public function run(Handler $next, int $count = 0x1000): ?object
     {
         if (function_exists('App\optional')) {
             return (new ReflectionClass(self::class))->newInstanceWithoutConstructor();
@@ -356,7 +360,7 @@ PHP;
             $analysisNodeCollector->getAnonymousFunctionNodes(),
             $analysisNodeCollector->getFileFunctions(),
             $analysisNodeCollector->getNonCanonicalKeywordConstants(),
-            $analysisNodeCollector->getNumericLiterals(),
+            $analysisNodeCollector->getLargeNumericLiterals(),
             $analysisNodeCollector->getAttributesWithEmptyParentheses(),
         ];
 
@@ -378,7 +382,7 @@ PHP;
         $this->assertCount(1, $with->getAnonymousFunctionNodes());
         $this->assertSame(['app\local' => true], $with->getFileFunctions());
         $this->assertSame([[51, 'TRUE']], $with->getNonCanonicalKeywordConstants());
-        $this->assertSame([[35, '10', 10], [43, '0x10', 16]], $with->getNumericLiterals());
+        $this->assertSame([[35, '1000', 1000], [43, '0x1000', 4096]], $with->getLargeNumericLiterals());
         $this->assertSame(
             [[34, 'App\Attribute\Top'], [42, 'App\Attribute\Route']],
             $with->getAttributesWithEmptyParentheses()
@@ -387,33 +391,24 @@ PHP;
         $this->assertSame(
             [
                 '?App\function_exists',
-                'App\Service',
-                '!App\Service',
+                '@App\Service',
                 'App\Util\Text',
-                'App\Util\TextApp\Nested\Name',
-                '!App\Util\TextApp\Nested\Name',
+                '@App\Util\TextApp\Nested\Name',
                 '?App\missing',
                 '!strlen',
-                'x',
-                '!x',
+                '@x',
                 '!App\Support\boot',
                 'App\Kernel',
-                'App\Dynamic',
-                '!App\Dynamic',
+                '@App\Dynamic',
                 'App\Handler',
-                'App\Runtime',
-                '!App\Runtime',
+                '@App\Runtime',
                 'ReflectionClass',
                 'App\Contract\Handler',
-                'App\Reflected',
-                '!App\Reflected',
+                '@App\Reflected',
                 'App\Attribute\Top',
-                'App\ServiceSuffix',
-                '!App\ServiceSuffix',
-                'App\Closure',
-                '!App\Closure',
-                'Entity',
-                '!Entity',
+                '@App\ServiceSuffix',
+                '@App\Closure',
+                '@Entity',
                 '!trim',
             ],
             $with->getFileReferences()['/fake/path/Foo.php']
@@ -472,6 +467,15 @@ PHP;
         $this->assertNull(AnalysisNodeCollector::parseFunctionReference('App\Direct'));
     }
 
+    public function testStringReferenceCountsAsBothAClassAndAFunction(): void
+    {
+        $this->assertSame('App\Shared', AnalysisNodeCollector::parseClassReference('@App\Shared'));
+        $this->assertSame('App\Shared', AnalysisNodeCollector::parseFunctionReference('@App\Shared'));
+        $this->assertSame('App\Shared', AnalysisNodeCollector::parseClassReference('App\Shared'));
+        $this->assertNull(AnalysisNodeCollector::parseClassReference('!App\Shared'));
+        $this->assertNull(AnalysisNodeCollector::parseClassReference('?App\Shared'));
+    }
+
     public function testCollectsFileReferencesFromProceduralCode(): void
     {
         $code = '<?php namespace App;' . "\n"
@@ -508,7 +512,7 @@ PHP;
         $analysisNodeCollector = $this->makeCollector($code);
 
         $this->assertSame(
-            ['/fake/path/Foo.php' => ['App\Contract', '!App\Contract']],
+            ['/fake/path/Foo.php' => ['@App\Contract']],
             $analysisNodeCollector->getFileReferences()
         );
     }
@@ -524,7 +528,7 @@ PHP;
         // name drops the leading separator so it matches ClassNode::$className.
         // The top-level call itself is recorded as a fallback marker.
         $this->assertSame(
-            ['/fake/path/Foo.php' => ['?App\interface_exists', 'App\Contract', '!App\Contract']],
+            ['/fake/path/Foo.php' => ['?App\interface_exists', '@App\Contract']],
             $analysisNodeCollector->getFileReferences()
         );
     }
@@ -551,10 +555,9 @@ PHP;
 
         $fileReferences = $analysisNodeCollector->getFileReferences()['/fake/path/Foo.php'];
 
-        $this->assertContains('App\double', $fileReferences);
-        $this->assertContains('!App\double', $fileReferences);
-        $this->assertNotContains('App\probed', $fileReferences);
-        $this->assertNotContains('App\not a name', $fileReferences);
+        $this->assertContains('@App\double', $fileReferences);
+        $this->assertNotContains('@App\probed', $fileReferences);
+        $this->assertNotContains('@App\not a name', $fileReferences);
     }
 
     public function testDoesNotCollectNamespaceMagicConstantConcatenationFragmentAsGlobalReference(): void
@@ -585,10 +588,8 @@ PHP;
         $this->assertSame(
             [
                 '/fake/path/Foo.php' => [
-                    'standalone',
-                    '!standalone',
-                    'App\double',
-                    '!App\double',
+                    '@standalone',
+                    '@App\double',
                 ],
             ],
             $analysisNodeCollector->getFileReferences()
@@ -609,8 +610,8 @@ PHP;
 
         $fileReferences = $analysisNodeCollector->getFileReferences()['/fake/path/Foo.php'];
 
-        $this->assertContains('double', $fileReferences);
-        $this->assertNotContains('App\double', $fileReferences);
+        $this->assertContains('@double', $fileReferences);
+        $this->assertNotContains('@App\double', $fileReferences);
     }
 
     public function testCollectsClassOfStaticCallableStringsAsFileReferences(): void
@@ -659,14 +660,13 @@ PHP;
 
         // As with the literal 'App\Handler::run', only the class part is a
         // reference; an invalid method part references nothing, and the plain
-        // class-name concatenation keeps its class and function markers.
+        // class-name concatenation carries one marker for both uses.
         $this->assertSame(
             [
                 '/fake/path/Foo.php' => [
                     '?App\call_user_func',
                     'App\Handler',
-                    'App\Plain',
-                    '!App\Plain',
+                    '@App\Plain',
                     '?App\function_exists',
                 ],
             ],
@@ -703,7 +703,7 @@ PHP;
 
                 $name = 'App\\' . 'Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'three fragments' => [
@@ -712,7 +712,7 @@ PHP;
 
                 $name = 'App' . '\\' . 'Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'fragment with leading separator' => [
@@ -721,7 +721,7 @@ PHP;
 
                 $name = 'App' . '\Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'trailing empty string' => [
@@ -730,7 +730,7 @@ PHP;
 
                 $name = 'App\Service' . '';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'leading empty string' => [
@@ -739,7 +739,7 @@ PHP;
 
                 $name = '' . 'App\Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'nested right operand' => [
@@ -748,7 +748,7 @@ PHP;
 
                 $name = 'App' . ('\\' . 'Service');
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'leading separator fragment' => [
@@ -757,7 +757,7 @@ PHP;
 
                 $name = '\\' . 'App\\' . 'Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'leading separator fragment before namespace constant' => [
@@ -767,7 +767,7 @@ PHP;
 
                 $name = '\\' . __NAMESPACE__ . '\\' . 'Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'namespace constant' => [
@@ -777,7 +777,7 @@ PHP;
 
                 $name = __NAMESPACE__ . '\Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'namespace constant and fragments' => [
@@ -787,7 +787,7 @@ PHP;
 
                 $name = __NAMESPACE__ . '\\' . 'Service';
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'standalone string next to a concatenation' => [
@@ -796,7 +796,7 @@ PHP;
 
                 $names = ['Lone\Standalone', 'App\\' . 'Service'];
                 PHP,
-            ['Lone\Standalone', '!Lone\Standalone', 'App\Service', '!App\Service'],
+            ['@Lone\Standalone', '@App\Service'],
         ];
 
         // A value that is no name is no reference, and neither are its fragments.
@@ -920,7 +920,7 @@ PHP;
 
                 $name = SomeClass::class . 'Suffix';
                 PHP,
-            ['Other\SomeClass', 'Other\SomeClassSuffix', '!Other\SomeClassSuffix'],
+            ['Other\SomeClass', '@Other\SomeClassSuffix'],
         ];
 
         yield 'class name static callable' => [
@@ -948,7 +948,7 @@ PHP;
                     }
                 }
                 PHP,
-            ['App\FactoryProxy', '!App\FactoryProxy'],
+            ['@App\FactoryProxy'],
         ];
 
         // A runtime value leaves the concatenation unresolved: its literal
@@ -960,7 +960,7 @@ PHP;
 
                 $name = $prefix . 'Service';
                 PHP,
-            ['Service', '!Service'],
+            ['@Service'],
         ];
 
         yield 'runtime suffix' => [
@@ -978,7 +978,7 @@ PHP;
 
                 $name = App::PREFIX . 'Service';
                 PHP,
-            ['App', 'Service', '!Service'],
+            ['App', '@Service'],
         ];
 
         yield 'non-string constant operand' => [
@@ -987,7 +987,7 @@ PHP;
 
                 $name = 'App\Version' . 1;
                 PHP,
-            ['App\Version', '!App\Version'],
+            ['@App\Version'],
         ];
 
         yield 'resolved fragments before runtime suffix' => [
@@ -996,7 +996,7 @@ PHP;
 
                 $name = 'App\\' . 'Service' . $suffix;
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
 
         yield 'resolved namespace constant before runtime suffix' => [
@@ -1006,7 +1006,7 @@ PHP;
 
                 $name = __NAMESPACE__ . '\Service' . $suffix;
                 PHP,
-            ['App\Service', '!App\Service'],
+            ['@App\Service'],
         ];
     }
 
@@ -1083,8 +1083,7 @@ PHP;
             [
                 '/fake/path/Foo.php' => [
                     '?App\function_exists',
-                    'App\kept_helper',
-                    '!App\kept_helper',
+                    '@App\kept_helper',
                 ],
             ],
             $analysisNodeCollector->getFileReferences()
@@ -1103,7 +1102,7 @@ PHP;
 
                 foo('App\Value');
                 PHP,
-            ['?App\foo', 'App\Value', '!App\Value'],
+            ['?App\foo', '@App\Value'],
             [],
         ];
 
@@ -1150,7 +1149,7 @@ PHP;
 
                 foo('App\Value', ?, 123);
                 PHP,
-            ['?App\foo', 'App\Value', '!App\Value'],
+            ['?App\foo', '@App\Value'],
             [],
         ];
 
@@ -1161,7 +1160,7 @@ PHP;
 
                 foo(first: ?, second: 'App\Value');
                 PHP,
-            ['?App\foo', 'App\Value', '!App\Value'],
+            ['?App\foo', '@App\Value'],
             [],
         ];
 
@@ -1172,7 +1171,7 @@ PHP;
 
                 foo('App\Value', ...);
                 PHP,
-            ['?App\foo', 'App\Value', '!App\Value'],
+            ['?App\foo', '@App\Value'],
             [],
         ];
 
@@ -1205,7 +1204,7 @@ PHP;
 
                 $service->run(?, 'App\Value');
                 PHP,
-            ['App\Value', '!App\Value'],
+            ['@App\Value'],
             [],
         ];
 
@@ -1255,6 +1254,322 @@ PHP;
             [],
         ];
 
+        // Invoking or piping into function_exists() with its name left open
+        // still only probes for that name.
+        yield 'function_exists() placeholder invoked' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists(?)('App\helper');
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() named placeholder invoked' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists(function: ?)(function: 'App\helper');
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() first-class callable invoked' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists(...)('App\helper');
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() placeholder invoked with concatenation' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists(?)('App\hel' . 'per');
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() placeholder piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                'App\helper' |> \function_exists(?);
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() first-class callable piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                'App\helper' |> \function_exists(...);
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() placeholder piped concatenation' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                (__NAMESPACE__ . '\helper') |> \function_exists(?);
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'renamed function_exists() import invoked and piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                use function function_exists as has;
+
+                has(?)('App\helper');
+                'App\helper' |> has(...);
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'unqualified function_exists() invoked and piped in the global namespace' => [
+            <<<'PHP'
+                <?php
+
+                function_exists(?)('App\helper');
+                'App\helper' |> function_exists(...);
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        // A namespaced function_exists() may call the name it is given, and
+        // whether one exists is only known once every function is collected.
+        yield 'unqualified function_exists() invoked and piped in a namespace' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                function_exists(?)('App\helper');
+                'App\helper' |> function_exists(...);
+                PHP,
+            ['?App\function_exists', '@App\helper'],
+            [],
+        ];
+
+        yield 'shadowing namespaced function_exists() invoked' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                function function_exists(string $name): void
+                {
+                    $name();
+                }
+
+                function_exists(?)('App\helper');
+                PHP,
+            ['?App\function_exists', '@App\helper'],
+            [],
+        ];
+
+        yield 'imported function_exists() invoked and piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                use function function_exists;
+
+                function_exists(?)('App\helper');
+                'App\helper' |> function_exists(...);
+                PHP,
+            ['!function_exists'],
+            [],
+        ];
+
+        yield 'function_exists() invoked and piped inside a class method' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                final class Caller
+                {
+                    public function run(): void
+                    {
+                        \function_exists(?)('App\helper');
+                        'App\helper' |> \function_exists(...);
+                    }
+                }
+                PHP,
+            [],
+            [],
+        ];
+
+        yield 'function_exists() invoked and piped inside a function' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                function run(): void
+                {
+                    \function_exists(...)('App\helper');
+                    (__NAMESPACE__ . '\helper') |> \function_exists(?);
+                }
+                PHP,
+            [],
+            [],
+        ];
+
+        // Any other callee leaves the name a reference.
+        yield 'other function placeholder invoked' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \is_callable(?)('App\helper');
+                PHP,
+            ['!is_callable', '@App\helper'],
+            [],
+        ];
+
+        yield 'other function placeholder piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                'App\helper' |> \is_callable(?);
+                PHP,
+            ['@App\helper', '!is_callable'],
+            [],
+        ];
+
+        yield 'namespaced function_exists() invoked and piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \Other\function_exists(?)('App\helper');
+                'App\helper' |> \Other\function_exists(...);
+                PHP,
+            ['!Other\function_exists', '@App\helper'],
+            [],
+        ];
+
+        yield 'relative function_exists() invoked and piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                namespace\function_exists(?)('App\helper');
+                'App\helper' |> namespace\function_exists(...);
+                PHP,
+            ['!App\function_exists', '@App\helper'],
+            [],
+        ];
+
+        yield 'unrelated function aliased as function_exists' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                use function Other\helper as function_exists;
+
+                function_exists(?)('App\helper');
+                'App\helper' |> function_exists(...);
+                PHP,
+            ['!Other\helper', '@App\helper'],
+            [],
+        ];
+
+        yield 'unrelated group-imported function_exists()' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                use function Other\{function_exists};
+
+                function_exists(?)('App\helper');
+                'App\helper' |> function_exists(...);
+                PHP,
+            ['!Other\function_exists', '@App\helper'],
+            [],
+        ];
+
+        // The name is already bound, so the invoked or piped value is not it.
+        yield 'function_exists() with its name bound invoked and piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists('App\bound', ?)('App\helper');
+                'App\helper' |> \function_exists('App\bound', ...);
+                PHP,
+            ['!function_exists', '@App\helper'],
+            [],
+        ];
+
+        yield 'function_exists() result invoked' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists()('App\helper');
+                PHP,
+            ['!function_exists', '@App\helper'],
+            [],
+        ];
+
+        yield 'non-call pipe target' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                'App\helper' |> $callback;
+                PHP,
+            ['@App\helper'],
+            [],
+        ];
+
+        yield 'bound string argument piped' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                'App\helper' |> foo('App\Value', ?);
+                PHP,
+            ['@App\helper', '?App\foo', '@App\Value'],
+            [],
+        ];
+
+        // A probe does not hide a reference to the same name elsewhere.
+        yield 'probed name referenced elsewhere' => [
+            <<<'PHP'
+                <?php
+                namespace App;
+
+                \function_exists(?)('App\helper');
+                'App\helper' |> \function_exists(...);
+                foo('App\helper');
+                PHP,
+            ['!function_exists', '?App\foo', '@App\helper'],
+            [],
+        ];
+
         yield 'define() placeholder' => [
             <<<'PHP'
                 <?php
@@ -1262,7 +1577,7 @@ PHP;
 
                 define('KEY', ?);
                 PHP,
-            ['?App\define', 'KEY', '!KEY'],
+            ['?App\define', '@KEY'],
             [],
         ];
     }
@@ -1289,6 +1604,31 @@ PHP;
         );
     }
 
+    public function testOpenFunctionExistsCheckCollectsNoFileReferencesWhenTheyAreSkipped(): void
+    {
+        $analysisNodeCollector = $this->makeCollector(<<<'PHP'
+            <?php
+
+            namespace App;
+
+            final class Caller
+            {
+                public function run(): void
+                {
+                    \function_exists(?)('App\helper');
+                    'App\helper' |> \function_exists(...);
+                    'App\helper' |> \is_callable(?);
+                }
+            }
+            PHP, withFileReferences: false);
+
+        $this->assertSame([], $analysisNodeCollector->getFileReferences());
+        $this->assertSame(
+            ['function_exists', 'is_callable'],
+            $analysisNodeCollector->getClassNodes()[0]->functionCalls
+        );
+    }
+
     public function testRecordsPartialFunctionApplicationAsFunctionCallOfItsScope(): void
     {
         $analysisNodeCollector = $this->makeCollector(<<<'PHP'
@@ -1301,7 +1641,7 @@ PHP;
                 public function run(): void
                 {
                     helper(?);
-                    \Other\qualified('value', ?, 123);
+                    \Other\qualified('value', ?, 1234);
                     \strlen(string: ?);
                 }
             }
@@ -1314,7 +1654,7 @@ PHP;
             ['?App\helper', 'Other\qualified', 'strlen'],
             $analysisNodeCollector->getClassNodes()[0]->functionCalls
         );
-        $this->assertSame([[10, '123', 123]], $analysisNodeCollector->getNumericLiterals());
+        $this->assertSame([[10, '1234', 1234]], $analysisNodeCollector->getLargeNumericLiterals());
     }
 
     public function testCollectsTopLevelUnqualifiedFunctionCallAsFallbackMarker(): void
@@ -1487,7 +1827,7 @@ PHP);
 
     public function testFunctionCallResolutionDoesNotLeakBetweenFiles(): void
     {
-        $analysisNodeCollector = new AnalysisNodeCollector(new NamespaceLayerResolver([], self::BASE_PATH));
+        $analysisNodeCollector = new AnalysisNodeCollector(new PathLayerResolver([], self::BASE_PATH));
         $parser                = (new ParserFactory())->createForNewestSupportedVersion();
         $nodeTraverser         = new NodeTraverser(new NameResolver(), $analysisNodeCollector);
 
@@ -2631,9 +2971,9 @@ PHP;
 
     public function testAnonymousClassParenthesesAreUnknownWithoutTokens(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
-        $parser                 = (new ParserFactory())->createForNewestSupportedVersion();
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
+        $parser                = (new ParserFactory())->createForNewestSupportedVersion();
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Foo.php');
         (new NodeTraverser(new NameResolver(), $analysisNodeCollector))
@@ -2824,12 +3164,12 @@ PHP;
             namespace App;
             use Vendor\Imported;
             #[Marker()]
-            function helper(): void { TRUE; 42; }
+            function helper(): void { TRUE; 4200; }
             new Created();
             PHP);
 
         $this->assertSame([[5, 'TRUE']], $collector->getNonCanonicalKeywordConstants());
-        $this->assertSame([[5, '42', 42]], $collector->getNumericLiterals());
+        $this->assertSame([[5, '4200', 4200]], $collector->getLargeNumericLiterals());
         $this->assertSame([[4, 'App\Marker']], $collector->getAttributesWithEmptyParentheses());
         $this->assertSame(['app\helper' => true], $collector->getFileFunctions());
         $references     = $collector->getFileReferences();
@@ -2842,7 +3182,7 @@ PHP;
         $traverser->traverse([]);
 
         $this->assertSame([], $collector->getNonCanonicalKeywordConstants());
-        $this->assertSame([], $collector->getNumericLiterals());
+        $this->assertSame([], $collector->getLargeNumericLiterals());
         $this->assertSame([], $collector->getAttributesWithEmptyParentheses());
         $this->assertSame([], $collector->getFileFunctions());
         $this->assertSame($references, $collector->getFileReferences());
@@ -3112,9 +3452,9 @@ PHP;
      */
     public function testCollectsEachClassMethodOnce(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
-        $class                  = new Class_('Foo', [
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
+        $class                 = new Class_('Foo', [
             'stmts' => [new ClassMethod('__construct'), new ClassMethod('bar')],
         ]);
 
@@ -4577,9 +4917,9 @@ PHP;
 
     public function testIgnoresClassMethodNodesOutsideTrackedClassLike(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver);
-        $classMethod            = new ClassMethod('orphan');
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver);
+        $classMethod           = new ClassMethod('orphan');
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Foo.php');
 
@@ -4591,10 +4931,10 @@ PHP;
 
     public function testIgnoresMemberNodesOutsideTrackedClassLike(): void
     {
-        $namespaceLayerResolver = new NamespaceLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
-        $analysisNodeCollector  = new AnalysisNodeCollector($namespaceLayerResolver, withSignatures: true);
-        $property               = new Property(Modifiers::PUBLIC, [new PropertyItem('orphan')]);
-        $enumCase               = new EnumCase('Orphan');
+        $pathLayerResolver     = new PathLayerResolver(['Domain' => 'src/Domain/'], self::BASE_PATH);
+        $analysisNodeCollector = new AnalysisNodeCollector($pathLayerResolver, withSignatures: true);
+        $property              = new Property(Modifiers::PUBLIC, [new PropertyItem('orphan')]);
+        $enumCase              = new EnumCase('Orphan');
 
         $analysisNodeCollector->setCurrentFile('/fake/path/Foo.php');
 

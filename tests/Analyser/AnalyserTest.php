@@ -2694,7 +2694,7 @@ final class AnalyserTest extends TestCase
             public function evaluate(
                 ClassNode|FunctionNode|AnonymousClassNode|AnonymousFunctionNode $node
             ): ?RuleViolation {
-                $this->calls[] = array_values($node->functionCalls);
+                $this->calls[] = $node->functionCalls;
 
                 return null;
             }
@@ -5477,6 +5477,67 @@ PHP;
         $this->assertTrue($progress->finished);
     }
 
+    public function testOverlappingLayersPreserveFirstSeenOrderAcrossCollections(): void
+    {
+        $basePath = $this->makeTempProject([
+            'composer.json'             => '{"autoload":{"psr-4":{"App\\\\":"src/"}}}',
+            'src/Foo/Nested/Deep/A.php' => '<?php',
+            'src/Foo/B.php'             => '<?php',
+            'src/FooBar/C.php'          => '<?php',
+            'src/D.php'                 => '<?php',
+            'src/Ignored/E.php'         => '<?php',
+            'src/Foo/Generated/F.php'   => '<?php',
+        ]);
+        mkdir($basePath . '/src/Empty');
+
+        $root         = Path::normalise($basePath, canonicalise: true);
+        $analyser     = new Analyser($basePath);
+        $architecture = Architecture::define()
+            ->layer('Deep', 'src/Foo/Nested/Deep/')
+            ->layer('Shared', ['src/FooBar', 'src/Foo/Nested', 'src/Foo'])
+            ->layer('Alias', $root . '/src/Foo/')
+            ->skip(['src/*/Generated', 'src/Ignored']);
+
+        $expected = [
+            $root . '/src/Foo/Nested/Deep/A.php',
+            $root . '/src/FooBar/C.php',
+            $root . '/src/Foo/B.php',
+            $root . '/src/D.php',
+        ];
+        // Composer supplies the parent after the specific layers.
+        $this->assertSame(
+            [$expected, $expected],
+            [$analyser->filesForAnalysis($architecture), $analyser->filesForAnalysis($architecture)]
+        );
+
+        $architecture->layer('Source', ['src/', 'src/Empty', 'src/', 'missing']);
+        $this->assertSame($expected, $analyser->filesForAnalysis($architecture));
+
+        unlink($root . '/src/D.php');
+        file_put_contents($root . '/src/Empty/New.php', '<?php');
+        $expected[3] = $root . '/src/Empty/New.php';
+        $this->assertSame($expected, $analyser->filesForAnalysis($architecture));
+    }
+
+    public function testExplicitOverlappingPathsKeepFilesInPlaceAndOverrideLayers(): void
+    {
+        $basePath     = $this->makeTempProject([
+            'composer.json'       => '{}',
+            'src/Foo/A.php'       => '<?php',
+            'src/Foo/Child/B.php' => '<?php',
+            'other/C.php'         => '<?php',
+        ]);
+        $root         = Path::normalise($basePath, canonicalise: true);
+        $analyser     = new Analyser($basePath);
+        $architecture = Architecture::define()->layer('Source', 'other/');
+        $paths        = ['src/Foo/A.php', 'composer.json', 'src', 'src/Foo', 'src/Foo/Child/', $root . '/src'];
+
+        $this->assertSame(
+            [$root . '/src/Foo/A.php', $root . '/composer.json', $root . '/src/Foo/Child/B.php'],
+            $analyser->filesForAnalysis($architecture, $paths)
+        );
+    }
+
     public function testFilesForAnalysisIgnoresDirectorySymlinks(): void
     {
         $basePath = $this->makeTempProject([
@@ -5484,6 +5545,7 @@ PHP;
             'src/Docs/read.md' => '# ignored',
         ]);
         mkdir($basePath . '/LinkedDirectory');
+        file_put_contents($basePath . '/LinkedDirectory/Bar.php', '<?php');
         symlink($basePath . '/LinkedDirectory', $basePath . '/src/LinkedDirectory');
 
         $architecture = Architecture::define()
@@ -5493,6 +5555,12 @@ PHP;
 
         $this->assertCount(1, $files);
         $this->assertStringEndsWith('/src/Foo.php', $this->normalisePath($files[0]));
+
+        // The parent prunes the link. An explicit path through it must still be scanned.
+        $this->assertSame(
+            [$files[0], Path::normalise($basePath . '/LinkedDirectory/Bar.php', canonicalise: true)],
+            (new Analyser($basePath))->filesForAnalysis($architecture, ['src', 'src/LinkedDirectory'])
+        );
     }
 
     public function testFilesForAnalysisWithAbsoluteScanPath(): void
@@ -6927,6 +6995,193 @@ PHP;
         $ruleViolationCollection = (new Analyser($basePath))->analyse($architecture, ['src/']);
 
         $this->assertFalse($ruleViolationCollection->hasViolations());
+    }
+
+    public function testAnalyserRulesetChecksNamedFunction(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/Domain/functions.php' => <<<'PHP'
+                <?php
+
+                namespace App\Domain;
+
+                use App\Infrastructure\Mailer;
+
+                use function App\Infrastructure\send_mail;
+
+                use const App\Infrastructure\LIMIT;
+
+                function send_invoice(): void
+                {
+                    new Mailer();
+                    send_mail();
+                    echo LIMIT;
+
+                    $build = static fn () => new \App\Infrastructure\Template();
+                    new \App\Domain\Invoice();
+                    new \DateTimeImmutable();
+                }
+
+                function total(): int
+                {
+                    return 0;
+                }
+                PHP,
+            // not in a layer the ruleset restricts
+            'src/Infrastructure/functions.php' => <<<'PHP'
+                <?php
+
+                namespace App\Infrastructure;
+
+                function send_mail(): void
+                {
+                    \App\Domain\total();
+                }
+                PHP,
+        ]);
+
+        $architecture = Architecture::define()
+            ->layerPattern('Domain', '/^App\\\\Domain\\\\.*$/')
+            ->layerPattern('Infrastructure', '/^App\\\\Infrastructure\\\\.*$/')
+            ->ruleset(['Domain' => []]);
+
+        foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
+            $violations = (new Analyser($basePath))
+                ->analyse($architecture, ['src/'], null, $analyserOptions)
+                ->forRule('ruleset.Domain');
+            $messages   = [];
+
+            foreach ($violations as $violation) {
+                $messages[] = $violation->message;
+
+                $this->assertSame('App\Domain\send_invoice', $violation->functionName);
+                $this->assertSame('App\Domain\send_invoice', $violation->className);
+                $this->assertSame('Domain', $violation->layer);
+                $this->assertSame(11, $violation->line);
+            }
+
+            $this->assertSame(
+                [
+                    'Function [App\Domain\send_invoice()] in layer [Domain] must not depend on '
+                    . '[App\Infrastructure\Mailer] which belongs to layer [Infrastructure]',
+                    'Function [App\Domain\send_invoice()] in layer [Domain] must not depend on '
+                    . '[App\Infrastructure\send_mail] which belongs to layer [Infrastructure]',
+                    'Function [App\Domain\send_invoice()] in layer [Domain] must not depend on '
+                    . '[App\Infrastructure\LIMIT] which belongs to layer [Infrastructure]',
+                    'Function [App\Domain\send_invoice()] in layer [Domain] must not depend on '
+                    . '[App\Infrastructure\Template] which belongs to layer [Infrastructure]',
+                ],
+                $messages
+            );
+        }
+    }
+
+    public function testAnalyserRulesetTellsAConstantFromAClassOfTheSameNameInANamedFunction(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/Lib/LIMIT.php'     => <<<'PHP'
+                <?php
+
+                namespace Lib;
+
+                class LIMIT
+                {
+                }
+
+                const LIMIT = 100;
+                PHP,
+            'src/App/functions.php' => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                // The constant is in no path-based layer; the class is.
+                function calculate(): int
+                {
+                    return \Lib\LIMIT;
+                }
+
+                // Used as a class in a closure of the function: the name is the class.
+                function build(): int
+                {
+                    $build = static fn (): object => new \Lib\LIMIT();
+
+                    return \Lib\LIMIT;
+                }
+                PHP,
+        ]);
+
+        $architecture = Architecture::define()
+            ->layer('App', 'src/App/')
+            ->layer('Lib', 'src/Lib/')
+            ->ruleset(['App' => []]);
+
+        $both = Architecture::define()
+            ->layer('App', 'src/App/')
+            ->layer('Lib', 'src/Lib/')
+            ->ruleset(['App' => ['Lib'], 'Lib' => ['App']])
+            ->forbidCircularDependencies();
+
+        foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
+            $messages = [];
+
+            foreach ([$architecture, $both] as $configured) {
+                $violations = (new Analyser($basePath))->analyse($configured, ['src/'], null, $analyserOptions);
+
+                foreach ($violations as $violation) {
+                    $messages[] = $violation->message;
+                }
+            }
+
+            // No circle either: Lib does not use App, and calculate() does not use the class.
+            $this->assertSame(
+                ['Function [App\build()] in layer [App] must not depend on [Lib\LIMIT] which belongs to layer [Lib]'],
+                $messages
+            );
+        }
+    }
+
+    public function testAnalyserRulesetSkipFunctionViolationSuppressesViolation(): void
+    {
+        $basePath = $this->makeTempProject([
+            'src/HTTP/functions.php' => <<<'PHP'
+                <?php
+
+                namespace App\HTTP;
+
+                use App\Database\QueryBuilder;
+
+                function request(QueryBuilder $db): void
+                {
+                    \App\Database\connect();
+                }
+
+                function response(QueryBuilder $db): void
+                {
+                }
+                PHP,
+        ]);
+
+        $architecture = Architecture::define()
+            ->layerPattern('HTTP', '/^App\\\\HTTP\\\\.*$/')
+            ->layerPattern('Database', '/^App\\\\Database\\\\.*$/')
+            ->ruleset(['HTTP' => []])
+            ->skipFunctionViolation('App\\HTTP\\request', ['App\\Database\\QueryBuilder', 'App\\Database\\connect']);
+
+        $messages = [];
+
+        foreach ((new Analyser($basePath))->analyse($architecture, ['src/']) as $violation) {
+            $messages[] = $violation->message;
+        }
+
+        // only the listed function is skipped
+        $this->assertSame(
+            [
+                'Function [App\HTTP\response()] in layer [HTTP] must not depend on '
+                . '[App\Database\QueryBuilder] which belongs to layer [Database]',
+            ],
+            $messages
+        );
     }
 
     public function testAnalyserRulesetChecksSharedDependencyPerLayerAndReportsEveryClass(): void

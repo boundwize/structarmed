@@ -19,10 +19,10 @@ final class FileAnalysisTest extends TestCase
      * The worker payload carries one file analysis per file, so it must survive
      * serialize() and come back with every numeric literal tuple as it was.
      *
-     * @param list<array{int, string, int|float}> $numericLiterals
+     * @param list<array{int, string, int|float}> $largeNumericLiterals
      */
-    #[DataProvider('numericLiterals')]
-    public function testSurvivesSerializeRoundTrip(array $numericLiterals): void
+    #[DataProvider('largeNumericLiterals')]
+    public function testSurvivesSerializeRoundTrip(array $largeNumericLiterals): void
     {
         $fileAnalysis = new FileAnalysis(
             file: '/src/Foo.php',
@@ -34,7 +34,7 @@ final class FileAnalysisTest extends TestCase
             hasSideEffects: true,
             sideEffectLine: 9,
             nonCanonicalKeywordConstants: [[9, 'TRUE']],
-            numericLiterals: $numericLiterals,
+            largeNumericLiterals: $largeNumericLiterals,
             attributesWithEmptyParentheses: [[13, 'Acme\Marker']],
         );
 
@@ -42,18 +42,18 @@ final class FileAnalysisTest extends TestCase
 
         $this->assertInstanceOf(FileAnalysis::class, $copy);
         $this->assertEquals($fileAnalysis, $copy);
-        $this->assertSame($numericLiterals, $copy->numericLiterals);
+        $this->assertSame($largeNumericLiterals, $copy->largeNumericLiterals);
     }
 
     /** @return iterable<string, array{list<array{int, string, int|float}>}> */
-    public static function numericLiterals(): iterable
+    public static function largeNumericLiterals(): iterable
     {
         yield 'none' => [[]];
         yield 'one' => [[[11, '1000000', 1_000_000]]];
-        yield 'integers and floats' => [[[11, '1_000', 1000], [11, '0x1F', 31], [14, '1.50', 1.5]]];
+        yield 'integers and floats' => [[[11, '1_000', 1000], [11, '0x1F40', 8000], [14, '1500.50', 1500.5]]];
     }
 
-    public function testSerializesNumericLiteralsAsOneListPerTuplePosition(): void
+    public function testSerializesLargeNumericLiteralsAsOneListPerTuplePosition(): void
     {
         $fileAnalysis = new FileAnalysis(
             file: '/src/Foo.php',
@@ -64,16 +64,16 @@ final class FileAnalysisTest extends TestCase
             declaresSymbols: true,
             hasSideEffects: false,
             sideEffectLine: 1,
-            numericLiterals: [[11, '1_000', 1000], [14, '1.50', 1.5]],
+            largeNumericLiterals: [[11, '1_000', 1000], [14, '1500.50', 1500.5]],
         );
 
         $this->assertSame(
-            [[11, 14], ['1_000', '1.50'], [1000, 1.5]],
-            $fileAnalysis->__serialize()['numericLiterals'],
+            [[11, 14], ['1_000', '1500.50'], [1000, 1500.5]],
+            $fileAnalysis->__serialize()['largeNumericLiterals'],
         );
     }
 
-    public function testSerializesNoNumericLiteralsAsAnEmptyList(): void
+    public function testSerializesNoLargeNumericLiteralsAsAnEmptyList(): void
     {
         $fileAnalysis = new FileAnalysis(
             file: '/src/Foo.php',
@@ -86,6 +86,6 @@ final class FileAnalysisTest extends TestCase
             sideEffectLine: 1,
         );
 
-        $this->assertSame([], $fileAnalysis->__serialize()['numericLiterals']);
+        $this->assertSame([], $fileAnalysis->__serialize()['largeNumericLiterals']);
     }
 }

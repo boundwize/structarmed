@@ -95,4 +95,12 @@ final class AnonymousClassNodeTest extends TestCase
         $this->assertFalse($anonymousClassNode->accessesSuperglobals());
         $this->assertFalse($anonymousClassNode->usesLanguageConstruct('exit'));
     }
+
+    public function testLayerNamedZeroIsKeptAsTheOnlyLayer(): void
+    {
+        $anonymousClassNode = new AnonymousClassNode(file: '/src/helpers.php', line: 3, extends: null, layer: '0');
+
+        $this->assertSame(['0'], $anonymousClassNode->layers);
+        $this->assertTrue($anonymousClassNode->isInLayer('0'));
+    }
 }

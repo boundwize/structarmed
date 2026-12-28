@@ -26,7 +26,7 @@ final class ConfigLoader
         $config = require $configPath;
 
         if ($config instanceof Architecture) {
-            return $config;
+            return self::validated($config, $configPath);
         }
 
         // a config file written for Architecture::import() returns a callable,
@@ -35,7 +35,7 @@ final class ConfigLoader
             $architecture = Architecture::define();
             $config($architecture);
 
-            return $architecture;
+            return self::validated($architecture, $configPath);
         }
 
         throw new RuntimeException(sprintf(
@@ -43,6 +43,24 @@ final class ConfigLoader
             $configPath,
             Architecture::class
         ));
+    }
+
+    /**
+     * Checked once the whole config is applied, as its calls come in any
+     * order and from imported files.
+     */
+    private static function validated(Architecture $architecture, string $configPath): Architecture
+    {
+        // Without this, the check would report nothing and look like a pass.
+        if ($architecture->isForbidCircularDependencies() && $architecture->getRuleset() === []) {
+            throw new RuntimeException(sprintf(
+                'StructArmed config file [%s] calls forbidCircularDependencies() without a ruleset. '
+                . 'Define the allowed layer dependencies with ruleset() first.',
+                $configPath
+            ));
+        }
+
+        return $architecture;
     }
 
     /**

@@ -21,7 +21,7 @@ use function strcasecmp;
  * @see Analyser\AnonymousClassNode
  *
  * @property-read string|null $extends          Parent class name, null when none
- * @property-read string[]    $implements       Interface names implemented directly
+ * @property-read list<string>    $implements       Interface names implemented directly
  * @property list<string>     $parentClasses    Direct and transitive parent class names
  * @property list<string>     $parentInterfaces Direct and transitive implemented or extended interface names
  */

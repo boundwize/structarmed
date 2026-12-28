@@ -79,7 +79,7 @@ final class MustImplementInterfaceRuleTest extends TestCase
     }
 
     /**
-     * @param string[] $implements
+     * @param list<string> $implements
      */
     private function makeNode(
         array $implements,

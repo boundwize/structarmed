@@ -27,6 +27,14 @@ final class NamespaceAnalysis
      */
     public array $classAliases = [];
 
+    /**
+     * The function imports by their lowercase alias, which decides what an
+     * unqualified function name refers to before the NameResolver reaches it.
+     *
+     * @var array<string, string>
+     */
+    public array $functionAliases = [];
+
     public function __construct(
         /** The value of __NAMESPACE__; empty in the global namespace. */
         public readonly string $name = '',

@@ -39,6 +39,34 @@ final class ConfigLoaderTest extends TestCase
         $this->assertSame(['Domain' => 'src/Domain/'], $architecture->getLayers());
     }
 
+    public function testLoadThrowsWhenCircularDependenciesAreForbiddenWithoutRuleset(): void
+    {
+        $withRuleset = $this->writeTempConfig(
+            'return ' . Architecture::class . "::define()->forbidCircularDependencies()->ruleset(['Domain' => []]);"
+        );
+        $allowed     = $this->writeTempConfig(
+            'return ' . Architecture::class . '::define()->forbidCircularDependencies()->allowCircularDependencies();'
+        );
+
+        $this->assertTrue(ConfigLoader::load($withRuleset)->isForbidCircularDependencies());
+        $this->assertFalse(ConfigLoader::load($allowed)->isForbidCircularDependencies());
+
+        // A callable config is checked the same way.
+        $path = $this->writeTempConfig(<<<'PHP'
+        return static function (\Boundwize\StructArmed\Architecture $architecture): void {
+            $architecture->ruleset([])->forbidCircularDependencies();
+        };
+        PHP);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage(
+            'StructArmed config file [' . $path . '] calls forbidCircularDependencies() without a ruleset. '
+            . 'Define the allowed layer dependencies with ruleset() first.'
+        );
+
+        ConfigLoader::load($path);
+    }
+
     public function testLoadThrowsWhenConfigReturnsWrongType(): void
     {
         $path = $this->writeTempConfig('return [];');

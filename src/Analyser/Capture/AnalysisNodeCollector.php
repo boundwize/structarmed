@@ -16,6 +16,7 @@ use Boundwize\StructArmed\Analyser\ClassNode;
 use Boundwize\StructArmed\Analyser\ClassSignature;
 use Boundwize\StructArmed\Analyser\ConstantNode;
 use Boundwize\StructArmed\Analyser\EnumCaseNode;
+use Boundwize\StructArmed\Analyser\FileAnalysis;
 use Boundwize\StructArmed\Analyser\FunctionNode;
 use Boundwize\StructArmed\Analyser\MethodNode;
 use Boundwize\StructArmed\Analyser\PhpDoc\SimplePhpDocParser;
@@ -360,6 +361,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             ConstFetch::class     => true,
             Variable::class       => true,
             FuncCall::class       => true,
+            Pipe::class           => true,
             Exit_::class          => true,
             ShellExec::class      => true,
             Include_::class       => true,
@@ -448,6 +450,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     /** Resolved function references cannot collide with class-like names. */
     private const FUNCTION_REFERENCE_PREFIX = '!';
 
+    /** A name in a string can refer to both a class-like and a callable function. */
+    private const STRING_REFERENCE_PREFIX = '@';
+
     /** @var array<string, list<string>> */
     private array $fileInstantiations = [];
 
@@ -493,7 +498,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     /**
      * @param bool $withFileAnalysis Whether to record the facts only file-analysis
      *                               rules read ({@see getNonCanonicalKeywordConstants()},
-     *                               {@see getNumericLiterals()},
+     *                               {@see getLargeNumericLiterals()},
      *                               {@see getAttributesWithEmptyParentheses()}); an
      *                               architecture-only run never reads them
      * @param bool $withFileReferences Whether to collect the per-file references and
@@ -600,9 +605,9 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * References to class-likes made outside any class-like scope, per file —
-     * procedural functions and top-level statements. Function references use
-     * resolved or fallback markers so they cannot keep class-likes alive.
+     * Plain names refer to class-likes. Resolved and fallback function
+     * references carry their own markers. A name in a string has one
+     * marker shared by both usage checks.
      *
      * @return array<string, list<string>>
      */
@@ -623,14 +628,14 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * Numeric literals of the file traversed last, as [line, spelling as
-     * written, evaluated value].
+     * Numeric literals of at least {@see FileAnalysis::LARGE_NUMERIC_LITERAL_MINIMUM}
+     * of the file traversed last, as [line, spelling as written, evaluated value].
      *
      * @return list<array{int, string, int|float}>
      */
-    public function getNumericLiterals(): array
+    public function getLargeNumericLiterals(): array
     {
-        return $this->fileSyntaxAnalysis->numericLiterals;
+        return $this->fileSyntaxAnalysis->largeNumericLiterals;
     }
 
     /**
@@ -727,12 +732,22 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             : null;
     }
 
+    public static function parseClassReference(string $reference): ?string
+    {
+        return match ($reference[0] ?? '') {
+            self::STRING_REFERENCE_PREFIX => substr($reference, 1),
+            self::FUNCTION_REFERENCE_PREFIX, self::FUNCTION_FALLBACK_MARKER_PREFIX => null,
+            default => $reference,
+        };
+    }
+
     /** The resolved function name carried by a file reference, or null. */
     public static function parseFunctionReference(string $reference): ?string
     {
-        return str_starts_with($reference, self::FUNCTION_REFERENCE_PREFIX)
-            ? substr($reference, strlen(self::FUNCTION_REFERENCE_PREFIX))
-            : null;
+        return match ($reference[0] ?? '') {
+            self::FUNCTION_REFERENCE_PREFIX, self::STRING_REFERENCE_PREFIX => substr($reference, 1),
+            default => null,
+        };
     }
 
     public function enterNode(Node $node): ?int
@@ -804,6 +819,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                         if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
                             $this->namespaceAnalysis->classAliases[$use->getAlias()->toLowerString()] = $name;
                         }
+                    } elseif ($node->type === Use_::TYPE_FUNCTION) {
+                        $this->namespaceAnalysis->functionAliases[$use->getAlias()->toLowerString()] = $name;
                     }
                 }
 
@@ -828,6 +845,8 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                         if ($this->simplePhpDocParser instanceof SimplePhpDocParser) {
                             $this->namespaceAnalysis->classAliases[$use->getAlias()->toLowerString()] = $name;
                         }
+                    } elseif ($type === Use_::TYPE_FUNCTION) {
+                        $this->namespaceAnalysis->functionAliases[$use->getAlias()->toLowerString()] = $name;
                     }
                 }
 
@@ -925,18 +944,20 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
 
             // A partially applied Closure::bind() binds the anonymous function
             // that fills its placeholder: `Closure::bind(?, $object)(fn () => 42)`
-            // or `(fn () => 42) |> Closure::bind(?, $object)`. Left after the
-            // NameResolver has resolved the class name of the static call.
+            // or `(fn () => 42) |> Closure::bind(?, $object)`. The partial
+            // application may itself be partially applied, which nests the
+            // invocations: `Closure::bind(?, ?)(?, $object)(fn () => 42)`. Left
+            // after the NameResolver has resolved the class name of the static call.
             if ($node instanceof FuncCall) {
-                if ($node->name instanceof StaticCall) {
-                    $this->collectObjectBindingRequirement($node);
+                if ($node->name instanceof StaticCall || $node->name instanceof FuncCall) {
+                    $this->collectPartialObjectBindingRequirement($node);
                 }
 
                 return null;
             }
 
             if ($node instanceof Pipe) {
-                $this->collectObjectBindingRequirement($node);
+                $this->collectPartialObjectBindingRequirement($node);
 
                 return null;
             }
@@ -1364,25 +1385,41 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $this->fileFunctionLikeAnalyses[]   = $functionLikeAnalysis;
     }
 
-    private function collectObjectBindingRequirement(
-        StaticCall|MethodCall|NullsafeMethodCall|FuncCall|Pipe $call
-    ): void {
-        $anonymousFunction = match (true) {
-            $call instanceof StaticCall => ObjectBoundAnonymousFunction::fromStaticCall($call),
-            $call instanceof FuncCall   => ObjectBoundAnonymousFunction::fromFuncCall($call),
-            $call instanceof Pipe       => ObjectBoundAnonymousFunction::fromPipe($call),
-            default                     => ObjectBoundAnonymousFunction::fromMethodCall($call),
-        };
+    private function collectObjectBindingRequirement(StaticCall|MethodCall|NullsafeMethodCall $call): void
+    {
+        $anonymousFunction = $call instanceof StaticCall
+            ? ObjectBoundAnonymousFunction::fromStaticCall($call)
+            : ObjectBoundAnonymousFunction::fromMethodCall($call);
 
-        if (! $anonymousFunction instanceof Closure && ! $anonymousFunction instanceof ArrowFunction) {
-            return;
+        if ($anonymousFunction instanceof Closure || $anonymousFunction instanceof ArrowFunction) {
+            $this->setRequiresObjectBinding($anonymousFunction, true);
         }
+    }
 
+    /**
+     * Calls are left innermost first, so the verdict of an outer call lands
+     * last and replaces the one of the partial application it invokes:
+     * `Closure::bind(?, ?)(fn () => 42, ?)` awaits its object, and the
+     * `(null)` invoking it settles that there is none.
+     */
+    private function collectPartialObjectBindingRequirement(FuncCall|Pipe $call): void
+    {
+        $binding = ObjectBoundAnonymousFunction::fromPartialApplication($call);
+
+        if ($binding !== null) {
+            $this->setRequiresObjectBinding(...$binding);
+        }
+    }
+
+    private function setRequiresObjectBinding(
+        Closure|ArrowFunction $anonymousFunction,
+        bool $requiresObjectBinding
+    ): void {
         for ($index = count($this->fileFunctionLikeAnalyses) - 1; $index >= 0; $index--) {
             $functionLikeAnalysis = $this->fileFunctionLikeAnalyses[$index];
 
             if ($functionLikeAnalysis->functionLike === $anonymousFunction) {
-                $functionLikeAnalysis->requiresObjectBinding = true;
+                $functionLikeAnalysis->requiresObjectBinding = $requiresObjectBinding;
 
                 return;
             }
@@ -1611,6 +1648,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         array_push($parent->functionCallNames, ...$functionLikeAnalysis->functionCallNames);
 
         $parent->dependencies       += $functionLikeAnalysis->dependencies;
+        $parent->classDependencies  += $functionLikeAnalysis->classDependencies;
         $parent->superglobals       += $functionLikeAnalysis->superglobals;
         $parent->languageConstructs += $functionLikeAnalysis->languageConstructs;
 
@@ -1626,6 +1664,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 return;
             }
 
+            if ($node->value < FileAnalysis::LARGE_NUMERIC_LITERAL_MINIMUM) {
+                return;
+            }
+
             $rawValue = $node->getAttribute('rawValue');
 
             // Parser-created scalar nodes always carry rawValue. Programmatic
@@ -1634,7 +1676,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 is_string($rawValue)
                 && ($node instanceof Int_ || is_finite($node->value))
             ) {
-                $this->fileSyntaxAnalysis->numericLiterals[] = [$node->getStartLine(), $rawValue, $node->value];
+                $this->fileSyntaxAnalysis->largeNumericLiterals[] = [$node->getStartLine(), $rawValue, $node->value];
             }
 
             return;
@@ -1731,6 +1773,12 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $name = $node->name;
 
             if (! $name instanceof Name) {
+                // An immediately invoked `function_exists(?)('name')` or
+                // `function_exists(...)('name')` still only probes its name.
+                if ($this->withFileReferences && $this->isOpenFunctionExistsCheck($name)) {
+                    $node->getArg('function', 0)?->value->setAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE, true);
+                }
+
                 return;
             }
 
@@ -1782,6 +1830,17 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 $this->addLanguageConstruct($functionName);
             } else {
                 $this->addFunctionCallName($name);
+            }
+
+            return;
+        }
+
+        // Entered before its operands, so the name piped into
+        // `function_exists(?)` or `function_exists(...)` is marked as a probe
+        // before the String_ and Concat branches see it.
+        if ($node instanceof Pipe) {
+            if ($this->withFileReferences && $this->isOpenFunctionExistsCheck($node->right)) {
+                $node->left->setAttribute(self::FUNCTION_EXISTS_CHECK_ATTRIBUTE, true);
             }
 
             return;
@@ -2267,8 +2326,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             preg_match(self::CLASS_LIKE_STRING_PATTERN, $value) === 1
             && ! isset(self::KEYWORD_CONSTANTS[strtolower($value)])
         ) {
-            $this->fileReferenceAnalysis->references[$value]                                   = true;
-            $this->fileReferenceAnalysis->references[self::FUNCTION_REFERENCE_PREFIX . $value] = true;
+            $this->fileReferenceAnalysis->references[self::STRING_REFERENCE_PREFIX . $value] = true;
         }
     }
 
@@ -2331,7 +2389,13 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         $activeFunctionLikeCount = count($this->activeFunctionLikeAnalyses);
 
         if ($activeFunctionLikeCount > 0) {
-            $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1]->dependencies[$dependency] ??= true;
+            $activeFunctionLikeAnalysis = $this->activeFunctionLikeAnalyses[$activeFunctionLikeCount - 1];
+
+            $activeFunctionLikeAnalysis->dependencies[$dependency] ??= true;
+
+            if ($isClassName) {
+                $activeFunctionLikeAnalysis->classDependencies[$dependency] ??= true;
+            }
         }
     }
 
@@ -2545,6 +2609,17 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
             $functionName     = $functionLikeAnalysis->enclosingFunctionName;
             [$layer, $layers] = $this->resolveLayerData($functionName);
 
+            // As for a class-like: class names are case-insensitive, and a
+            // name also used as a class-like name is that class-like.
+            $classDependencyMap = array_change_key_case($functionLikeAnalysis->classDependencies);
+            $classDependencies  = [];
+
+            foreach ($classDependencyMap === [] ? [] : $dependencies as $dependency) {
+                if (isset($classDependencyMap[strtolower($dependency)])) {
+                    $classDependencies[] = $dependency;
+                }
+            }
+
             $this->functionNodes[] = new FunctionNode(
                 functionName:         $functionName,
                 file:                 $this->fileSyntaxAnalysis->file,
@@ -2562,13 +2637,14 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
                 isConditional: ! isset($this->fileReferenceAnalysis->declaredFunctions[strtolower($functionName)]),
                 attributes: $this->collectAttributes($functionLike),
                 nestingDepth:         $functionLikeAnalysis->nestingDepth,
+                classDependencies:    $classDependencies,
             );
 
             return;
         }
 
         // The layer of an anonymous function is resolved by its file and, for
-        // class-name pattern layers, by the named scope declaring it.
+        // name pattern layers, by the named scope declaring it.
         $scopeName        = $functionLikeAnalysis->enclosingClassName
             ?? $functionLikeAnalysis->enclosingFunctionName
             ?? '';
@@ -2659,10 +2735,10 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
      *     nonClassDependencies: list<string>,
      *     constantFetches: list<string>,
      *     signatures: list<ClassSignature>,
-     *     functionCalls: string[],
-     *     superglobals: string[],
-     *     languageConstructs: string[],
-     *     traits: string[],
+     *     functionCalls: list<string>,
+     *     superglobals: list<string>,
+     *     languageConstructs: list<string>,
+     *     traits: list<string>,
      *     constants: ConstantNode[],
      *     properties: PropertyNode[],
      *     methods: MethodNode[],
@@ -2727,6 +2803,46 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
         return $calls;
     }
 
+    /**
+     * Whether the callee is function_exists() with its name left open, as in
+     * `function_exists(?)`, `function_exists(function: ?)`, or
+     * `function_exists(...)`: the value it is then invoked or piped with is
+     * only probed. Asked on entering the invocation or the pipe, which is
+     * before the NameResolver reaches the callee, so an unqualified name is
+     * resolved through the function imports here.
+     */
+    private function isOpenFunctionExistsCheck(Expr $callee): bool
+    {
+        if (
+            ! $callee instanceof FuncCall
+            || ! $callee->name instanceof Name
+            || ! $callee->isPartialFunctionApplication()
+            || $callee->getArg('function', 0) instanceof Arg
+        ) {
+            return false;
+        }
+
+        $name = $callee->name;
+
+        if ($name instanceof FullyQualified) {
+            return $name->toLowerString() === 'function_exists';
+        }
+
+        if (! $name->isUnqualified()) {
+            return false;
+        }
+
+        // Without an import, a name in a namespace may be a namespaced
+        // function that calls the value it is given: PHP falls back to the
+        // global function only when none exists, which is not known here, so
+        // the value stays a reference.
+        $alias        = $name->toLowerString();
+        $functionName = $this->namespaceAnalysis->functionAliases[$alias]
+            ?? ($this->namespaceAnalysis->name === '' ? $alias : '');
+
+        return strcasecmp($functionName, 'function_exists') === 0;
+    }
+
     private function resolveFunctionName(Name $name): string
     {
         $functionName = $name->toString();
@@ -2782,7 +2898,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * @return string[]
+     * @return list<string>
      */
     private function collectImplements(ClassLike $classLike): array
     {
@@ -2816,7 +2932,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     }
 
     /**
-     * @return string[]
+     * @return list<string>
      */
     private function collectInterfaceExtends(ClassLike $classLike): array
     {

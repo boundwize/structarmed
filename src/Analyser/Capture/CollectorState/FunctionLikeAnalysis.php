@@ -21,6 +21,9 @@ final class FunctionLikeAnalysis extends AbstractNestingAwareAnalysis
     /** @var array<string, true> */
     public array $dependencies = [];
 
+    /** @var array<string, true> dependencies referenced as a class-like name */
+    public array $classDependencies = [];
+
     /** @var list<Name> */
     public array $functionCallNames = [];
 

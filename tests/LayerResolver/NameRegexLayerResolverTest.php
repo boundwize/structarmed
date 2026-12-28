@@ -4,16 +4,17 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Tests\LayerResolver;
 
-use Boundwize\StructArmed\LayerResolver\Resolvers\ClassNameRegexLayerResolver;
+use Boundwize\StructArmed\Architecture;
+use Boundwize\StructArmed\LayerResolver\Resolvers\NameRegexLayerResolver;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(ClassNameRegexLayerResolver::class)]
-final class ClassNameRegexLayerResolverTest extends TestCase
+#[CoversClass(NameRegexLayerResolver::class)]
+final class NameRegexLayerResolverTest extends TestCase
 {
-    private function makeResolver(): ClassNameRegexLayerResolver
+    private function makeResolver(): NameRegexLayerResolver
     {
-        return new ClassNameRegexLayerResolver([
+        return new NameRegexLayerResolver([
             'HTTP'   => ['pattern' => '/^App\\\\HTTP\\\\.*$/', 'excludePattern' => '/(Exception|URI)/'],
             'URI'    => ['pattern' => '/^App\\\\HTTP\\\\URI$/', 'excludePattern' => null],
             'Domain' => ['pattern' => '/^App\\\\Domain\\\\.*$/', 'excludePattern' => null],
@@ -22,21 +23,21 @@ final class ClassNameRegexLayerResolverTest extends TestCase
 
     public function testResolvesLayerByFullyQualifiedClassName(): void
     {
-        $classNameRegexLayerResolver = $this->makeResolver();
+        $nameRegexLayerResolver = $this->makeResolver();
 
-        $this->assertSame('Domain', $classNameRegexLayerResolver->resolve('App\\Domain\\Order', '/fake.php'));
+        $this->assertSame('Domain', $nameRegexLayerResolver->resolve('App\\Domain\\Order', '/fake.php'));
     }
 
     public function testResolvesFirstMatchingLayer(): void
     {
-        $classNameRegexLayerResolver = $this->makeResolver();
+        $nameRegexLayerResolver = $this->makeResolver();
 
-        $this->assertSame('HTTP', $classNameRegexLayerResolver->resolve('App\\HTTP\\Request', '/fake.php'));
+        $this->assertSame('HTTP', $nameRegexLayerResolver->resolve('App\\HTTP\\Request', '/fake.php'));
     }
 
     public function testResolvesLayerWhenAnyConfiguredPatternMatches(): void
     {
-        $classNameRegexLayerResolver = new ClassNameRegexLayerResolver([
+        $nameRegexLayerResolver = new NameRegexLayerResolver([
             'Service' => [
                 'pattern'        => [
                     '/^App\\\\Service\\\\.*$/',
@@ -46,7 +47,7 @@ final class ClassNameRegexLayerResolverTest extends TestCase
             ],
         ]);
 
-        $this->assertSame('Service', $classNameRegexLayerResolver->resolve(
+        $this->assertSame('Service', $nameRegexLayerResolver->resolve(
             'App\\Application\\CreateOrderService',
             '/fake.php'
         ));
@@ -54,26 +55,26 @@ final class ClassNameRegexLayerResolverTest extends TestCase
 
     public function testExcludePatternPreventsMatch(): void
     {
-        $classNameRegexLayerResolver = $this->makeResolver();
+        $nameRegexLayerResolver = $this->makeResolver();
 
         // 'URI' is in the HTTP namespace but is excluded from the HTTP layer
         // by the excludePattern '/(Exception|URI)/'.
         // It should instead fall through to the 'URI' layer.
-        $this->assertSame('URI', $classNameRegexLayerResolver->resolve('App\\HTTP\\URI', '/fake.php'));
+        $this->assertSame('URI', $nameRegexLayerResolver->resolve('App\\HTTP\\URI', '/fake.php'));
     }
 
     public function testExcludePatternForExceptionClass(): void
     {
-        $classNameRegexLayerResolver = $this->makeResolver();
+        $nameRegexLayerResolver = $this->makeResolver();
 
         // Exception classes are excluded from the HTTP layer; since no other
         // pattern matches, the result is null.
-        $this->assertNull($classNameRegexLayerResolver->resolve('App\\HTTP\\SomeException', '/fake.php'));
+        $this->assertNull($nameRegexLayerResolver->resolve('App\\HTTP\\SomeException', '/fake.php'));
     }
 
     public function testExcludePatternsPreventMatchWhenAnyConfiguredPatternMatches(): void
     {
-        $classNameRegexLayerResolver = new ClassNameRegexLayerResolver([
+        $nameRegexLayerResolver = new NameRegexLayerResolver([
             'HTTP' => [
                 'pattern'        => '/^App\\\\HTTP\\\\.*$/',
                 'excludePattern' => [
@@ -84,39 +85,39 @@ final class ClassNameRegexLayerResolverTest extends TestCase
             'URI'  => ['pattern' => '/^App\\\\HTTP\\\\URI$/', 'excludePattern' => null],
         ]);
 
-        $this->assertSame('URI', $classNameRegexLayerResolver->resolve('App\\HTTP\\URI', '/fake.php'));
-        $this->assertNull($classNameRegexLayerResolver->resolve('App\\HTTP\\SomeException', '/fake.php'));
+        $this->assertSame('URI', $nameRegexLayerResolver->resolve('App\\HTTP\\URI', '/fake.php'));
+        $this->assertNull($nameRegexLayerResolver->resolve('App\\HTTP\\SomeException', '/fake.php'));
     }
 
     public function testExcludePatternArrayWithNullEntryDoesNotExcludeLayer(): void
     {
-        $classNameRegexLayerResolver = new ClassNameRegexLayerResolver([
+        $nameRegexLayerResolver = new NameRegexLayerResolver([
             'HTTP' => [
                 'pattern'        => '/^App\\\\HTTP\\\\.*$/',
                 'excludePattern' => [null],
             ],
         ]);
 
-        $this->assertSame('HTTP', $classNameRegexLayerResolver->resolve('App\\HTTP\\Request', '/fake.php'));
-        $this->assertSame(['HTTP'], $classNameRegexLayerResolver->resolveAll('App\\HTTP\\Request', '/fake.php'));
+        $this->assertSame('HTTP', $nameRegexLayerResolver->resolve('App\\HTTP\\Request', '/fake.php'));
+        $this->assertSame(['HTTP'], $nameRegexLayerResolver->resolveAll('App\\HTTP\\Request', '/fake.php'));
     }
 
     public function testReturnsNullForUnregisteredClass(): void
     {
-        $classNameRegexLayerResolver = $this->makeResolver();
+        $nameRegexLayerResolver = $this->makeResolver();
 
-        $this->assertNull($classNameRegexLayerResolver->resolve('Vendor\\ThirdParty\\SomeClass', '/fake.php'));
+        $this->assertNull($nameRegexLayerResolver->resolve('Vendor\\ThirdParty\\SomeClass', '/fake.php'));
     }
 
     public function testResolveAllReturnsAllMatchingLayers(): void
     {
         // Build a resolver where a class can match more than one layer
-        $classNameRegexLayerResolver = new ClassNameRegexLayerResolver([
+        $nameRegexLayerResolver = new NameRegexLayerResolver([
             'HTTP' => ['pattern' => '/^App\\\\HTTP\\\\.*$/', 'excludePattern' => null],
             'Core' => ['pattern' => '/^App\\\\.*$/', 'excludePattern' => null],
         ]);
 
-        $layers = $classNameRegexLayerResolver->resolveAll('App\\HTTP\\Request', '/fake.php');
+        $layers = $nameRegexLayerResolver->resolveAll('App\\HTTP\\Request', '/fake.php');
 
         $this->assertContains('HTTP', $layers);
         $this->assertContains('Core', $layers);
@@ -124,7 +125,7 @@ final class ClassNameRegexLayerResolverTest extends TestCase
 
     public function testResolveAllMatchesLayerWhenAnyConfiguredPatternMatches(): void
     {
-        $classNameRegexLayerResolver = new ClassNameRegexLayerResolver([
+        $nameRegexLayerResolver = new NameRegexLayerResolver([
             'Service' => [
                 'pattern'        => [
                     '/^App\\\\Service\\\\.*$/',
@@ -135,7 +136,7 @@ final class ClassNameRegexLayerResolverTest extends TestCase
             'Core'    => ['pattern' => '/^App\\\\.*$/', 'excludePattern' => null],
         ]);
 
-        $layers = $classNameRegexLayerResolver->resolveAll('App\\Application\\CreateOrderService', '/fake.php');
+        $layers = $nameRegexLayerResolver->resolveAll('App\\Application\\CreateOrderService', '/fake.php');
 
         $this->assertContains('Service', $layers);
         $this->assertContains('Core', $layers);
@@ -143,17 +144,17 @@ final class ClassNameRegexLayerResolverTest extends TestCase
 
     public function testResolveAllReturnsEmptyArrayForUnregisteredClass(): void
     {
-        $classNameRegexLayerResolver = $this->makeResolver();
+        $nameRegexLayerResolver = $this->makeResolver();
 
-        $this->assertSame([], $classNameRegexLayerResolver->resolveAll('Vendor\\ThirdParty\\SomeClass', '/fake.php'));
+        $this->assertSame([], $nameRegexLayerResolver->resolveAll('Vendor\\ThirdParty\\SomeClass', '/fake.php'));
     }
 
     public function testResolveAllExcludesLayersWhereExcludePatternMatches(): void
     {
-        $classNameRegexLayerResolver = $this->makeResolver();
+        $nameRegexLayerResolver = $this->makeResolver();
 
         // 'App\HTTP\URI' matches the URI layer but is excluded from HTTP
-        $layers = $classNameRegexLayerResolver->resolveAll('App\\HTTP\\URI', '/fake.php');
+        $layers = $nameRegexLayerResolver->resolveAll('App\\HTTP\\URI', '/fake.php');
 
         $this->assertContains('URI', $layers);
         $this->assertNotContains('HTTP', $layers);
@@ -161,7 +162,7 @@ final class ClassNameRegexLayerResolverTest extends TestCase
 
     public function testResolveAllExcludesLayersWhereAnyExcludePatternMatches(): void
     {
-        $classNameRegexLayerResolver = new ClassNameRegexLayerResolver([
+        $nameRegexLayerResolver = new NameRegexLayerResolver([
             'HTTP' => [
                 'pattern'        => '/^App\\\\HTTP\\\\.*$/',
                 'excludePattern' => [
@@ -172,9 +173,35 @@ final class ClassNameRegexLayerResolverTest extends TestCase
             'URI'  => ['pattern' => '/^App\\\\HTTP\\\\URI$/', 'excludePattern' => null],
         ]);
 
-        $layers = $classNameRegexLayerResolver->resolveAll('App\\HTTP\\URI', '/fake.php');
+        $layers = $nameRegexLayerResolver->resolveAll('App\\HTTP\\URI', '/fake.php');
 
         $this->assertContains('URI', $layers);
         $this->assertNotContains('HTTP', $layers);
+    }
+
+    public function testNumericLayerNamesAreResolvedAsStrings(): void
+    {
+        // A numeric layer name is an integer as an array key.
+        $nameRegexLayerResolver = new NameRegexLayerResolver(
+            Architecture::define()
+                ->layerPattern('0', '/^App\\\\Core\\\\/', '/Exception$/')
+                ->layerPattern('1', ['/^App\\\\Store\\\\/', '/^App\\\\Core\\\\Shared\\\\/'])
+                ->layerPattern('10', '/^App\\\\/')
+                ->getLayerPatterns()
+        );
+
+        $this->assertSame('0', $nameRegexLayerResolver->resolve('App\\Core\\Product', '/fake.php'));
+        $this->assertSame('1', $nameRegexLayerResolver->resolve('App\\Store\\Cart', '/fake.php'));
+        $this->assertSame('10', $nameRegexLayerResolver->resolve('App\\Other\\Thing', '/fake.php'));
+        $this->assertSame('10', $nameRegexLayerResolver->resolve('App\\Core\\CoreException', '/fake.php'));
+        $this->assertNull($nameRegexLayerResolver->resolve('Vendor\\Thing', '/fake.php'));
+
+        $this->assertSame(['0', '10'], $nameRegexLayerResolver->resolveAll('App\\Core\\Product', '/fake.php'));
+        $this->assertSame(
+            ['0', '1', '10'],
+            $nameRegexLayerResolver->resolveAll('App\\Core\\Shared\\Money', '/fake.php')
+        );
+        $this->assertSame(['10'], $nameRegexLayerResolver->resolveAll('App\\Core\\CoreException', '/fake.php'));
+        $this->assertSame([], $nameRegexLayerResolver->resolveAll('Vendor\\Thing', '/fake.php'));
     }
 }

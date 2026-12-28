@@ -20,7 +20,7 @@ final class RuleViolation
         public readonly ?string $constantName = null,
         public readonly ?string $propertyName = null,
         public readonly ?string $functionName = null,
-        public readonly ?string $numericLiteral = null,
+        public readonly ?string $largeNumericLiteral = null,
     ) {
     }
 
@@ -67,8 +67,8 @@ final class RuleViolation
             $data['function'] = $this->functionName;
         }
 
-        if ($this->numericLiteral !== null) {
-            $data['numericLiteral'] = $this->numericLiteral;
+        if ($this->largeNumericLiteral !== null) {
+            $data['largeNumericLiteral'] = $this->largeNumericLiteral;
         }
 
         return $data;

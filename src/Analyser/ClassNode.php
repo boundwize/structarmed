@@ -12,7 +12,6 @@ use Boundwize\StructArmed\Analyser\NodeConcern\NodeQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\RecursiveParentsTrait;
 
-use function array_filter;
 use function in_array;
 use function ltrim;
 use function preg_match;
@@ -36,16 +35,16 @@ final class ClassNode
 
     /**
      * @param list<string>   $dependencies        Fully-qualified class, function, or constant dependencies
-     * @param string[]       $implements          Interface names this class implements
-     * @param string[]       $traits              Trait names this class uses
+     * @param list<string>   $implements          Interface names this class implements
+     * @param list<string>   $traits              Trait names this class uses
      * @param MethodNode[]   $methods             Methods of this class
      * @param ConstantNode[] $constants           Constants of this class
      * @param PropertyNode[] $properties          Properties of this class
-     * @param string[]       $functionCalls       Functions called within this class
-     * @param string[]       $superglobals        Superglobals accessed ($_GET, $_POST, etc.)
-     * @param string[]       $languageConstructs  Language constructs used (exit, die, etc.)
+     * @param list<string>   $functionCalls       Functions called within this class
+     * @param list<string>   $superglobals        Superglobals accessed ($_GET, $_POST, etc.)
+     * @param list<string>   $languageConstructs  Language constructs used (exit, die, etc.)
      * @param list<string>   $layers              All layer names this class belongs to; defaults to [$layer]
-     * @param string[]       $interfaceExtends    Interface names this interface extends
+     * @param list<string>   $interfaceExtends    Interface names this interface extends
      * @param list<string>   $parentClasses       Direct and transitive parent class names
      * @param list<string>   $parentInterfaces    Direct and transitive implemented or extended interface names
      * @param EnumCaseNode[] $enumCases           Cases of this enum
@@ -96,7 +95,7 @@ final class ClassNode
         public readonly array $signatures = [],
         public readonly array $attributes = [],
     ) {
-        $this->layers = $layers ?: array_filter([$this->layer]);
+        $this->layers = $layers ?: ($this->layer === null ? [] : [$this->layer]);
     }
 
     /**

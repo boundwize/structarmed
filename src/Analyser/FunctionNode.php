@@ -10,7 +10,6 @@ use Boundwize\StructArmed\Analyser\NodeConcern\NameQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\NodeQueryTrait;
 use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
 
-use function array_filter;
 use function preg_match;
 use function strrpos;
 use function substr;
@@ -34,9 +33,9 @@ final class FunctionNode
     /**
      * @param string       $functionName       Fully-qualified function name
      * @param list<string> $dependencies       Fully-qualified class, function, or constant dependencies
-     * @param string[]     $functionCalls      Functions called within this function
-     * @param string[]     $superglobals       Superglobals accessed ($_GET, $_POST, etc.)
-     * @param string[]     $languageConstructs Language constructs used (exit, die, etc.)
+     * @param list<string> $functionCalls      Functions called within this function
+     * @param list<string> $superglobals       Superglobals accessed ($_GET, $_POST, etc.)
+     * @param list<string> $languageConstructs Language constructs used (exit, die, etc.)
      * @param list<string> $layers             All layer names this function belongs to; defaults to [$layer]
      * @param bool         $isConditional      Declared in a conditional, a loop or another function, so it
      *                                         only exists once that code has run
@@ -45,6 +44,9 @@ final class FunctionNode
      *                                         `try`) nested in the function body; 0 without any. An
      *                                         anonymous function or class written in the function is
      *                                         not counted.
+     * @param list<string> $classDependencies  The $dependencies used as a class-like name; the others are
+     *                                         only used as a function or constant name. A function mostly
+     *                                         uses the latter, so this is the shorter list to keep.
      */
     public function __construct(
         public readonly string $functionName,
@@ -64,8 +66,9 @@ final class FunctionNode
         public readonly bool $isConditional = false,
         public readonly array $attributes = [],
         public readonly int $nestingDepth = 0,
+        public readonly array $classDependencies = [],
     ) {
-        $this->layers = $layers ?: array_filter([$this->layer]);
+        $this->layers = $layers ?: ($this->layer === null ? [] : [$this->layer]);
     }
 
     /**

@@ -568,6 +568,104 @@ final class AnalyserLayerMatcherTest extends TestCase
         }
     }
 
+    public function testRulesetTellsAMatchedClassFromAFunctionOfTheSameNameInANamedFunction(): void
+    {
+        $basePath = $this->makeTemporaryDirectory('structarmed-layer-matcher');
+        $this->writeFiles($basePath, [
+            'src/Lib/Base.php'      => <<<'PHP'
+                <?php
+
+                namespace Lib;
+
+                class Base
+                {
+                }
+
+                PHP,
+            'src/Lib/Run.php'       => <<<'PHP'
+                <?php
+
+                namespace Lib;
+
+                class Run extends Base
+                {
+                }
+
+                function Run(): void
+                {
+                }
+
+                PHP,
+            'src/App/functions.php' => <<<'PHP'
+                <?php
+
+                namespace App;
+
+                function call(): void
+                {
+                    \Lib\Run();
+                }
+
+                function instantiate(): object
+                {
+                    return new \Lib\RUN();
+                }
+
+                // Both usages in one function: the name is the class.
+                function both(): object
+                {
+                    \Lib\Run();
+
+                    return new \Lib\Run();
+                }
+
+                PHP,
+        ]);
+
+        $restricted = Architecture::define()
+            ->layerPattern('Consumer', '/^App/')
+            ->layerMatcher('Restricted', new AncestorMatcher('Lib\Base'))
+            ->ruleset(['Consumer' => []]);
+
+        // The class is in a permitted layer; the name alone is in a forbidden one.
+        $permitted = Architecture::define()
+            ->layerPattern('Consumer', '/^App/')
+            ->layerMatcher('Permitted', new AncestorMatcher('Lib\Base'))
+            ->layerPattern('Forbidden', '/^Lib\\\\Run$/')
+            ->ruleset(['Consumer' => ['Permitted']]);
+
+        $expectations = [
+            [
+                $restricted,
+                [
+                    'Function [App\instantiate()] in layer [Consumer] must not depend on '
+                    . '[Lib\RUN] which belongs to layer [Restricted]',
+                    'Function [App\both()] in layer [Consumer] must not depend on '
+                    . '[Lib\Run] which belongs to layer [Restricted]',
+                ],
+            ],
+            [
+                $permitted,
+                [
+                    'Function [App\call()] in layer [Consumer] must not depend on '
+                    . '[Lib\Run] which belongs to layer [Forbidden]',
+                ],
+            ],
+        ];
+
+        foreach ($expectations as [$architecture, $expected]) {
+            $messages   = [];
+            $violations = (new Analyser($basePath))
+                ->analyse($architecture, [$basePath . '/src'], null, AnalyserOptions::sequential());
+
+            foreach ($violations as $violation) {
+                $messages[] = $violation->message;
+            }
+
+            $this->assertSame($expected, $messages);
+        }
+    }
+
     public function testMatcherLayerSharingItsNameWithAnEmptyPathLayerIsNotAScanScope(): void
     {
         $basePath = $this->makeProject();

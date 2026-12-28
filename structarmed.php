@@ -48,6 +48,11 @@ return Architecture::define()
         'Rule'          => ['Analyser', 'Composer', 'Core', 'File', 'Util'],
         'Util'          => [],
     ])
+    ->forbidCircularDependencies(except: [
+        'Analyser' => ['Cache', 'Core', 'LayerResolver', 'Rule'],
+        'Cli'      => ['Progress', 'Report'],
+        'Core'     => ['Preset', 'Rule'],
+    ])
     ->skip([
         'tests/Fixtures/',
         Psr1Preset::METHODS_MUST_BE_CAMEL_CASE                       => [

@@ -19,7 +19,6 @@ use function array_keys;
 use function array_sum;
 use function array_values;
 use function dirname;
-use function file_exists;
 use function file_get_contents;
 use function file_put_contents;
 use function is_array;
@@ -303,18 +302,20 @@ final readonly class Baseline
     }
 
     /**
-     * @param list<string> $messagePathPrefixes
-     * @return array<string, positive-int>
+     * What the baseline file returns, as it is written: an entry is not validated here.
+     *
+     * @return array<mixed, mixed>
      */
-    private function loadSignatures(
-        string $baselinePath,
-        string $basePath,
-        string $normalisedBasePath,
-        array $messagePathPrefixes,
-    ): array {
+    public function entries(string $baselinePath, string $basePath): array
+    {
+        if ($baselinePath === '') {
+            throw new RuntimeException('Baseline path cannot be empty.');
+        }
+
         $path = Path::resolve($baselinePath, $basePath);
 
-        if (! file_exists($path)) {
+        // A directory exists as well, and cannot be required.
+        if (! is_file($path)) {
             throw new RuntimeException(sprintf('Baseline file [%s] does not exist.', $baselinePath));
         }
 
@@ -324,16 +325,42 @@ final readonly class Baseline
             throw new RuntimeException(sprintf('Baseline file [%s] must return an array.', $baselinePath));
         }
 
+        return $violations;
+    }
+
+    /**
+     * The number of violations an entry stands for: its `count` when it is a
+     * positive integer, 1 otherwise.
+     *
+     * @param array<mixed, mixed> $entry
+     * @return positive-int
+     */
+    public function entryCount(array $entry): int
+    {
+        $count = $entry['count'] ?? 1;
+
+        return is_int($count) && $count > 0 ? $count : 1;
+    }
+
+    /**
+     * @param list<string> $messagePathPrefixes
+     * @return array<string, positive-int>
+     */
+    private function loadSignatures(
+        string $baselinePath,
+        string $basePath,
+        string $normalisedBasePath,
+        array $messagePathPrefixes,
+    ): array {
         $signatures = [];
 
-        foreach ($violations as $violation) {
+        foreach ($this->entries($baselinePath, $basePath) as $violation) {
             if (! is_array($violation)) {
                 continue;
             }
 
             $signature              = $this->arraySignature($violation, $normalisedBasePath, $messagePathPrefixes);
-            $count                  = $violation['count'] ?? 1;
-            $signatures[$signature] = ($signatures[$signature] ?? 0) + (is_int($count) && $count > 0 ? $count : 1);
+            $signatures[$signature] = ($signatures[$signature] ?? 0) + $this->entryCount($violation);
         }
 
         return $signatures;

@@ -777,4 +777,12 @@ final class ClassNodeTest extends TestCase
         $this->assertTrue($classNode->isInLayer('Model'));
         $this->assertTrue($classNode->isInLayer('Billing'));
     }
+
+    public function testLayerNamedZeroIsKeptAsTheOnlyLayer(): void
+    {
+        $classNode = new ClassNode('App\\Foo\\Bar', '/src/Bar.php', 1, '0', null, false, true, false, false);
+
+        $this->assertSame(['0'], $classNode->layers);
+        $this->assertTrue($classNode->isInLayer('0'));
+    }
 }

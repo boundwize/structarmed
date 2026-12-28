@@ -6,6 +6,7 @@ namespace Boundwize\StructArmed\Cache;
 
 use function array_fill_keys;
 use function array_intersect_key;
+use function bin2hex;
 use function hash_file;
 
 /**
@@ -15,21 +16,21 @@ use function hash_file;
 final class FileHashProvider
 {
     /** @var array<string, string> */
-    private array $hashes = [];
+    private array $binaryHashes = [];
 
     public function hash(string $file): string
     {
-        if (isset($this->hashes[$file])) {
-            return $this->hashes[$file];
+        if (! isset($this->binaryHashes[$file])) {
+            $hash = @hash_file('xxh128', $file, binary: true);
+            if ($hash === false) {
+                return '';
+            }
+
+            $this->binaryHashes[$file] = $hash;
         }
 
-        $hash = @hash_file('xxh128', $file);
-
-        if ($hash === false) {
-            return '';
-        }
-
-        return $this->hashes[$file] = $hash;
+        // Keep 16 bytes per hash in memory and preserve the hex format used by the cache.
+        return bin2hex($this->binaryHashes[$file]);
     }
 
     /**
@@ -37,14 +38,14 @@ final class FileHashProvider
      */
     public function forFiles(array $files): self
     {
-        $provider         = new self();
-        $provider->hashes = array_intersect_key($this->hashes, array_fill_keys($files, true));
+        $provider               = new self();
+        $provider->binaryHashes = array_intersect_key($this->binaryHashes, array_fill_keys($files, true));
 
         return $provider;
     }
 
     public function clear(): void
     {
-        $this->hashes = [];
+        $this->binaryHashes = [];
     }
 }
