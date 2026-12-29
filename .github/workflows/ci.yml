@@ -9,85 +9,25 @@ on:
 jobs:
   build:
     name: PHP ${{ matrix.php-versions }} on ${{ matrix.operating-system }}
-    runs-on: ${{ matrix.operating-system }}
-    timeout-minutes: 25
 
     strategy:
       fail-fast: false
       matrix:
-        # every PHP version runs on ubuntu only, macos and windows run a
-        # single version to keep the number of jobs low
+        # every PHP version runs on ubuntu only, windows runs a single version
+        # to keep the number of jobs low; macos runs in macos.yml
         operating-system: [ubuntu-latest]
         php-versions: ["8.2", "8.3", "8.4", "8.5", "8.6"]
         include:
           - operating-system: ubuntu-latest
             php-versions: "8.2"
             coverage: pcov
-          # 8.3 on macos to cover the CPU core finder added in
-          # https://github.com/theofidry/cpu-core-counter/pull/218
-          - operating-system: macos-latest
-            php-versions: "8.3"
           - operating-system: windows-latest
             php-versions: "8.2"
 
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: ${{ matrix.php-versions }}
-          coverage: ${{ matrix.coverage || 'none' }}
-          # setup-php ships the production php.ini, which compiles assert()
-          # out; enable it so assertions in dependencies, such as PHP-Parser's
-          # CallLike::getArgs(), fail the build.
-          ini-values: zend.assertions=1
-
-      - name: Get composer cache directory
-        id: composer-cache
-        shell: bash
-        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
-
-      - name: Cache composer dependencies
-        uses: actions/cache@v6
-        with:
-          path: ${{ steps.composer-cache.outputs.dir }}
-          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.json') }}
-          restore-keys: ${{ runner.os }}-composer-
-
-      - name: Install dependencies
-        run: composer install --no-interaction --prefer-dist --optimize-autoloader
-
-      - name: Run Structarmed
-        # Annotate the pull request from one matrix job only, otherwise every
-        # job posts the same annotation.
-        run: composer structarmed -- --report=${{ matrix.coverage && 'github' || 'console' }}
-
-      - name: Run coding standard check
-        run: composer cs-check
-
-      - name: Run PHPStan
-        run: composer phpstan
-
-      - name: Run Rector (dry-run)
-        run: composer rector
-
-      - name: Run tests with coverage
-        # This job only annotates violations, so disable StructArmedExtension:
-        # it would fail the run on them. The other jobs still run it.
-        if: matrix.coverage
-        env:
-          STRUCTARMED_DISABLED: "1"
-        run: composer test -- --coverage-clover coverage.xml
-
-      - name: Run tests
-        if: "!matrix.coverage"
-        run: composer test
-
-      - name: Upload coverage to Codecov
-        if: matrix.coverage
-        uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage.xml
+    uses: ./.github/workflows/build.yml
+    with:
+      operating-system: ${{ matrix.operating-system }}
+      php-version: ${{ matrix.php-versions }}
+      coverage: ${{ matrix.coverage || 'none' }}
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

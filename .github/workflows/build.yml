@@ -1,0 +1,89 @@
+name: build
+
+# Reusable workflow: the build steps shared by ci.yml and macos.yml.
+on:
+    workflow_call:
+        inputs:
+            operating-system:
+                required: true
+                type: string
+            php-version:
+                required: true
+                type: string
+            coverage:
+                # a coverage driver, such as pcov, also makes the job annotate
+                # the pull request and upload the coverage to Codecov
+                required: false
+                type: string
+                default: none
+        secrets:
+            CODECOV_TOKEN:
+                required: false
+
+jobs:
+  build:
+    name: build
+    runs-on: ${{ inputs.operating-system }}
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ inputs.php-version }}
+          coverage: ${{ inputs.coverage }}
+          # setup-php ships the production php.ini, which compiles assert()
+          # out; enable it so assertions in dependencies, such as PHP-Parser's
+          # CallLike::getArgs(), fail the build.
+          ini-values: zend.assertions=1
+
+      - name: Get composer cache directory
+        id: composer-cache
+        shell: bash
+        run: echo "dir=$(composer config cache-files-dir)" >> $GITHUB_OUTPUT
+
+      - name: Cache composer dependencies
+        uses: actions/cache@v6
+        with:
+          path: ${{ steps.composer-cache.outputs.dir }}
+          key: ${{ runner.os }}-composer-${{ hashFiles('**/composer.json') }}
+          restore-keys: ${{ runner.os }}-composer-
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist --optimize-autoloader
+
+      - name: Run Structarmed
+        # Annotate the pull request from the coverage job only, otherwise
+        # every job posts the same annotation.
+        run: composer structarmed -- --report=${{ inputs.coverage != 'none' && 'github' || 'console' }}
+
+      - name: Run coding standard check
+        run: composer cs-check
+
+      - name: Run PHPStan
+        run: composer phpstan
+
+      - name: Run Rector (dry-run)
+        run: composer rector
+
+      - name: Run tests with coverage
+        # This job only annotates violations, so disable StructArmedExtension:
+        # it would fail the run on them. The other jobs still run it.
+        if: inputs.coverage != 'none'
+        env:
+          STRUCTARMED_DISABLED: "1"
+        run: composer test -- --coverage-clover coverage.xml
+
+      - name: Run tests
+        if: inputs.coverage == 'none'
+        run: composer test
+
+      - name: Upload coverage to Codecov
+        if: inputs.coverage != 'none'
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: coverage.xml

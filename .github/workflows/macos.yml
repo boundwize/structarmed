@@ -1,0 +1,19 @@
+name: macos build
+
+# Kept out of ci.yml: the macos runner often fails or times out, so it gets
+# its own workflow, which can be re-run without touching the ci build.
+on:
+    pull_request:
+    push:
+        branches:
+            - "main"
+
+jobs:
+  build:
+    # 8.3 on macos to cover the CPU core finder added in
+    # https://github.com/theofidry/cpu-core-counter/pull/218
+    name: PHP 8.3 on macos-latest
+    uses: ./.github/workflows/build.yml
+    with:
+      operating-system: macos-latest
+      php-version: "8.3"
