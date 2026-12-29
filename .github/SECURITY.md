@@ -27,4 +27,3 @@ Do not disclose vulnerability details in public issues.
 
 Include the affected StructArmed and PHP versions, steps to reproduce
 the issue, and the practical security impact.
-
