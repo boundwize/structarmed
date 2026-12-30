@@ -205,6 +205,7 @@ final readonly class Baseline
 
         /** @var Array_ $expr */
         $expr = (new BuilderFactory())->val(array_values($violations));
+        unset($violations);
 
         $content = $header . 'return ' . $this->prettyPrintArray($expr) . ";\n";
 

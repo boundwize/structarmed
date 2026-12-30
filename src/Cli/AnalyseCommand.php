@@ -448,6 +448,10 @@ final readonly class AnalyseCommand
         }
 
         if ($shouldGenerateBaseline) {
+            // Release the file list and hashes before building the baseline AST.
+            unset($files);
+            $fileHashProvider->clear();
+
             try {
                 $this->baseline->generate(
                     $unfilteredRuleViolationCollection,
