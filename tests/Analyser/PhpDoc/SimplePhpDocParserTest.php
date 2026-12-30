@@ -62,6 +62,45 @@ final class SimplePhpDocParserTest extends TestCase
         yield 'qualified generic' => ['\Acme\Collection<int, \Acme\User>', ['Acme\Collection', 'Acme\User']];
         yield 'nested generic' => ['Collection<int, list<\Acme\User>>', ['Collection', 'Acme\User']];
         yield 'class-string' => ['class-string<\Acme\User>', ['Acme\User']];
+        yield 'class-string-map with an unbounded template' => ['class-string-map<T, T>', []];
+        yield 'class-string-map with a bound and a generic value' => [
+            'class-string-map<T of BaseData, CreationContext<T>>',
+            ['BaseData', 'CreationContext'],
+        ];
+        yield 'class-string-map with an as bound' => ['class-string-map<Item as Service, list<Item>>', ['Service']];
+        yield 'class-string-map ends before the next type' => ['class-string-map<T, T>|T', ['T']];
+        yield 'class-string-map after a class with the same name' => ['T|class-string-map<T, T>', ['T']];
+        yield 'nested class-string-maps' => [
+            'class-string-map<T, array{map: class-string-map<U, Pair<T, U>>, other: U}>',
+            ['Pair', 'U'],
+        ];
+        yield 'inner class-string-map reuses the outer name' => [
+            'class-string-map<T, array{map: class-string-map<T, T>, other: T}>',
+            [],
+        ];
+        yield 'class-string-map in a templated callable' => [
+            'callable<X>(class-string-map<T, Pair<X, T>>): X',
+            ['Pair'],
+        ];
+        yield 'class-string-map with a fully qualified name' => ['class-string-map<T, \T>', ['T']];
+        yield 'class-string-map with a fully qualified bound' => [
+            'class-string-map<T of \Domain\Service, T>',
+            ['Domain\Service'],
+        ];
+        yield 'class-string-map without a bound after of' => ['class-string-map<T of, User>', []];
+        yield 'class-string-map with a multiline bound' => [
+            "class-string-map <\n * T of Service,\n * Handler<T>\n * >",
+            ['Service', 'Handler'],
+        ];
+        yield 'class-string-map in another letter case' => ['Class-String-Map<T of Service, T>', ['Service']];
+        yield 'class-string-map with comments before its key' => [
+            "class-string-map<\n * // the service\n * // and its handler\n * T of Service,\n * Handler<T>\n * >",
+            ['Service', 'Handler'],
+        ];
+        yield 'class-string-map with comments before its bound' => [
+            "class-string-map<\n * T // the service\n * // its handler\n * of Service,\n * Handler<T>\n * >",
+            ['Service', 'Handler'],
+        ];
         yield 'space before array generic arguments' => ['array <int, User>', ['User']];
         yield 'space before list generic arguments' => ['list <User>', ['User']];
         yield 'space before collection generic arguments' => ['Collection <User>', ['Collection', 'User']];

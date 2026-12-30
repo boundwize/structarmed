@@ -543,6 +543,13 @@ final readonly class SimplePhpDocParser
         // while it is read: `min` and `max` are its bounds there.
         $intEnd     = -1;
         $rangeDepth = -1;
+        // The first argument of class-string-map declares a template local
+        // to the map. Keep each open map's name by its nesting depth.
+        $mapEnd       = -1;
+        $mapKeyStart  = -1;
+        $mapKeyEnd    = -1;
+        $mapKeys      = [];
+        $mapTemplates = [];
         // The top-level parentheses read last are the signature of a callable.
         $signature = false;
         // A signature after whitespace is one only with its return type:
@@ -656,6 +663,8 @@ final readonly class SimplePhpDocParser
 
                     if ($char === '<' && $operandEnd === $intEnd) {
                         $rangeDepth = $depth;
+                    } elseif ($char === '<' && $operandEnd === $mapEnd) {
+                        $mapKeyStart = $position + 1;
                     }
 
                     $expectsOperand  = true;
@@ -671,6 +680,10 @@ final readonly class SimplePhpDocParser
                 case ']':
                     if ($requiresOperand || $depth === 0 || $closers[$depth - 1] !== $char) {
                         return $complete;
+                    }
+
+                    if (isset($mapKeys[$depth])) {
+                        unset($mapTemplates[$mapKeys[$depth]], $mapKeys[$depth]);
                     }
 
                     $depth--;
@@ -742,6 +755,14 @@ final readonly class SimplePhpDocParser
                     if ($depth > 0 && ($docblock[$position + 1] ?? '') === '/') {
                         $position += strcspn($docblock, "\r\n", $position, $limit - $position);
 
+                        // The key of a class-string-map, or its bound, follows
+                        // the comment.
+                        if ($operandEnd === $mapKeyStart) {
+                            $mapKeyStart = $position;
+                        } elseif ($operandEnd === $mapKeyEnd) {
+                            $mapKeyEnd = $position;
+                        }
+
                         continue 2;
                     }
 
@@ -770,6 +791,7 @@ final readonly class SimplePhpDocParser
 
                 if (
                     $word === 'is'
+                    || ($operandEnd === $mapKeyEnd && ($word === 'of' || $word === 'as'))
                     || ($templateDepth === $depth && isset(self::TEMPLATE_OPERATORS[$word]))
                 ) {
                     $expectsOperand  = true;
@@ -858,6 +880,17 @@ final readonly class SimplePhpDocParser
                 $name = rtrim($word, '.');
             }
 
+            // In class-string-map<T of User, Collection<T>>, only User and
+            // Collection are dependencies. The bound is optional.
+            if ($operandEnd === $mapKeyStart) {
+                $mapKeyEnd = $position + $length;
+                // A nested map reusing an outer name leaves it in scope.
+                if (! isset($mapTemplates[$name])) {
+                    $mapKeys[$depth]     = $name;
+                    $mapTemplates[$name] = true;
+                }
+            }
+
             // `callable<T of User, U>(T): U`: the first name of each template
             // declares it.
             if ($templateDepth === $depth && strspn($docblock, '<,', $operandEnd - 1, 1) === 1) {
@@ -881,6 +914,7 @@ final readonly class SimplePhpDocParser
             } elseif (
                 ! isset($names[$name])
                 && ! isset($templates[$name])
+                && ! isset($mapTemplates[$name])
                 && ! isset(self::KEYWORDS[strtolower($name)])
                 && (
                     $rangeDepth !== $depth
@@ -904,6 +938,8 @@ final readonly class SimplePhpDocParser
                 $callableEnd = $position;
             } elseif (strcasecmp($word, 'int') === 0) {
                 $intEnd = $position;
+            } elseif (strcasecmp($word, 'class-string-map') === 0) {
+                $mapEnd = $position;
             }
         }
 
