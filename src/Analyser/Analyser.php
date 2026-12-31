@@ -676,6 +676,7 @@ final readonly class Analyser
                 $circularDependencyDetector,
                 $rulesetNodes,
                 $globalSkipPathMatcher,
+                $rulesetSkipPathMatcher,
                 $classViolationSkipMaps,
                 $functionViolationSkipMaps,
                 $classDependencyMaps,
@@ -834,8 +835,8 @@ final readonly class Analyser
      *
      * Left out: a reference within a layer or between nodes sharing one, an
      * unscanned dependency, scan-scope layers, a node under a skipped path on
-     * either end, and a reference listed in skipClassViolation() or
-     * skipFunctionViolation().
+     * either end, a reference from a node under a ruleset skip path, and a
+     * reference listed in skipClassViolation() or skipFunctionViolation().
      *
      * @param list<ClassNode|FunctionNode>        $rulesetNodes
      * @param array<string, array<string, true>>  $classViolationSkipMaps
@@ -850,6 +851,7 @@ final readonly class Analyser
         CircularDependencyDetector $circularDependencyDetector,
         array $rulesetNodes,
         SkipPathMatcher $globalSkipPathMatcher,
+        SkipPathMatcher $rulesetSkipPathMatcher,
         array $classViolationSkipMaps,
         array $functionViolationSkipMaps,
         array $classDependencyMaps,
@@ -914,7 +916,12 @@ final readonly class Analyser
                 $calledFunctionNodes[strtolower($rulesetNode->functionName)] = $rulesetNode;
             }
 
-            if (isset($comparedLayerMap[$rulesetNode->layer])) {
+            // A node under a ruleset skip path is still a dependency of the
+            // others, as in the ruleset checks, but its own references are not read.
+            if (
+                isset($comparedLayerMap[$rulesetNode->layer])
+                && ! $rulesetSkipPathMatcher->isSkipped($rulesetNode->file)
+            ) {
                 $sourceNodes[] = $rulesetNode;
             }
         }

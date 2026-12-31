@@ -438,7 +438,8 @@ final class Architecture
      *
      * Files matching these glob patterns are still scanned for all other rules
      * (e.g. PSR4 namespace checks). Only the declarative ruleset layer-dependency
-     * checks are skipped for matching files.
+     * checks are skipped for matching files, along with the references they
+     * add to the forbidCircularDependencies() check.
      *
      * @param string|list<string> $paths
      */

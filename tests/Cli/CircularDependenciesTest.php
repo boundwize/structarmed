@@ -686,6 +686,35 @@ PHP,
             )
         );
 
+        // A ruleset skip path leaves out the references of its files, as in
+        // the ruleset checks: without those of Product, there is no circle.
+        $this->assertSame(
+            [],
+            $this->violations(
+                $basePath,
+                $this->architecture()->skipPathsForRuleset('src/Core/Product.php')->forbidCircularDependencies()
+            )
+        );
+
+        // Its files are still dependencies: Product uses the skipped Cart,
+        // and Checkout and ExpressCheckout keep Storefront ahead of Core.
+        $this->assertSame(
+            [self::CORE_PRODUCT],
+            $this->violations(
+                $basePath,
+                $this->architecture()->skipPathsForRuleset('src/Storefront/Cart.php')->forbidCircularDependencies()
+            )
+        );
+        $this->assertSame(
+            $both,
+            $this->violations(
+                $basePath,
+                $this->architecture()
+                    ->skipPathsForRuleset(['src/Storefront/Checkout.php', 'src/Storefront/Express*'])
+                    ->forbidCircularDependencies()
+            )
+        );
+
         // The same with a pre-resolved file list that still holds the skipped file.
         $analyser = new Analyser($basePath);
         $skipped  = $this->architecture()->skipPath('src/Storefront/Cart.php')->forbidCircularDependencies();
