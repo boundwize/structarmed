@@ -18,7 +18,7 @@ use function is_string;
  *
  * Replace empty arrays with the shared empty array and repack lists, which
  * unserialize() builds as larger hash tables. While sharing is enabled, keep
- * one copy of each string and each single-string list across nodes.
+ * one copy of each string and each list of strings across nodes.
  */
 trait PropertyUnserializeTrait
 {

@@ -86,7 +86,7 @@ final class PropertyUnserializeTraitTest extends TestCase
         $this->assertNull(SharedStrings::$strings);
     }
 
-    public function testOnlySingleStringListsAreSharedAcrossWorkerResults(): void
+    public function testStringListsAreSharedAcrossWorkerResults(): void
     {
         $node = new FunctionNode(
             functionName: 'App\format',
@@ -106,7 +106,11 @@ final class PropertyUnserializeTraitTest extends TestCase
             $second = unserialize($data);
 
             $this->assertEquals($node, $first);
-            $this->assertSame(["id\0lock" => ["id\0lock"]], SharedStrings::$singleStringLists);
+            $this->assertSame(
+                ['lock' => ['id', 'lock'], "id\0lock" => ["id\0lock"]],
+                SharedStrings::$stringLists
+            );
+            $this->assertEquals($node, $second);
 
             $first->functionCalls[] = 'trim';
             $this->assertEquals($node, $second);
@@ -114,9 +118,9 @@ final class PropertyUnserializeTraitTest extends TestCase
             SharedStrings::stop();
         }
 
-        $this->assertSame([], SharedStrings::$singleStringLists);
+        $this->assertSame([], SharedStrings::$stringLists);
         $this->assertEquals($node, unserialize($data));
-        $this->assertSame([], SharedStrings::$singleStringLists);
+        $this->assertSame([], SharedStrings::$stringLists);
     }
 
     /** @return iterable<string, array{object}> */
