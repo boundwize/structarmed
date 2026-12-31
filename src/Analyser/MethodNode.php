@@ -65,6 +65,7 @@ final readonly class MethodNode
         ['name' => $name, 'visibility' => $visibility, 'overridableParameterNames' => $parameterNames] = $data;
 
         if ($parameterNames === []) {
+            // unserialize() allocated this one: swap it for the shared empty array
             $parameterNames = [];
         } elseif (SharedStrings::$strings === null) {
             $parameterNames = [...$parameterNames];

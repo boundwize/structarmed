@@ -88,7 +88,7 @@ final class PropertyUnserializeTraitTest extends TestCase
 
     public function testStringListsAreSharedAcrossWorkerResults(): void
     {
-        $node           = new FunctionNode(
+        $node                 = new FunctionNode(
             functionName: 'App\format',
             file: '/src/functions.php',
             line: 3,
@@ -96,21 +96,21 @@ final class PropertyUnserializeTraitTest extends TestCase
             dependencies: ['id', 'lock'],
             functionCalls: ["id\0lock"],
         );
-        $nullPairFirst  = new FunctionNode(
+        $nullPairFirst        = new FunctionNode(
             functionName: 'App\first',
             file: '/src/functions.php',
             line: 4,
             layer: null,
             dependencies: ["a\0b", 'c'],
         );
-        $nullPairSecond = new FunctionNode(
+        $nullPairSecond       = new FunctionNode(
             functionName: 'App\second',
             file: '/src/functions.php',
             line: 5,
             layer: null,
             dependencies: ['a', "b\0c"],
         );
-        $longListNode   = new FunctionNode(
+        $longListNode         = new FunctionNode(
             functionName: 'App\long',
             file: '/src/functions.php',
             line: 6,
@@ -118,8 +118,8 @@ final class PropertyUnserializeTraitTest extends TestCase
             dependencies: ['one', 'two', 'three'],
             functionCalls: ['one', 'two', 'three'],
         );
-        $prevTwoNode    = new FunctionNode(
-            functionName: 'App\prevTwo',
+        $alternatingListsNode = new FunctionNode(
+            functionName: 'App\alternating',
             file: '/src/functions.php',
             line: 7,
             layer: null,
@@ -127,11 +127,11 @@ final class PropertyUnserializeTraitTest extends TestCase
             functionCalls: ['four', 'five', 'six'],
             classDependencies: ['one', 'two', 'three'],
         );
-        $data           = serialize($node);
-        $nullFirstData  = serialize($nullPairFirst);
-        $nullSecondData = serialize($nullPairSecond);
-        $longData       = serialize($longListNode);
-        $prevTwoData    = serialize($prevTwoNode);
+        $data                 = serialize($node);
+        $nullFirstData        = serialize($nullPairFirst);
+        $nullSecondData       = serialize($nullPairSecond);
+        $longData             = serialize($longListNode);
+        $alternatingListsData = serialize($alternatingListsNode);
 
         SharedStrings::start();
 
@@ -146,8 +146,8 @@ final class PropertyUnserializeTraitTest extends TestCase
             $secondNull = unserialize($nullSecondData);
             /** @var FunctionNode $longCopy */
             $longCopy = unserialize($longData);
-            /** @var FunctionNode $prevTwoCopy */
-            $prevTwoCopy = unserialize($prevTwoData);
+            /** @var FunctionNode $alternatingListsCopy */
+            $alternatingListsCopy = unserialize($alternatingListsData);
 
             $this->assertEquals($node, $first);
             $this->assertSame(["id\0lock" => ["id\0lock"]], SharedStrings::$singleLists);
@@ -164,7 +164,7 @@ final class PropertyUnserializeTraitTest extends TestCase
             $this->assertEquals($nullPairFirst, $firstNull);
             $this->assertEquals($nullPairSecond, $secondNull);
             $this->assertEquals($longListNode, $longCopy);
-            $this->assertEquals($prevTwoNode, $prevTwoCopy);
+            $this->assertEquals($alternatingListsNode, $alternatingListsCopy);
 
             $first->functionCalls[]    = 'trim';
             $longCopy->functionCalls[] = 'trim';
