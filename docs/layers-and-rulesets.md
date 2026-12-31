@@ -622,9 +622,10 @@ Each class and named function is counted in its primary layer. A reference is le
 - the dependency is a constant, also when a scanned class or function has the same name
 - either end is only in a scan-scope layer (`Source` or `Source[...]`)
 - either end is under a path excluded by `skipPath()` or `skipPaths()`
+- it comes from a file under a path excluded by [`skipPathsForRuleset()`](#excluding-paths-from-ruleset-checks-only)
 - it is listed in [`skipClassViolation()`](#skipping-class-level-violations) or [`skipFunctionViolation()`](#skipping-function-level-violations)
 
-`skipPathsForRuleset()` applies to ruleset checks only and does not change this check.
+As in a ruleset check, a file under `skipPathsForRuleset()` is still counted as a dependency of the other files. Only its own references are left out.
 
 ### Allowing A Circle
 
