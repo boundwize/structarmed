@@ -18,8 +18,8 @@ use function is_string;
  *
  * unserialize() also allocates every empty array, and builds every list as a
  * hash table about twice the size of a packed list: an empty array is swapped
- * for the shared one, and a list is repacked. Strings are kept once each while
- * {@see SharedStrings} is on.
+ * for the shared one, and a list is repacked. Strings and lists of strings are
+ * kept once each while {@see SharedStrings} is on.
  */
 trait PropertyUnserializeTrait
 {
@@ -30,23 +30,20 @@ trait PropertyUnserializeTrait
         $strings = &SharedStrings::$strings;
 
         foreach ($data as $property => $value) {
-            if ($value === []) {
+            if (is_string($value)) {
+                if ($strings !== null) {
+                    $value = $strings[$value] ??= $value;
+                }
+            } elseif ($value === []) {
                 $value = [];
             } elseif (is_array($value) && array_is_list($value)) {
                 if ($strings !== null && is_string($value[0])) {
-                    $sharedStrings = [];
-
-                    /** @var string $string a list holds either strings or nodes, never both */
-                    foreach ($value as $string) {
-                        $sharedStrings[] = $strings[$string] ??= $string;
-                    }
-
-                    $value = $sharedStrings;
+                    /** @var non-empty-list<string> $stringList a list holds either strings or nodes, never both */
+                    $stringList = $value;
+                    $value      = SharedStrings::list($stringList);
                 } else {
                     $value = [...$value];
                 }
-            } elseif ($strings !== null && is_string($value)) {
-                $value = $strings[$value] ??= $value;
             }
 
             $this->{$property} = $value;

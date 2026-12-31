@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser;
 
-use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
+use Boundwize\StructArmed\Analyser\NodeConcern\SharedStrings;
 
 /**
  * One class-like type named by a member's signature. Its name and kind tell
@@ -15,8 +15,6 @@ use Boundwize\StructArmed\Analyser\NodeConcern\PropertyUnserializeTrait;
  */
 final readonly class ClassSignature
 {
-    use PropertyUnserializeTrait;
-
     public const PROPERTY = 'property';
 
     public const PARAM = 'param';
@@ -33,6 +31,36 @@ final readonly class ClassSignature
         public int $line,
         public bool $isPromoted = false,
     ) {
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @phpstan-param array{
+     *     type: string,
+     *     name: string,
+     *     kind: string,
+     *     visibility: string,
+     *     line: int,
+     *     isPromoted: bool,
+     * } $data
+     */
+    public function __unserialize(array $data): void
+    {
+        ['type' => $type, 'name' => $name, 'kind' => $kind, 'visibility' => $visibility] = $data;
+
+        if (SharedStrings::$strings !== null) {
+            $type       = SharedStrings::$strings[$type] ??= $type;
+            $name       = SharedStrings::$strings[$name] ??= $name;
+            $kind       = SharedStrings::$strings[$kind] ??= $kind;
+            $visibility = SharedStrings::$strings[$visibility] ??= $visibility;
+        }
+
+        $this->type       = $type;
+        $this->name       = $name;
+        $this->kind       = $kind;
+        $this->visibility = $visibility;
+        $this->line       = $data['line'];
+        $this->isPromoted = $data['isPromoted'];
     }
 
     public function isExposed(): bool

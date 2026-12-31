@@ -86,6 +86,103 @@ final class PropertyUnserializeTraitTest extends TestCase
         $this->assertNull(SharedStrings::$strings);
     }
 
+    public function testStringListsAreSharedAcrossWorkerResults(): void
+    {
+        $node                 = new FunctionNode(
+            functionName: 'App\format',
+            file: '/src/functions.php',
+            line: 3,
+            layer: null,
+            dependencies: ['id', 'lock'],
+            functionCalls: ["id\0lock"],
+        );
+        $nullPairFirst        = new FunctionNode(
+            functionName: 'App\first',
+            file: '/src/functions.php',
+            line: 4,
+            layer: null,
+            dependencies: ["a\0b", 'c'],
+        );
+        $nullPairSecond       = new FunctionNode(
+            functionName: 'App\second',
+            file: '/src/functions.php',
+            line: 5,
+            layer: null,
+            dependencies: ['a', "b\0c"],
+        );
+        $longListNode         = new FunctionNode(
+            functionName: 'App\long',
+            file: '/src/functions.php',
+            line: 6,
+            layer: null,
+            dependencies: ['one', 'two', 'three'],
+            functionCalls: ['one', 'two', 'three'],
+        );
+        $alternatingListsNode = new FunctionNode(
+            functionName: 'App\alternating',
+            file: '/src/functions.php',
+            line: 7,
+            layer: null,
+            dependencies: ['one', 'two', 'three'],
+            functionCalls: ['four', 'five', 'six'],
+            classDependencies: ['one', 'two', 'three'],
+        );
+        $data                 = serialize($node);
+        $nullFirstData        = serialize($nullPairFirst);
+        $nullSecondData       = serialize($nullPairSecond);
+        $longData             = serialize($longListNode);
+        $alternatingListsData = serialize($alternatingListsNode);
+
+        SharedStrings::start();
+
+        try {
+            /** @var FunctionNode $first */
+            $first = unserialize($data);
+            /** @var FunctionNode $second */
+            $second = unserialize($data);
+            /** @var FunctionNode $firstNull */
+            $firstNull = unserialize($nullFirstData);
+            /** @var FunctionNode $secondNull */
+            $secondNull = unserialize($nullSecondData);
+            /** @var FunctionNode $longCopy */
+            $longCopy = unserialize($longData);
+            /** @var FunctionNode $alternatingListsCopy */
+            $alternatingListsCopy = unserialize($alternatingListsData);
+
+            $this->assertEquals($node, $first);
+            $this->assertSame(["id\0lock" => ["id\0lock"]], SharedStrings::$singleLists);
+            $this->assertSame(
+                [
+                    'id'   => ['lock' => ['id', 'lock']],
+                    "a\0b" => ['c' => ["a\0b", 'c']],
+                    'a'    => ["b\0c" => ['a', "b\0c"]],
+                ],
+                SharedStrings::$pairLists
+            );
+            $this->assertSame(['one', 'two', 'three'], SharedStrings::$longList);
+            $this->assertEquals($node, $second);
+            $this->assertEquals($nullPairFirst, $firstNull);
+            $this->assertEquals($nullPairSecond, $secondNull);
+            $this->assertEquals($longListNode, $longCopy);
+            $this->assertEquals($alternatingListsNode, $alternatingListsCopy);
+
+            $first->functionCalls[]    = 'trim';
+            $longCopy->functionCalls[] = 'trim';
+            $this->assertEquals($node, $second);
+            $this->assertSame(['one', 'two', 'three'], $longCopy->dependencies);
+        } finally {
+            SharedStrings::stop();
+        }
+
+        $this->assertSame([], SharedStrings::$singleLists);
+        $this->assertSame([], SharedStrings::$pairLists);
+        $this->assertSame([], SharedStrings::$longList);
+        $this->assertEquals($node, unserialize($data));
+        $this->assertSame([], SharedStrings::$singleLists);
+        $this->assertSame([], SharedStrings::$pairLists);
+        $this->assertSame([], SharedStrings::$longList);
+    }
+
     /** @return iterable<string, array{object}> */
     public static function nodes(): iterable
     {

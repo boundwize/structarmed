@@ -5,8 +5,12 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Tests\Analyser;
 
 use Boundwize\StructArmed\Analyser\MethodNode;
+use Boundwize\StructArmed\Analyser\NodeConcern\SharedStrings;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+
+use function serialize;
+use function unserialize;
 
 #[CoversClass(MethodNode::class)]
 final class MethodNodeTest extends TestCase
@@ -42,5 +46,45 @@ final class MethodNodeTest extends TestCase
         $this->assertTrue($upperDestructor->isDestructor());
         $this->assertTrue($mixedDestructor->isDestructor());
         $this->assertFalse($upperDestructor->isConstructor());
+    }
+
+    public function testUnserializeSharesStringsAndParameterLists(): void
+    {
+        $empty      = new MethodNode('noop', 'private', true, false, 0, 1, 1, true, 1);
+        $single     = new MethodNode('set', 'public', true, false, 1, 1, 3, true, 2, false, ['id']);
+        $pairFirst  = new MethodNode('setA', 'public', true, false, 2, 1, 3, true, 3, false, ["a\0b", 'c']);
+        $pairSecond = new MethodNode('setB', 'public', true, false, 2, 1, 3, true, 4, false, ['a', "b\0c"]);
+        $long       = new MethodNode('setAll', 'public', true, false, 3, 1, 3, true, 5, false, ['a', 'b', 'c']);
+
+        $emptyData  = serialize($empty);
+        $singleData = serialize($single);
+        $firstData  = serialize($pairFirst);
+        $secondData = serialize($pairSecond);
+        $longData   = serialize($long);
+
+        $this->assertEquals($empty, unserialize($emptyData));
+        $this->assertEquals($single, unserialize($singleData));
+        $this->assertEquals($long, unserialize($longData));
+
+        SharedStrings::start();
+
+        try {
+            $this->assertEquals($empty, unserialize($emptyData));
+            $this->assertEquals($single, unserialize($singleData));
+            $this->assertEquals($pairFirst, unserialize($firstData));
+            $this->assertEquals($pairSecond, unserialize($secondData));
+            $this->assertEquals($pairSecond, unserialize($secondData));
+            $this->assertEquals($long, unserialize($longData));
+            $this->assertSame(['id' => ['id']], SharedStrings::$singleLists);
+            $this->assertSame(
+                [
+                    "a\0b" => ['c' => ["a\0b", 'c']],
+                    'a'    => ["b\0c" => ['a', "b\0c"]],
+                ],
+                SharedStrings::$pairLists
+            );
+        } finally {
+            SharedStrings::stop();
+        }
     }
 }
