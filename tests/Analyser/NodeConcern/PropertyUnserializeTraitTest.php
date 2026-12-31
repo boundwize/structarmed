@@ -88,7 +88,7 @@ final class PropertyUnserializeTraitTest extends TestCase
 
     public function testStringListsAreSharedAcrossWorkerResults(): void
     {
-        $node = new FunctionNode(
+        $node           = new FunctionNode(
             functionName: 'App\format',
             file: '/src/functions.php',
             line: 3,
@@ -96,31 +96,106 @@ final class PropertyUnserializeTraitTest extends TestCase
             dependencies: ['id', 'lock'],
             functionCalls: ["id\0lock"],
         );
-        $data = serialize($node);
+        $nullPairFirst  = new FunctionNode(
+            functionName: 'App\first',
+            file: '/src/functions.php',
+            line: 4,
+            layer: null,
+            dependencies: ["a\0b", 'c'],
+        );
+        $nullPairSecond = new FunctionNode(
+            functionName: 'App\second',
+            file: '/src/functions.php',
+            line: 5,
+            layer: null,
+            dependencies: ['a', "b\0c"],
+        );
+        $longListNode   = new FunctionNode(
+            functionName: 'App\long',
+            file: '/src/functions.php',
+            line: 6,
+            layer: null,
+            dependencies: ['one', 'two', 'three'],
+            functionCalls: ['one', 'two', 'three'],
+        );
+        $data           = serialize($node);
+        $nullFirstData  = serialize($nullPairFirst);
+        $nullSecondData = serialize($nullPairSecond);
+        $longData       = serialize($longListNode);
 
         SharedStrings::start();
 
         try {
             /** @var FunctionNode $first */
-            $first  = unserialize($data);
+            $first = unserialize($data);
+            /** @var FunctionNode $second */
             $second = unserialize($data);
+            /** @var FunctionNode $firstNull */
+            $firstNull = unserialize($nullFirstData);
+            /** @var FunctionNode $secondNull */
+            $secondNull = unserialize($nullSecondData);
+            /** @var FunctionNode $longCopy */
+            $longCopy = unserialize($longData);
 
             $this->assertEquals($node, $first);
+            $this->assertSame(["id\0lock" => ["id\0lock"]], SharedStrings::$singleLists);
             $this->assertSame(
-                ['lock' => ['id', 'lock'], "id\0lock" => ["id\0lock"]],
-                SharedStrings::$stringLists
+                [
+                    "id\0lock" => ['id', 'lock'],
+                    "a\0b\0c"  => ['a', "b\0c"],
+                ],
+                SharedStrings::$pairLists
             );
             $this->assertEquals($node, $second);
+            $this->assertEquals($nullPairFirst, $firstNull);
+            $this->assertEquals($nullPairSecond, $secondNull);
+            $this->assertEquals($longListNode, $longCopy);
 
-            $first->functionCalls[] = 'trim';
+            $first->functionCalls[]    = 'trim';
+            $longCopy->functionCalls[] = 'trim';
             $this->assertEquals($node, $second);
+            $this->assertSame(['one', 'two', 'three'], $longCopy->dependencies);
         } finally {
             SharedStrings::stop();
         }
 
-        $this->assertSame([], SharedStrings::$stringLists);
+        $this->assertSame([], SharedStrings::$singleLists);
+        $this->assertSame([], SharedStrings::$pairLists);
         $this->assertEquals($node, unserialize($data));
-        $this->assertSame([], SharedStrings::$stringLists);
+        $this->assertSame([], SharedStrings::$singleLists);
+        $this->assertSame([], SharedStrings::$pairLists);
+    }
+
+    public function testMethodNodeSharesParameterListsWithoutNullByteCollisions(): void
+    {
+        $single     = new MethodNode('set', 'public', true, false, 1, 1, 3, true, 1, false, ['id']);
+        $pairFirst  = new MethodNode('setA', 'public', true, false, 2, 1, 3, true, 2, false, ["a\0b", 'c']);
+        $pairSecond = new MethodNode('setB', 'public', true, false, 2, 1, 3, true, 3, false, ['a', "b\0c"]);
+        $long       = new MethodNode('setAll', 'public', true, false, 3, 1, 3, true, 4, false, ['a', 'b', 'c']);
+
+        $singleData = serialize($single);
+        $firstData  = serialize($pairFirst);
+        $secondData = serialize($pairSecond);
+        $longData   = serialize($long);
+
+        SharedStrings::start();
+
+        try {
+            $this->assertEquals($single, unserialize($singleData));
+            $this->assertEquals($pairFirst, unserialize($firstData));
+            $this->assertEquals($pairSecond, unserialize($secondData));
+            $this->assertEquals($long, unserialize($longData));
+            $this->assertSame(['id' => ['id']], SharedStrings::$singleLists);
+            $this->assertSame(["a\0b\0c" => ['a', "b\0c"]], SharedStrings::$pairLists);
+        } finally {
+            SharedStrings::stop();
+        }
+
+        $this->assertSame([], SharedStrings::$singleLists);
+        $this->assertSame([], SharedStrings::$pairLists);
+        $this->assertEquals($single, unserialize($singleData));
+        $this->assertEquals($pairFirst, unserialize($firstData));
+        $this->assertEquals($long, unserialize($longData));
     }
 
     /** @return iterable<string, array{object}> */
