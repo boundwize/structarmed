@@ -79,7 +79,7 @@ final class MethodNodeTest extends TestCase
             $this->assertSame(
                 [
                     "a\0b" => ['c' => ["a\0b", 'c']],
-                    'a'     => ["b\0c" => ['a', "b\0c"]],
+                    'a'    => ["b\0c" => ['a', "b\0c"]],
                 ],
                 SharedStrings::$pairLists
             );

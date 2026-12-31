@@ -153,9 +153,9 @@ final class PropertyUnserializeTraitTest extends TestCase
             $this->assertSame(["id\0lock" => ["id\0lock"]], SharedStrings::$singleLists);
             $this->assertSame(
                 [
-                    'id'    => ['lock' => ['id', 'lock']],
+                    'id'   => ['lock' => ['id', 'lock']],
                     "a\0b" => ['c' => ["a\0b", 'c']],
-                    'a'     => ["b\0c" => ['a', "b\0c"]],
+                    'a'    => ["b\0c" => ['a', "b\0c"]],
                 ],
                 SharedStrings::$pairLists
             );
