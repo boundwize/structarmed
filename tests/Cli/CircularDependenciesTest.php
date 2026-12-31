@@ -837,6 +837,15 @@ PHP));
                 $this->architecture()->skipPath('src/Core/functions.php')->forbidCircularDependencies()
             )
         );
+
+        // A ruleset skip path leaves out the references of its functions too.
+        $this->assertSame(
+            [self::CORE_PRODUCT],
+            $this->violations(
+                $basePath,
+                $this->architecture()->skipPathsForRuleset('src/Core/functions.php')->forbidCircularDependencies()
+            )
+        );
         $this->assertSame(
             [],
             $this->violations(
