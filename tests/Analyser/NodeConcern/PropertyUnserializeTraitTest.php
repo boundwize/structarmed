@@ -86,6 +86,39 @@ final class PropertyUnserializeTraitTest extends TestCase
         $this->assertNull(SharedStrings::$strings);
     }
 
+    public function testOnlySingleStringListsAreSharedAcrossWorkerResults(): void
+    {
+        $node = new FunctionNode(
+            functionName: 'App\format',
+            file: '/src/functions.php',
+            line: 3,
+            layer: null,
+            dependencies: ['id', 'lock'],
+            functionCalls: ["id\0lock"],
+        );
+        $data = serialize($node);
+
+        SharedStrings::start();
+
+        try {
+            /** @var FunctionNode $first */
+            $first  = unserialize($data);
+            $second = unserialize($data);
+
+            $this->assertEquals($node, $first);
+            $this->assertSame(["id\0lock" => ["id\0lock"]], SharedStrings::$singleStringLists);
+
+            $first->functionCalls[] = 'trim';
+            $this->assertEquals($node, $second);
+        } finally {
+            SharedStrings::stop();
+        }
+
+        $this->assertSame([], SharedStrings::$singleStringLists);
+        $this->assertEquals($node, unserialize($data));
+        $this->assertSame([], SharedStrings::$singleStringLists);
+    }
+
     /** @return iterable<string, array{object}> */
     public static function nodes(): iterable
     {

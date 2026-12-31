@@ -16,10 +16,9 @@ use function is_string;
  * results reach the coordinator through serialize(), so on a large project
  * this halves what the coordinator holds.
  *
- * unserialize() also allocates every empty array, and builds every list as a
- * hash table about twice the size of a packed list: an empty array is swapped
- * for the shared one, and a list is repacked. Strings are kept once each while
- * {@see SharedStrings} is on.
+ * Replace empty arrays with the shared empty array and repack lists, which
+ * unserialize() builds as larger hash tables. While sharing is enabled, keep
+ * one copy of each string and each single-string list across nodes.
  */
 trait PropertyUnserializeTrait
 {
@@ -30,22 +29,13 @@ trait PropertyUnserializeTrait
         $strings = &SharedStrings::$strings;
 
         foreach ($data as $property => $value) {
-            if ($value === []) {
-                $value = [];
-            } elseif (is_array($value) && array_is_list($value)) {
-                if ($strings !== null && is_string($value[0])) {
-                    $sharedStrings = [];
-
-                    /** @var string $string a list holds either strings or nodes, never both */
-                    foreach ($value as $string) {
-                        $sharedStrings[] = $strings[$string] ??= $string;
-                    }
-
-                    $value = $sharedStrings;
-                } else {
-                    $value = [...$value];
+            if (is_array($value)) {
+                if ($value === []) {
+                    $value = [];
+                } elseif (array_is_list($value)) {
+                    $value = SharedStrings::repackList($value);
                 }
-            } elseif ($strings !== null && is_string($value)) {
+            } elseif (is_string($value) && $strings !== null) {
                 $value = $strings[$value] ??= $value;
             }
 
