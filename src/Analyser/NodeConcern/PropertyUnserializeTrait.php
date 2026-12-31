@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Boundwize\StructArmed\Analyser\NodeConcern;
 
 use function array_is_list;
-use function count;
 use function is_array;
 use function is_string;
 
@@ -17,12 +16,10 @@ use function is_string;
  * results reach the coordinator through serialize(), so on a large project
  * this halves what the coordinator holds.
  *
- * Replace empty arrays with the shared empty array and repack lists, which
- * unserialize() builds as larger hash tables. While sharing is enabled, keep
- * one copy of each string, each 1- or 2-string list across nodes (exact match
- * so embedded null bytes cannot collide), and reuse identical longer string
- * lists within the same node (e.g. dependencies, functionCalls, and
- * nonClassDependencies).
+ * unserialize() also allocates every empty array, and builds every list as a
+ * hash table about twice the size of a packed list: an empty array is swapped
+ * for the shared one, and a list is repacked. Strings and lists of strings are
+ * kept once each while {@see SharedStrings} is on.
  */
 trait PropertyUnserializeTrait
 {
@@ -31,60 +28,21 @@ trait PropertyUnserializeTrait
     {
         // By reference: a static property is looked up again on every access.
         $strings = &SharedStrings::$strings;
-        $singles = &SharedStrings::$singleLists;
-        $pairs   = &SharedStrings::$pairLists;
-        $prev1   = null;
-        $prev2   = null;
 
         foreach ($data as $property => $value) {
             if (is_string($value)) {
                 if ($strings !== null) {
                     $value = $strings[$value] ??= $value;
                 }
-            } elseif (is_array($value)) {
-                if ($value === []) {
-                    $value = [];
-                } elseif (array_is_list($value)) {
-                    $first = $value[0];
-
-                    if ($strings !== null && is_string($first)) {
-                        $count = count($value);
-
-                        if ($count === 1) {
-                            $value = $singles[$first] ??= [$strings[$first] ??= $first];
-                        } elseif ($count === 2) {
-                            /** @var string $second a list holds either strings or nodes, never both */
-                            $second = $value[1];
-                            $key    = $first . "\0" . $second;
-                            $shared = $pairs[$key] ?? null;
-
-                            if ($shared === $value) {
-                                $value = $shared;
-                            } else {
-                                $value = $pairs[$key] = [
-                                    $strings[$first]  ??= $first,
-                                    $strings[$second] ??= $second,
-                                ];
-                            }
-                        } elseif ($prev1 === $value) {
-                            $value = $prev1;
-                        } elseif ($prev2 === $value) {
-                            $value = $prev2;
-                        } else {
-                            $shared = [];
-
-                            /** @var string $string a list holds either strings or nodes, never both */
-                            foreach ($value as $string) {
-                                $shared[] = $strings[$string] ??= $string;
-                            }
-
-                            $prev2 = $prev1;
-                            $prev1 = $shared;
-                            $value = $shared;
-                        }
-                    } else {
-                        $value = [...$value];
-                    }
+            } elseif ($value === []) {
+                $value = [];
+            } elseif (is_array($value) && array_is_list($value)) {
+                if ($strings !== null && is_string($value[0])) {
+                    /** @var non-empty-list<string> $stringList a list holds either strings or nodes, never both */
+                    $stringList = $value;
+                    $value      = SharedStrings::list($stringList);
+                } else {
+                    $value = [...$value];
                 }
             }
 

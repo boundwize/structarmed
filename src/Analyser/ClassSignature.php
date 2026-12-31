@@ -35,37 +35,32 @@ final readonly class ClassSignature
 
     /**
      * @param array<string, mixed> $data
+     * @phpstan-param array{
+     *     type: string,
+     *     name: string,
+     *     kind: string,
+     *     visibility: string,
+     *     line: int,
+     *     isPromoted: bool,
+     * } $data
      */
     public function __unserialize(array $data): void
     {
-        $strings = &SharedStrings::$strings;
-        /** @var string $type */
-        $type = $data['type'];
-        /** @var string $name */
-        $name = $data['name'];
-        /** @var string $kind */
-        $kind = $data['kind'];
-        /** @var string $visibility */
-        $visibility = $data['visibility'];
-        /** @var int $line */
-        $line = $data['line'];
-        /** @var bool $isPromoted */
-        $isPromoted = $data['isPromoted'];
+        ['type' => $type, 'name' => $name, 'kind' => $kind, 'visibility' => $visibility] = $data;
 
-        if ($strings !== null) {
-            $this->type       = $strings[$type] ??= $type;
-            $this->name       = $strings[$name] ??= $name;
-            $this->kind       = $strings[$kind] ??= $kind;
-            $this->visibility = $strings[$visibility] ??= $visibility;
-        } else {
-            $this->type       = $type;
-            $this->name       = $name;
-            $this->kind       = $kind;
-            $this->visibility = $visibility;
+        if (SharedStrings::$strings !== null) {
+            $type       = SharedStrings::$strings[$type] ??= $type;
+            $name       = SharedStrings::$strings[$name] ??= $name;
+            $kind       = SharedStrings::$strings[$kind] ??= $kind;
+            $visibility = SharedStrings::$strings[$visibility] ??= $visibility;
         }
 
-        $this->line       = $line;
-        $this->isPromoted = $isPromoted;
+        $this->type       = $type;
+        $this->name       = $name;
+        $this->kind       = $kind;
+        $this->visibility = $visibility;
+        $this->line       = $data['line'];
+        $this->isPromoted = $data['isPromoted'];
     }
 
     public function isExposed(): bool

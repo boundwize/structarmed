@@ -6,7 +6,6 @@ namespace Boundwize\StructArmed\Analyser;
 
 use Boundwize\StructArmed\Analyser\NodeConcern\SharedStrings;
 
-use function count;
 use function strcasecmp;
 
 final readonly class MethodNode
@@ -46,89 +45,50 @@ final readonly class MethodNode
      * property lookup on the most common node type.
      *
      * @param array<string, mixed> $data
+     * @phpstan-param array{
+     *     name: string,
+     *     visibility: string,
+     *     hasReturnType: bool,
+     *     isStatic: bool,
+     *     paramCount: int,
+     *     cyclomaticComplexity: int,
+     *     lineCount: int,
+     *     hasExplicitVisibility: bool,
+     *     line: int,
+     *     isMagic: bool,
+     *     overridableParameterNames: list<string>,
+     *     nestingDepth: int,
+     * } $data
      */
     public function __unserialize(array $data): void
     {
-        $strings = &SharedStrings::$strings;
-        /** @var string $name */
-        $name = $data['name'];
-        /** @var string $visibility */
-        $visibility = $data['visibility'];
-        /** @var list<string> $params */
-        $params = $data['overridableParameterNames'];
+        ['name' => $name, 'visibility' => $visibility, 'overridableParameterNames' => $parameterNames] = $data;
 
-        if ($strings !== null) {
-            $this->name       = $strings[$name] ??= $name;
-            $this->visibility = $strings[$visibility] ??= $visibility;
-
-            if ($params === []) {
-                $this->overridableParameterNames = [];
-            } else {
-                $count = count($params);
-
-                if ($count === 1) {
-                    $first                           = $params[0];
-                    $singles                         = &SharedStrings::$singleLists;
-                    $this->overridableParameterNames = $singles[$first] ??= [$strings[$first] ??= $first];
-                } elseif ($count === 2) {
-                    $first  = $params[0];
-                    $second = $params[1];
-                    $key    = $first . "\0" . $second;
-                    $pairs  = &SharedStrings::$pairLists;
-                    $shared = $pairs[$key] ?? null;
-
-                    if ($shared === $params) {
-                        $this->overridableParameterNames = $shared;
-                    } else {
-                        $this->overridableParameterNames = $pairs[$key] = [
-                            $strings[$first]  ??= $first,
-                            $strings[$second] ??= $second,
-                        ];
-                    }
-                } else {
-                    $shared = [];
-
-                    foreach ($params as $param) {
-                        $shared[] = $strings[$param] ??= $param;
-                    }
-
-                    $this->overridableParameterNames = $shared;
-                }
-            }
+        if ($parameterNames === []) {
+            $parameterNames = [];
+        } elseif (SharedStrings::$strings === null) {
+            $parameterNames = [...$parameterNames];
         } else {
-            $this->name                      = $name;
-            $this->visibility                = $visibility;
-            $this->overridableParameterNames = $params === [] ? [] : [...$params];
+            $parameterNames = SharedStrings::list($parameterNames);
         }
 
-        /** @var bool $hasReturnType */
-        $hasReturnType = $data['hasReturnType'];
-        /** @var bool $isStatic */
-        $isStatic = $data['isStatic'];
-        /** @var int $paramCount */
-        $paramCount = $data['paramCount'];
-        /** @var int $cyclomaticComplexity */
-        $cyclomaticComplexity = $data['cyclomaticComplexity'];
-        /** @var int $lineCount */
-        $lineCount = $data['lineCount'];
-        /** @var bool $hasExplicitVisibility */
-        $hasExplicitVisibility = $data['hasExplicitVisibility'];
-        /** @var int $line */
-        $line = $data['line'];
-        /** @var bool $isMagic */
-        $isMagic = $data['isMagic'];
-        /** @var int $nestingDepth */
-        $nestingDepth = $data['nestingDepth'];
+        if (SharedStrings::$strings !== null) {
+            $name       = SharedStrings::$strings[$name] ??= $name;
+            $visibility = SharedStrings::$strings[$visibility] ??= $visibility;
+        }
 
-        $this->hasReturnType         = $hasReturnType;
-        $this->isStatic              = $isStatic;
-        $this->paramCount            = $paramCount;
-        $this->cyclomaticComplexity  = $cyclomaticComplexity;
-        $this->lineCount             = $lineCount;
-        $this->hasExplicitVisibility = $hasExplicitVisibility;
-        $this->line                  = $line;
-        $this->isMagic               = $isMagic;
-        $this->nestingDepth          = $nestingDepth;
+        $this->name                      = $name;
+        $this->visibility                = $visibility;
+        $this->hasReturnType             = $data['hasReturnType'];
+        $this->isStatic                  = $data['isStatic'];
+        $this->paramCount                = $data['paramCount'];
+        $this->cyclomaticComplexity      = $data['cyclomaticComplexity'];
+        $this->lineCount                 = $data['lineCount'];
+        $this->hasExplicitVisibility     = $data['hasExplicitVisibility'];
+        $this->line                      = $data['line'];
+        $this->isMagic                   = $data['isMagic'];
+        $this->overridableParameterNames = $parameterNames;
+        $this->nestingDepth              = $data['nestingDepth'];
     }
 
     public function isPublic(): bool

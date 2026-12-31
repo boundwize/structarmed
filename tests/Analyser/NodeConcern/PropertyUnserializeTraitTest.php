@@ -153,11 +153,13 @@ final class PropertyUnserializeTraitTest extends TestCase
             $this->assertSame(["id\0lock" => ["id\0lock"]], SharedStrings::$singleLists);
             $this->assertSame(
                 [
-                    "id\0lock" => ['id', 'lock'],
-                    "a\0b\0c"  => ['a', "b\0c"],
+                    'id'    => ['lock' => ['id', 'lock']],
+                    "a\0b" => ['c' => ["a\0b", 'c']],
+                    'a'     => ["b\0c" => ['a', "b\0c"]],
                 ],
                 SharedStrings::$pairLists
             );
+            $this->assertSame(['one', 'two', 'three'], SharedStrings::$longList);
             $this->assertEquals($node, $second);
             $this->assertEquals($nullPairFirst, $firstNull);
             $this->assertEquals($nullPairSecond, $secondNull);
@@ -174,9 +176,11 @@ final class PropertyUnserializeTraitTest extends TestCase
 
         $this->assertSame([], SharedStrings::$singleLists);
         $this->assertSame([], SharedStrings::$pairLists);
+        $this->assertSame([], SharedStrings::$longList);
         $this->assertEquals($node, unserialize($data));
         $this->assertSame([], SharedStrings::$singleLists);
         $this->assertSame([], SharedStrings::$pairLists);
+        $this->assertSame([], SharedStrings::$longList);
     }
 
     /** @return iterable<string, array{object}> */

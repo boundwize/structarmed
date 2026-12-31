@@ -76,7 +76,13 @@ final class MethodNodeTest extends TestCase
             $this->assertEquals($pairSecond, unserialize($secondData));
             $this->assertEquals($long, unserialize($longData));
             $this->assertSame(['id' => ['id']], SharedStrings::$singleLists);
-            $this->assertSame(["a\0b\0c" => ['a', "b\0c"]], SharedStrings::$pairLists);
+            $this->assertSame(
+                [
+                    "a\0b" => ['c' => ["a\0b", 'c']],
+                    'a'     => ["b\0c" => ['a', "b\0c"]],
+                ],
+                SharedStrings::$pairLists
+            );
         } finally {
             SharedStrings::stop();
         }

@@ -17,29 +17,20 @@ final readonly class PropertyNode
     }
 
     /**
-     * @param array<string, mixed> $data
+     * @param array{name: string, visibility: string, hasExplicitVisibility: bool, line: int} $data
      */
     public function __unserialize(array $data): void
     {
-        $strings = &SharedStrings::$strings;
-        /** @var string $name */
-        $name = $data['name'];
-        /** @var string $visibility */
-        $visibility = $data['visibility'];
-        /** @var bool $hasExplicitVisibility */
-        $hasExplicitVisibility = $data['hasExplicitVisibility'];
-        /** @var int $line */
-        $line = $data['line'];
+        ['name' => $name, 'visibility' => $visibility] = $data;
 
-        if ($strings !== null) {
-            $this->name       = $strings[$name] ??= $name;
-            $this->visibility = $strings[$visibility] ??= $visibility;
-        } else {
-            $this->name       = $name;
-            $this->visibility = $visibility;
+        if (SharedStrings::$strings !== null) {
+            $name       = SharedStrings::$strings[$name] ??= $name;
+            $visibility = SharedStrings::$strings[$visibility] ??= $visibility;
         }
 
-        $this->hasExplicitVisibility = $hasExplicitVisibility;
-        $this->line                  = $line;
+        $this->name                  = $name;
+        $this->visibility            = $visibility;
+        $this->hasExplicitVisibility = $data['hasExplicitVisibility'];
+        $this->line                  = $data['line'];
     }
 }
