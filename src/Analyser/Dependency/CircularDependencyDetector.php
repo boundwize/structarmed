@@ -268,74 +268,76 @@ final class CircularDependencyDetector
         foreach (array_keys($targets) as $layer) {
             $layer = (string) $layer;
 
-            if (! isset($indexes[$layer])) {
-                $this->connect($layer, $targets, $indexes, $lowLinks, $stack, $onStack, $groups);
+            if (isset($indexes[$layer])) {
+                continue;
+            }
+
+            // Simulate recursive calls with two packed lists: the layer and
+            // its next outgoing edge. Keep these separate from Tarjan's stack,
+            // whose members stay until their whole component is complete.
+            $pendingLayers = [$layer];
+            $nextTargets   = [0];
+
+            while ($pendingLayers !== []) {
+                $depth = count($pendingLayers) - 1;
+                $layer = $pendingLayers[$depth];
+
+                if (! isset($indexes[$layer])) {
+                    $indexes[$layer]  = count($indexes);
+                    $lowLinks[$layer] = $indexes[$layer];
+                    $stack[]          = $layer;
+                    $onStack[$layer]  = true;
+                }
+
+                $target = $targets[$layer][$nextTargets[$depth]] ?? null;
+
+                if ($target !== null) {
+                    ++$nextTargets[$depth];
+
+                    if (! isset($indexes[$target])) {
+                        $pendingLayers[] = $target;
+                        $nextTargets[]   = 0;
+                    } elseif (isset($onStack[$target])) {
+                        $lowLinks[$layer] = min($lowLinks[$layer], $indexes[$target]);
+                    }
+
+                    continue;
+                }
+
+                array_pop($pendingLayers);
+                array_pop($nextTargets);
+
+                // Returning from a child propagates its low link only after
+                // all of its outgoing edges have been visited.
+                if ($depth > 0) {
+                    $parent            = $pendingLayers[$depth - 1];
+                    $lowLinks[$parent] = min($lowLinks[$parent], $lowLinks[$layer]);
+                }
+
+                if ($lowLinks[$layer] !== $indexes[$layer]) {
+                    continue;
+                }
+
+                $group = [];
+
+                while (($member = array_pop($stack)) !== null) {
+                    $group[] = $member;
+                    unset($onStack[$member]);
+
+                    if ($member === $layer) {
+                        break;
+                    }
+                }
+
+                if (count($group) >= self::LAYERS_IN_SHORTEST_LOOP) {
+                    sort($group, SORT_STRING);
+
+                    $groups[] = $group;
+                }
             }
         }
 
         return $groups;
-    }
-
-    /**
-     * @param array<string, list<string>> $targets
-     * @param array<string, int>          $indexes  Layer → order of its first visit
-     * @param array<string, int>          $lowLinks Layer → earliest visited layer it reaches
-     * @param list<string>                $stack
-     * @param array<string, true>         $onStack
-     * @param list<list<string>>          $groups
-     */
-    private function connect(
-        string $layer,
-        array $targets,
-        array &$indexes,
-        array &$lowLinks,
-        array &$stack,
-        array &$onStack,
-        array &$groups,
-    ): void {
-        $indexes[$layer]  = count($indexes);
-        $lowLinks[$layer] = $indexes[$layer];
-        $stack[]          = $layer;
-        $onStack[$layer]  = true;
-
-        foreach ($targets[$layer] ?? [] as $target) {
-            if (! isset($indexes[$target])) {
-                $this->connect($target, $targets, $indexes, $lowLinks, $stack, $onStack, $groups);
-
-                $lowLinks[$layer] = min($lowLinks[$layer], $lowLinks[$target]);
-
-                continue;
-            }
-
-            if (isset($onStack[$target])) {
-                $lowLinks[$layer] = min($lowLinks[$layer], $indexes[$target]);
-            }
-        }
-
-        if ($lowLinks[$layer] !== $indexes[$layer]) {
-            return;
-        }
-
-        // Every layer above this one on the stack reaches it and is reached
-        // by it: together they are one group.
-        $group = [];
-
-        while (($member = array_pop($stack)) !== null) {
-            $group[] = $member;
-            unset($onStack[$member]);
-
-            if ($member === $layer) {
-                break;
-            }
-        }
-
-        if (count($group) < self::LAYERS_IN_SHORTEST_LOOP) {
-            return;
-        }
-
-        sort($group, SORT_STRING);
-
-        $groups[] = $group;
     }
 
     /**

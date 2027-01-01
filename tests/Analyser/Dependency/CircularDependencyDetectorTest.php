@@ -325,6 +325,39 @@ final class CircularDependencyDetectorTest extends TestCase
         $this->assertSame($expected, $this->violations(array_reverse($links, true), []));
     }
 
+    public function testDeepChainWithCyclesAndCompletedBranches(): void
+    {
+        $links = [];
+
+        for ($index = 0; $index < 1024; ++$index) {
+            $links[sprintf('Layer%04d>Layer%04d', $index, $index + 1)] = 1;
+        }
+
+        $this->assertSame([], $this->violations($links, []));
+
+        // The deepest branch completes its own component before the walk
+        // returns to a second cycle. Both cycles also reach a completed sink.
+        $links['Layer1024>X'] = 1;
+        $links['X>Y']         = 1;
+        $links['Y>Layer1024'] = 1;
+        $links['Y>Sink']      = 1;
+        $links['Layer0512>A'] = 1;
+        $links['A>B']         = 1;
+        $links['B>Layer0512'] = 1;
+        $links['B>Sink']      = 1;
+
+        $expected = [
+            'circular.A  Layers form a circular dependency [A → B → Layer0512 → A]:'
+                . " [App\A\Class1] uses [App\B\Target1]. Allow with except: ['A' => 'B']",
+            'circular.Layer1024  Layers form a circular dependency [Layer1024 → X → Y → Layer1024]:'
+                . ' [App\Layer1024\Class1] uses [App\X\Target1].'
+                . " Allow with except: ['Layer1024' => 'X']",
+        ];
+
+        $this->assertSame($expected, $this->violations($links, []));
+        $this->assertSame($expected, $this->violations(array_reverse($links, true), []));
+    }
+
     /**
      * @param array<string, int>          $links
      * @param list<array{string, string}> $allowedPairs
