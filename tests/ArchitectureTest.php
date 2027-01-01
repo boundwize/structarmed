@@ -673,6 +673,19 @@ final class ArchitectureTest extends TestCase
         );
     }
 
+    public function testForbidCircularDependenciesKeepsPairsWithNulByteApart(): void
+    {
+        $architecture = Architecture::define()->forbidCircularDependencies(except: [
+            'A'     => "B\0C",
+            "A\0B" => 'C',
+        ]);
+
+        $this->assertSame(
+            [['A', "B\0C"], ["A\0B", 'C']],
+            $architecture->getAllowedCircularDependencyPairs()
+        );
+    }
+
     public function testCircularDependenciesAreOptInAndTheLastCallWins(): void
     {
         $architecture = Architecture::define();
