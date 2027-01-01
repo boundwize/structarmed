@@ -500,6 +500,9 @@ final readonly class Analyser
 
         unset($functionNodes);
 
+        $hasLayerPatterns = $layerPatterns !== [];
+        $fallbackLayers   = null;
+
         // Declarative ruleset dependency checks, per class and function node.
         foreach ($rulesetNodes as $rulesetNode) {
             if ($rulesetNode->layer === null) {
@@ -542,7 +545,7 @@ final readonly class Analyser
             $allowedLayerDependencies                   = &$allowedDependencies[$rulesetNode->layer];
 
             foreach ($dependencies as $dependency) {
-                if (isset($skippedDepsForNode[$dependency]) || isset($allowedLayerDependencies[$dependency])) {
+                if (isset($allowedLayerDependencies[$dependency]) || isset($skippedDepsForNode[$dependency])) {
                     continue;
                 }
 
@@ -597,6 +600,10 @@ final readonly class Analyser
                     // Scanned dep in a specific layer (not a PSR4 catch-all): keep every
                     // layer collected at scan time, including path-based ones.
                     $depLayers = $classLayerMap[$scannedName] ?? [$primaryLayer];
+                } elseif (! $hasLayerPatterns) {
+                    // With path layers alone, the result without a file is the same for every name.
+                    $fallbackLayers ??= $chainLayerResolver->resolveAll('', '');
+                    $depLayers        = $fallbackLayers;
                 } else {
                     // Unscanned or catch-all dep: resolve layers without a known file path.
                     $depLayers = $chainLayerResolver->resolveAll($dependency, '');
@@ -1034,6 +1041,7 @@ final readonly class Analyser
 
                 if (
                     $dependencyLayer === null
+                    || isset($comparedLayerMap[$dependencyLayer])
                     || isset($seen[$scannedName])
                     || isset($skippedDepsForNode[$scannedName])
                     || ! isset($comparedLayerMaps[$scannedName][$dependencyLayer])
@@ -1327,13 +1335,19 @@ final readonly class Analyser
                 $nonClassDependencyMap[$classNameKey] = $classNode->nonClassDependencies;
             }
 
-            if ($classNode->layers !== []) {
-                $classLayerMap[$classNode->className] = $classNode->layers;
+            if ($classNode->layer === null) {
+                continue;
             }
 
-            if ($classNode->layer !== null) {
-                $classPrimaryLayerMap[$classNode->className] = $classNode->layer;
-                $layeredClassNameMap[$classNameKey]          = $classNode->className;
+            $classPrimaryLayerMap[$classNode->className] = $classNode->layer;
+            $layeredClassNameMap[$classNameKey]          = $classNode->className;
+
+            // The primary layer suffices unless the class belongs to several layers.
+            if (count($classNode->layers) > 1) {
+                $classLayerMap[$classNode->className] = $classNode->layers;
+            } else {
+                // A later declaration of the same class replaces its earlier layers.
+                unset($classLayerMap[$classNode->className]);
             }
         }
 
@@ -1393,7 +1407,7 @@ final readonly class Analyser
      * @param array<string, list<string>>          $dependencyMap            Keyed by lowercase class-like name
      * @param array<string, array<string, string>> $inheritanceDependencyMap Keyed by lowercase class-like name
      * @param array<string, array<string, string>> $resolvedInheritedDependencies
-     * @return list<string>
+     * @return array<array-key, string> Callers only read the values, so merged dependencies keep their keys.
      */
     private function dependenciesForClass(
         string $className,
@@ -1430,7 +1444,7 @@ final readonly class Analyser
             $dependencies               += $resolved;
         }
 
-        return array_values($dependencies);
+        return $dependencies;
     }
 
     /**
