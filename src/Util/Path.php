@@ -26,7 +26,7 @@ final class Path
     /** @var array<string, string> */
     private static array $normalisedPaths = [];
 
-    /** @var array<string, string> */
+    /** @var array<string, array<string, string>> Base path → relative path → resolved path */
     private static array $resolvedPaths = [];
 
     public static function normalise(string $path, bool $canonicalise = false): string
@@ -74,7 +74,7 @@ final class Path
             return $path;
         }
 
-        return self::$resolvedPaths[$basePath . "\0" . $path] ??= rtrim($basePath, '/\\') . '/' . $path;
+        return self::$resolvedPaths[$basePath][$path] ??= rtrim($basePath, '/\\') . '/' . $path;
     }
 
     public static function isAnalysableFile(string $path, string $basePath): bool

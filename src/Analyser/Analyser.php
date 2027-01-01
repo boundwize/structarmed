@@ -57,7 +57,6 @@ use function gc_disable;
 use function gc_enable;
 use function gc_enabled;
 use function getcwd;
-use function implode;
 use function in_array;
 use function is_dir;
 use function is_file;
@@ -66,6 +65,7 @@ use function sprintf;
 use function str_contains;
 use function str_starts_with;
 use function strcasecmp;
+use function strlen;
 use function strrchr;
 use function strtolower;
 use function substr;
@@ -872,7 +872,9 @@ final readonly class Analyser
         $sourceNodes               = [];
 
         // Most nodes are in the same few layers, so those share one map.
-        $sharedLayerMaps = [];
+        $sharedLayerMaps  = [];
+        $previousLayers   = null;
+        $comparedLayerMap = [];
 
         // Lowercase function name → the function, as function names are
         // case-insensitive.
@@ -894,19 +896,31 @@ final readonly class Analyser
                 continue;
             }
 
-            $layersKey        = implode("\0", $rulesetNode->layers);
-            $comparedLayerMap = $sharedLayerMaps[$layersKey] ?? null;
+            // Nodes come file by file, so their layers rarely differ from
+            // those of the node before: the map is looked up only when they
+            // do. Each layer name follows its own length in the key, so that
+            // no two lists of layers share one, whatever the names hold.
+            if ($rulesetNode->layers !== $previousLayers) {
+                $previousLayers = $rulesetNode->layers;
+                $layersKey      = '';
 
-            if ($comparedLayerMap === null) {
-                $comparedLayerMap = [];
-
-                foreach ($rulesetNode->layers as $layer) {
-                    if (! isset($scanScopeLayerMap[$layer]) && ! SourceLayerName::matches($layer)) {
-                        $comparedLayerMap[$layer] = true;
-                    }
+                foreach ($previousLayers as $layer) {
+                    $layersKey .= strlen($layer) . ':' . $layer;
                 }
 
-                $sharedLayerMaps[$layersKey] = $comparedLayerMap;
+                $comparedLayerMap = $sharedLayerMaps[$layersKey] ?? null;
+
+                if ($comparedLayerMap === null) {
+                    $comparedLayerMap = [];
+
+                    foreach ($previousLayers as $layer) {
+                        if (! isset($scanScopeLayerMap[$layer]) && ! SourceLayerName::matches($layer)) {
+                            $comparedLayerMap[$layer] = true;
+                        }
+                    }
+
+                    $sharedLayerMaps[$layersKey] = $comparedLayerMap;
+                }
             }
 
             if ($rulesetNode instanceof ClassNode) {

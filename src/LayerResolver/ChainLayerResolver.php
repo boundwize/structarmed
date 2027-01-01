@@ -15,11 +15,17 @@ final class ChainLayerResolver implements LayerResolverInterface
     /** @var LayerResolverInterface[] */
     private readonly array $resolvers;
 
-    /** @var array<string, string|null> */
+    /** @var array<string, array<string, string|null>> File path → name → layer */
     private array $resolveCachedLayer = [];
 
-    /** @var array<string, list<string>> */
+    /** @var array<string, array<string, list<string>>> File path → name → layers */
     private array $resolveAllCachedLayers = [];
+
+    /**
+     * The file whose names are cached. Names are resolved file by file, so
+     * only the last file is kept, next to the names looked up without a file.
+     */
+    private ?string $cachedFilePath = null;
 
     public function __construct(LayerResolverInterface ...$resolvers)
     {
@@ -53,32 +59,32 @@ final class ChainLayerResolver implements LayerResolverInterface
 
     public function resolve(string $name, string $filePath): ?string
     {
-        $key = $name . "\0" . $filePath;
+        $this->releaseOtherFile($filePath);
 
-        if (array_key_exists($key, $this->resolveCachedLayer)) {
-            return $this->resolveCachedLayer[$key];
+        if (array_key_exists($name, $this->resolveCachedLayer[$filePath] ?? [])) {
+            return $this->resolveCachedLayer[$filePath][$name];
         }
 
         foreach ($this->resolvers as $resolver) {
             $layer = $resolver->resolve($name, $filePath);
 
             if ($layer !== null) {
-                return $this->resolveCachedLayer[$key] = $layer;
+                return $this->resolveCachedLayer[$filePath][$name] = $layer;
             }
         }
 
-        return $this->resolveCachedLayer[$key] = null;
+        return $this->resolveCachedLayer[$filePath][$name] = null;
     }
 
     public function resolveAll(string $name, string $filePath): array
     {
-        // A dependency is looked up without a file: its name is the key as it
-        // is, which saves a second copy of the name of every dependency. No
-        // other key can equal it, as a name holds no NUL byte.
-        $key = $filePath === '' ? $name : $name . "\0" . $filePath;
+        // Keyed by file first, then by name: both strings are the keys as
+        // they are, so no joined copy of them is kept. A dependency is looked
+        // up without a file.
+        $this->releaseOtherFile($filePath);
 
-        if (isset($this->resolveAllCachedLayers[$key])) {
-            return $this->resolveAllCachedLayers[$key];
+        if (isset($this->resolveAllCachedLayers[$filePath][$name])) {
+            return $this->resolveAllCachedLayers[$filePath][$name];
         }
 
         $matchedLayers = [];
@@ -91,6 +97,22 @@ final class ChainLayerResolver implements LayerResolverInterface
             }
         }
 
-        return $this->resolveAllCachedLayers[$key] = $matchedLayers;
+        return $this->resolveAllCachedLayers[$filePath][$name] = $matchedLayers;
+    }
+
+    private function releaseOtherFile(string $filePath): void
+    {
+        if ($filePath === '' || $filePath === $this->cachedFilePath) {
+            return;
+        }
+
+        if ($this->cachedFilePath !== null) {
+            unset(
+                $this->resolveCachedLayer[$this->cachedFilePath],
+                $this->resolveAllCachedLayers[$this->cachedFilePath]
+            );
+        }
+
+        $this->cachedFilePath = $filePath;
     }
 }
