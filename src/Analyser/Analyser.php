@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser;
 
-use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeCollector;
 use Boundwize\StructArmed\Analyser\Capture\FileAnalysisProvider;
 use Boundwize\StructArmed\Analyser\Dependency\CircularDependencyDetector;
 use Boundwize\StructArmed\Analyser\Extract\AnalysisNodeExtractor;
@@ -66,6 +65,7 @@ use function str_contains;
 use function str_starts_with;
 use function strcasecmp;
 use function strlen;
+use function strpos;
 use function strrchr;
 use function strtolower;
 use function substr;
@@ -250,18 +250,31 @@ final readonly class Analyser
         $hasLayerExcludeMatchers     = $layerExcludeMatchers !== [] || $layerPatternExcludeMatchers !== [];
         $hasLayerMatchers            = $layerMatchers !== [] || $hasLayerExcludeMatchers;
 
+        $analyserOptions  ??= AnalyserOptions::parallel();
+        $isParallel         = $analyserOptions->isParallel();
+        $anonymousNodeFlags = 0;
+
         // Anonymous nodes are read only by their own rules, the usage passes
         // and layer matchers. Without those, parallel workers leave them out
         // of their results. Function usage and layer matchers read both kinds.
-        $readsAnonymousNodes = $hasUsedFunctionAwareRule || $hasLayerMatchers;
-        $anonymousNodeFlags  = 0;
+        if ($isParallel) {
+            $readsAnonymousNodes = $hasUsedFunctionAwareRule || $hasLayerMatchers;
 
-        if ($readsAnonymousNodes || $anonymousClassNodeRules !== [] || $hasClassLikeUsageRule) {
-            $anonymousNodeFlags |= ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_CLASSES;
+            if ($readsAnonymousNodes || $anonymousClassNodeRules !== [] || $hasClassLikeUsageRule) {
+                $anonymousNodeFlags |= ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_CLASSES;
+            }
+
+            if ($readsAnonymousNodes || $anonymousFunctionNodeRules !== []) {
+                $anonymousNodeFlags |= ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_FUNCTIONS;
+            }
         }
 
-        if ($readsAnonymousNodes || $anonymousFunctionNodeRules !== []) {
-            $anonymousNodeFlags |= ParallelAnalysisNodeExtractor::WITH_ANONYMOUS_FUNCTIONS;
+        $hasLayerPatterns = $layerPatterns !== [];
+
+        // Sequential extraction already holds the normalised layer config in
+        // $chainLayerResolver; release the raw resolved map unless matchers need it.
+        if (! $isParallel && ! $hasLayerMatchers) {
+            $layers = [];
         }
 
         $extractionResult = $this->collectAnalysisNodes(
@@ -270,7 +283,7 @@ final readonly class Analyser
             $layers,
             $layerPatterns,
             $chainLayerResolver,
-            $analyserOptions ?? AnalyserOptions::parallel(),
+            $analyserOptions,
             $withFileAnalysis,
             $layerExcludePaths,
             $withSignatures,
@@ -500,8 +513,7 @@ final readonly class Analyser
 
         unset($functionNodes);
 
-        $hasLayerPatterns = $layerPatterns !== [];
-        $fallbackLayers   = null;
+        $fallbackLayers = null;
 
         // Declarative ruleset dependency checks, per class and function node.
         foreach ($rulesetNodes as $rulesetNode) {
@@ -1628,8 +1640,13 @@ final readonly class Analyser
         // References made outside any class-like scope — procedural functions
         // and top-level statements — have no ClassNode either, so they are
         // tracked separately.
-        foreach (array_keys($extractionResult->references) as $reference) {
-            $classReference = AnalysisNodeCollector::parseClassReference($reference);
+        // Marker prefixes match AnalysisNodeCollector without autoloading it on cache hits.
+        foreach ($extractionResult->references as $reference => $unused) {
+            $classReference = match ($reference[0] ?? '') {
+                '@'      => substr($reference, 1),
+                '!', '?' => null,
+                default  => $reference,
+            };
 
             if ($classReference !== null) {
                 $used[strtolower($classReference)] = true;
@@ -1639,16 +1656,17 @@ final readonly class Analyser
         $instantiated    = [];
         $deferredMarkers = [];
 
-        foreach (array_keys($extractionResult->instantiations) as $instantiation) {
-            $deferredMarker = AnalysisNodeCollector::parseDeferredInstantiationMarker($instantiation);
+        foreach ($extractionResult->instantiations as $instantiation => $unused) {
+            $separatorPosition = strpos($instantiation, '@');
+            $keyword           = $separatorPosition === false ? '' : substr($instantiation, 0, $separatorPosition);
 
-            if ($deferredMarker === null) {
+            if ($keyword !== 'self' && $keyword !== 'static' && $keyword !== 'parent') {
                 $instantiated[strtolower($instantiation)] = true;
 
                 continue;
             }
 
-            $deferredMarkers[$instantiation] = $deferredMarker;
+            $deferredMarkers[$instantiation] = [$keyword, substr($instantiation, $separatorPosition + 1)];
         }
 
         // Classes whose descendants are instantiated too (`new static()`).
@@ -1824,13 +1842,14 @@ final readonly class Analyser
 
         foreach ($functionCalls as $functionCall) {
             if (! isset($resolvedCalls[$functionCall])) {
-                $namespacedName = AnalysisNodeCollector::parseFunctionFallbackMarker($functionCall);
-
-                if ($namespacedName === null) {
+                // Prefix '?' matches AnalysisNodeCollector without autoloading it on cache hits.
+                if (! str_starts_with($functionCall, '?')) {
                     $calls[$functionCall] = true;
 
                     continue;
                 }
+
+                $namespacedName = substr($functionCall, 1);
 
                 $functionNameKey              = strtolower($namespacedName);
                 $isUnconditional              = $declared[$functionNameKey] ?? null;
@@ -1924,23 +1943,23 @@ final readonly class Analyser
         // Deduplicate call spellings across scopes before normalizing their case.
         $used = array_change_key_case($used);
 
-        foreach (array_keys($extractionResult->references) as $reference) {
-            $referenceKey      = strtolower($reference);
-            $functionReference = AnalysisNodeCollector::parseFunctionReference($referenceKey);
+        // Marker prefixes match AnalysisNodeCollector without autoloading it on cache hits.
+        foreach ($extractionResult->references as $reference => $unused) {
+            $referenceKey = strtolower($reference);
+            $prefix       = $referenceKey[0] ?? '';
 
-            if ($functionReference !== null) {
-                $used[$functionReference] = true;
+            if ($prefix === '!' || $prefix === '@') {
+                $used[substr($referenceKey, 1)] = true;
 
                 continue;
             }
-
-            $namespacedName = AnalysisNodeCollector::parseFunctionFallbackMarker($referenceKey);
 
             // Plain names are class references only.
-            if ($namespacedName === null) {
+            if ($prefix !== '?') {
                 continue;
             }
 
+            $namespacedName        = substr($referenceKey, 1);
             $used[$namespacedName] = true;
 
             if (! isset($declared[$namespacedName])) {
