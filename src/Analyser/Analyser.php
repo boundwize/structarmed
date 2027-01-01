@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Boundwize\StructArmed\Analyser;
 
+use Boundwize\StructArmed\Analyser\Capture\AnalysisNodeCollector;
 use Boundwize\StructArmed\Analyser\Capture\FileAnalysisProvider;
 use Boundwize\StructArmed\Analyser\Dependency\CircularDependencyDetector;
 use Boundwize\StructArmed\Analyser\Extract\AnalysisNodeExtractor;
@@ -1640,13 +1641,8 @@ final readonly class Analyser
         // References made outside any class-like scope — procedural functions
         // and top-level statements — have no ClassNode either, so they are
         // tracked separately.
-        // Marker prefixes match AnalysisNodeCollector without autoloading it on cache hits.
-        foreach ($extractionResult->references as $reference => $unused) {
-            $classReference = match ($reference[0] ?? '') {
-                '@'      => substr($reference, 1),
-                '!', '?' => null,
-                default  => $reference,
-            };
+        foreach (array_keys($extractionResult->references) as $reference) {
+            $classReference = AnalysisNodeCollector::parseClassReference($reference);
 
             if ($classReference !== null) {
                 $used[strtolower($classReference)] = true;
