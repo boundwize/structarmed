@@ -1660,7 +1660,7 @@ final readonly class Analyser
             $separatorPosition = strpos($instantiation, '@');
             $keyword           = $separatorPosition === false ? '' : substr($instantiation, 0, $separatorPosition);
 
-            if ($keyword !== 'self' && $keyword !== 'static' && $keyword !== 'parent') {
+            if (! in_array($keyword, ['self', 'static', 'parent'], true)) {
                 $instantiated[strtolower($instantiation)] = true;
 
                 continue;
