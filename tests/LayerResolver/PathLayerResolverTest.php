@@ -344,7 +344,7 @@ final class PathLayerResolverTest extends TestCase
 
     public function testChainResolverResolvesSameNamePerFileAfterSwitchingFiles(): void
     {
-        $chainLayerResolver = ChainLayerResolver::fromLayerConfig(
+        $chainLayerResolver     = ChainLayerResolver::fromLayerConfig(
             layers: [
                 'Domain'         => 'src/Domain/',
                 'Infrastructure' => 'src/Infrastructure/',
@@ -360,7 +360,7 @@ final class PathLayerResolverTest extends TestCase
         $this->assertSame(['Vendor'], $chainLayerResolver->resolveAll('Vendor\\Client', ''));
 
         // Only the last file is cached: going back to the first one resolves it again.
-        foreach ([1, 2] as $_) {
+        foreach ([1, 2] as $round) {
             $this->assertSame('Domain', $chainLayerResolver->resolve('Order', $domainFilePath));
             $this->assertSame(['Domain'], $chainLayerResolver->resolveAll('Order', $domainFilePath));
             $this->assertSame('Infrastructure', $chainLayerResolver->resolve('Order', $infrastructureFilePath));
@@ -368,6 +368,18 @@ final class PathLayerResolverTest extends TestCase
         }
 
         $this->assertSame(['Vendor'], $chainLayerResolver->resolveAll('Vendor\\Client', ''));
+    }
+
+    public function testChainResolverKeepsNameWithNulByteApartFromNameAndFile(): void
+    {
+        $chainLayerResolver = ChainLayerResolver::fromLayerConfig(
+            layers: ['Domain' => 'src/Domain/'],
+            basePath: $this->basePath
+        );
+        $filePath           = $this->basePath . '/src/Domain/Order.php';
+
+        $this->assertSame(['Domain'], $chainLayerResolver->resolveAll('Order', $filePath));
+        $this->assertSame([], $chainLayerResolver->resolveAll("Order\0" . $filePath, ''));
     }
 
     public function testChainResolverCachesResolveResult(): void
