@@ -2677,8 +2677,7 @@ final class AnalysisNodeCollector extends NodeVisitorAbstract
     /**
      * Resolve both layer representations for a scope. With zero or one match,
      * resolveAll() already determines the primary layer; the separate
-     * resolve() pass is only needed for overlapping layer matches. Repeated
-     * lookups are cached by ChainLayerResolver.
+     * resolve() pass is only needed for overlapping layer matches.
      *
      * @return array{0: string|null, 1: list<string>}
      */

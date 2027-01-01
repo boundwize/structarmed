@@ -327,7 +327,7 @@ final class PathLayerResolverTest extends TestCase
         $this->assertSame([], $layers);
     }
 
-    public function testReusesCachedMatchesForSameFilePath(): void
+    public function testChainResolverResolvesPrimaryAndAllLayersForSameFilePath(): void
     {
         $chainLayerResolver = ChainLayerResolver::fromLayerConfig(
             layers: [
@@ -359,7 +359,6 @@ final class PathLayerResolverTest extends TestCase
 
         $this->assertSame(['Vendor'], $chainLayerResolver->resolveAll('Vendor\\Client', ''));
 
-        // Only the last file is cached: going back to the first one resolves it again.
         foreach ([1, 2] as $round) {
             $this->assertSame('Domain', $chainLayerResolver->resolve('Order', $domainFilePath));
             $this->assertSame(['Domain'], $chainLayerResolver->resolveAll('Order', $domainFilePath));
@@ -382,7 +381,7 @@ final class PathLayerResolverTest extends TestCase
         $this->assertSame([], $chainLayerResolver->resolveAll("Order\0" . $filePath, ''));
     }
 
-    public function testChainResolverCachesResolveResult(): void
+    public function testChainResolverResolvesSameLayerOnRepeatedResolve(): void
     {
         $chainLayerResolver = ChainLayerResolver::fromLayerConfig(
             layers: ['Domain' => 'src/Domain/'],
@@ -396,7 +395,7 @@ final class PathLayerResolverTest extends TestCase
         $this->assertSame($first, $second);
     }
 
-    public function testChainResolverCachesNullResolveResult(): void
+    public function testChainResolverResolvesNullOnRepeatedResolveOutsideLayers(): void
     {
         $chainLayerResolver = ChainLayerResolver::fromLayerConfig(
             layers: ['Domain' => 'src/Domain/'],
@@ -410,7 +409,7 @@ final class PathLayerResolverTest extends TestCase
         $this->assertNull($second);
     }
 
-    public function testChainResolverCachesResolveAllResult(): void
+    public function testChainResolverResolvesSameLayersOnRepeatedResolveAll(): void
     {
         $chainLayerResolver = ChainLayerResolver::fromLayerConfig(
             layers: [
@@ -427,7 +426,7 @@ final class PathLayerResolverTest extends TestCase
         $this->assertSame($first, $second);
     }
 
-    public function testChainResolverResolveHitsCacheAfterResolveAll(): void
+    public function testChainResolverResolvesPrimaryLayerAfterResolveAll(): void
     {
         $chainLayerResolver = ChainLayerResolver::fromLayerConfig(
             layers: [
