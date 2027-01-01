@@ -676,7 +676,7 @@ final class ArchitectureTest extends TestCase
     public function testForbidCircularDependenciesKeepsPairsWithNulByteApart(): void
     {
         $architecture = Architecture::define()->forbidCircularDependencies(except: [
-            'A'     => "B\0C",
+            'A'    => "B\0C",
             "A\0B" => 'C',
         ]);
 
