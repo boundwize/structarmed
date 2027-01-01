@@ -10,7 +10,6 @@ use WeakReference;
 use function array_unique;
 use function array_values;
 use function fnmatch;
-use function implode;
 use function realpath;
 use function sort;
 use function str_starts_with;
@@ -70,7 +69,13 @@ final class SkipPathMatcher
         $skipPaths = array_unique($skipPaths);
         sort($skipPaths);
 
-        $cacheKey = $basePath . "\0" . implode("\0", $skipPaths);
+        // Each part follows its own length, so that no two lists of paths
+        // share a key, whatever characters the paths hold.
+        $cacheKey = '';
+
+        foreach ([$basePath, ...$skipPaths] as $keyPart) {
+            $cacheKey .= strlen($keyPart) . ':' . $keyPart;
+        }
 
         $instance = (self::$instances[$cacheKey] ?? null)?->get();
 

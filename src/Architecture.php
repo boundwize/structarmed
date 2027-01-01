@@ -567,7 +567,7 @@ final class Architecture
                 // names changes the analysis cache key.
                 $allowedPair = strcmp($layer, $otherLayer) < 0 ? [$layer, $otherLayer] : [$otherLayer, $layer];
 
-                $allowedPairs[$allowedPair[0] . "\0" . $allowedPair[1]] = $allowedPair;
+                $allowedPairs[$allowedPair[0]][$allowedPair[1]] = $allowedPair;
             }
 
             if (! $isValid) {
@@ -584,8 +584,18 @@ final class Architecture
 
         ksort($allowedPairs, SORT_STRING);
 
+        $sortedAllowedPairs = [];
+
+        foreach ($allowedPairs as $allowedPairsOfLayer) {
+            ksort($allowedPairsOfLayer, SORT_STRING);
+
+            foreach ($allowedPairsOfLayer as $allowedPair) {
+                $sortedAllowedPairs[] = $allowedPair;
+            }
+        }
+
         $this->forbidsCircularDependencies    = true;
-        $this->allowedCircularDependencyPairs = array_values($allowedPairs);
+        $this->allowedCircularDependencyPairs = $sortedAllowedPairs;
 
         return $this;
     }

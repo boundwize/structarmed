@@ -94,6 +94,19 @@ final class SkipPathMatcherTest extends TestCase
         );
     }
 
+    public function testCompileReturnsDifferentInstanceWhenSkipPathsJoinToTheSameText(): void
+    {
+        // Two paths against one path that reads like both, length and all.
+        $this->assertNotSame(
+            SkipPathMatcher::compile('/project', ['a', 'b']),
+            SkipPathMatcher::compile('/project', ['a1:b'])
+        );
+        $this->assertNotSame(
+            SkipPathMatcher::compile('/project', ['a', 'b']),
+            SkipPathMatcher::compile('/project', ['a,b'])
+        );
+    }
+
     public function testCompileReturnsDifferentInstanceForDifferentBasePath(): void
     {
         $this->assertNotSame(

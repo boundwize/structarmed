@@ -103,6 +103,13 @@ final class PathTest extends TestCase
         $this->assertSame($expected, Path::relativeTo($path, $normalisedBasePath));
     }
 
+    public function testResolvesSamePathPerBasePath(): void
+    {
+        $this->assertSame('/project-a/src', Path::resolve('src', '/project-a'));
+        $this->assertSame('/project-b/src', Path::resolve('src', '/project-b'));
+        $this->assertSame('/project-a/src', Path::resolve('src', '/project-a'));
+    }
+
     public function testMemoisesNormalisedAndResolvedPaths(): void
     {
         $path = __DIR__ . '/../Util/PathTest.php';

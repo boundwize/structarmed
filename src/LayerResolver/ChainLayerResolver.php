@@ -7,7 +7,6 @@ namespace Boundwize\StructArmed\LayerResolver;
 use Boundwize\StructArmed\LayerResolver\Resolvers\NameRegexLayerResolver;
 use Boundwize\StructArmed\LayerResolver\Resolvers\PathLayerResolver;
 
-use function array_key_exists;
 use function in_array;
 
 final class ChainLayerResolver implements LayerResolverInterface
@@ -15,11 +14,14 @@ final class ChainLayerResolver implements LayerResolverInterface
     /** @var LayerResolverInterface[] */
     private readonly array $resolvers;
 
-    /** @var array<string, string|null> */
-    private array $resolveCachedLayer = [];
-
-    /** @var array<string, list<string>> */
-    private array $resolveAllCachedLayers = [];
+    /**
+     * Name → layers of a dependency, which is looked up without a file, and
+     * many times over. A name looked up with a file is resolved per call: it
+     * is asked for once, or a few times for the closures of one declaration.
+     *
+     * @var array<string, list<string>>
+     */
+    private array $dependencyLayers = [];
 
     public function __construct(LayerResolverInterface ...$resolvers)
     {
@@ -53,32 +55,21 @@ final class ChainLayerResolver implements LayerResolverInterface
 
     public function resolve(string $name, string $filePath): ?string
     {
-        $key = $name . "\0" . $filePath;
-
-        if (array_key_exists($key, $this->resolveCachedLayer)) {
-            return $this->resolveCachedLayer[$key];
-        }
-
         foreach ($this->resolvers as $resolver) {
             $layer = $resolver->resolve($name, $filePath);
 
             if ($layer !== null) {
-                return $this->resolveCachedLayer[$key] = $layer;
+                return $layer;
             }
         }
 
-        return $this->resolveCachedLayer[$key] = null;
+        return null;
     }
 
     public function resolveAll(string $name, string $filePath): array
     {
-        // A dependency is looked up without a file: its name is the key as it
-        // is, which saves a second copy of the name of every dependency. No
-        // other key can equal it, as a name holds no NUL byte.
-        $key = $filePath === '' ? $name : $name . "\0" . $filePath;
-
-        if (isset($this->resolveAllCachedLayers[$key])) {
-            return $this->resolveAllCachedLayers[$key];
+        if ($filePath === '' && isset($this->dependencyLayers[$name])) {
+            return $this->dependencyLayers[$name];
         }
 
         $matchedLayers = [];
@@ -91,6 +82,10 @@ final class ChainLayerResolver implements LayerResolverInterface
             }
         }
 
-        return $this->resolveAllCachedLayers[$key] = $matchedLayers;
+        if ($filePath === '') {
+            $this->dependencyLayers[$name] = $matchedLayers;
+        }
+
+        return $matchedLayers;
     }
 }
