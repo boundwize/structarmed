@@ -12,7 +12,8 @@ use function array_diff;
 use function array_fill_keys;
 use function array_keys;
 use function array_map;
-use function array_slice;
+use function array_pop;
+use function array_reverse;
 use function array_values;
 use function count;
 use function implode;
@@ -250,8 +251,8 @@ final class CircularDependencyDetector
 
     /**
      * The groups of layers that all reach each other (strongly connected
-     * components, by Tarjan's algorithm), each sorted by layer name. A layer
-     * outside every loop forms a group of its own.
+     * components, by Tarjan's algorithm), each sorted by layer name. Groups
+     * too small to hold a remaining loop are left out.
      *
      * @param array<string, list<string>> $targets Layer → the layers it depends on
      * @return list<list<string>>
@@ -317,17 +318,19 @@ final class CircularDependencyDetector
 
         // Every layer above this one on the stack reaches it and is reached
         // by it: together they are one group.
-        $position = count($stack) - 1;
+        $group = [];
 
-        while ($stack[$position] !== $layer) {
-            --$position;
+        while (($member = array_pop($stack)) !== null) {
+            $group[] = $member;
+            unset($onStack[$member]);
+
+            if ($member === $layer) {
+                break;
+            }
         }
 
-        $group = array_slice($stack, $position);
-        $stack = array_slice($stack, 0, $position);
-
-        foreach ($group as $member) {
-            unset($onStack[$member]);
+        if (count($group) < self::LAYERS_IN_SHORTEST_LOOP) {
+            return;
         }
 
         sort($group, SORT_STRING);
@@ -348,18 +351,26 @@ final class CircularDependencyDetector
      */
     private function shortestLoop(array $group, array $targets): array
     {
-        $shortest = [];
+        $shortest        = [];
+        $allowedLayerMap = array_fill_keys($group, true);
+        $maxLength       = count($group) + 1;
 
-        foreach ($group as $index => $start) {
-            $loop = $this->shortestLoopFrom($start, array_fill_keys(array_slice($group, $index), true), $targets);
+        foreach ($group as $start) {
+            $loop = $this->shortestLoopFrom($start, $allowedLayerMap, $targets, $maxLength);
 
-            if ($loop !== [] && ($shortest === [] || count($loop) < count($shortest))) {
-                $shortest = $loop;
+            if ($loop !== []) {
+                $shortest  = $loop;
+                $maxLength = count($loop);
             }
 
             // No later layer can start a shorter loop, and one of the same
             // length would sort after this one.
-            if (count($shortest) === self::LAYERS_IN_SHORTEST_LOOP) {
+            unset($allowedLayerMap[$start]);
+
+            if (
+                $maxLength === self::LAYERS_IN_SHORTEST_LOOP
+                || count($allowedLayerMap) < self::LAYERS_IN_SHORTEST_LOOP
+            ) {
                 break;
             }
         }
@@ -370,30 +381,49 @@ final class CircularDependencyDetector
     /**
      * Breadth-first from $start: the first layer found to lead back to it
      * closes the shortest loop, on the path whose names sort first.
+     * Only paths shorter than the best loop so far can improve it. Keep
+     * predecessors instead of copying the whole path to every visited layer,
+     * and reconstruct just the loop that is found.
      *
      * @param array<string, true>         $allowedLayerMap
      * @param array<string, list<string>> $targets
      * @return list<string>
      */
-    private function shortestLoopFrom(string $start, array $allowedLayerMap, array $targets): array
-    {
-        $paths = [$start => [$start]];
-        $queue = [$start];
+    private function shortestLoopFrom(
+        string $start,
+        array $allowedLayerMap,
+        array $targets,
+        int $maxLength
+    ): array {
+        $predecessors = [$start => $start];
+        $queue        = [$start];
+        $position     = 0;
 
-        for ($position = 0; $position < count($queue); ++$position) {
-            $layer = $queue[$position];
+        for ($length = 1; $position < count($queue) && $length < $maxLength; ++$length) {
+            $levelEnd = count($queue);
 
-            foreach ($targets[$layer] ?? [] as $target) {
-                if ($target === $start) {
-                    return $paths[$layer];
+            for (; $position < $levelEnd; ++$position) {
+                $layer = $queue[$position];
+
+                foreach ($targets[$layer] ?? [] as $target) {
+                    if ($target === $start) {
+                        $loop = [$layer];
+
+                        while ($layer !== $start) {
+                            $layer  = $predecessors[$layer];
+                            $loop[] = $layer;
+                        }
+
+                        return array_reverse($loop);
+                    }
+
+                    if (! isset($allowedLayerMap[$target]) || isset($predecessors[$target])) {
+                        continue;
+                    }
+
+                    $predecessors[$target] = $layer;
+                    $queue[]               = $target;
                 }
-
-                if (! isset($allowedLayerMap[$target]) || isset($paths[$target])) {
-                    continue;
-                }
-
-                $paths[$target] = [...$paths[$layer], $target];
-                $queue[]        = $target;
             }
         }
 

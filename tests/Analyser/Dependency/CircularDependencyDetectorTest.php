@@ -15,6 +15,7 @@ use PHPUnit\Framework\TestCase;
 use function array_map;
 use function array_reverse;
 use function explode;
+use function implode;
 use function sort;
 use function sprintf;
 use function str_replace;
@@ -125,6 +126,32 @@ final class CircularDependencyDetectorTest extends TestCase
             ],
         ];
 
+        yield 'later start improves a longer loop sharing the weakest link' => [
+            ['A>B' => 2, 'B>C' => 2, 'C>D' => 1, 'D>E' => 2, 'E>A' => 2, 'D>F' => 2, 'F>G' => 2, 'G>C' => 2],
+            [
+                'circular.C  Layers form a circular dependency [C → D → F → G → C]:'
+                    . " [App\C\Class1] uses [App\D\Target1]. Allow with except: ['C' => 'D']",
+            ],
+        ];
+
+        yield 'converging paths keep the first predecessor and report both loops' => [
+            ['A>B' => 1, 'A>C' => 1, 'B>D' => 2, 'C>D' => 2, 'D>E' => 2, 'E>A' => 2],
+            [
+                'circular.A  Layers form a circular dependency [A → B → D → E → A]:'
+                    . " [App\A\Class1] uses [App\B\Target1]. Allow with except: ['A' => 'B']",
+                'circular.A  Layers form a circular dependency [A → C → D → E → A]:'
+                    . " [App\A\Class1] uses [App\C\Target1]. Allow with except: ['A' => 'C']",
+            ],
+        ];
+
+        yield 'equal longer loops keep the earliest start' => [
+            ['A>B' => 2, 'B>C' => 1, 'C>D' => 2, 'D>A' => 2, 'C>E' => 2, 'E>F' => 2, 'F>B' => 2],
+            [
+                'circular.B  Layers form a circular dependency [A → B → C → D → A]:'
+                    . " [App\B\Class1] uses [App\C\Target1]. Allow with except: ['B' => 'C']",
+            ],
+        ];
+
         yield 'loops sharing a layer are each reported, by layer name' => [
             ['A>C' => 1, 'C>D' => 1, 'D>A' => 1, 'A>B' => 1, 'B>D' => 1],
             [
@@ -198,6 +225,15 @@ final class CircularDependencyDetectorTest extends TestCase
             ],
         ];
 
+        yield 'longer loop with numeric layer names' => [
+            ['0>10' => 1, '10>2' => 2, '2>3' => 2, '3>0' => 2],
+            [
+                'circular.0  Layers form a circular dependency [0 → 10 → 2 → 3 → 0]:'
+                    . ' [App\0\Class1] uses [App\10\Target1]. Allow with except: '
+                    . "['10' => '0']",
+            ],
+        ];
+
         // ['0' => '1'] is a list, which forbidCircularDependencies() rejects.
         yield 'layer named 0 is never the key of the allowed pair' => [
             ['0>1' => 1, '1>0' => 2],
@@ -261,6 +297,32 @@ final class CircularDependencyDetectorTest extends TestCase
             ],
             $violations[0]->toArray()
         );
+    }
+
+    public function testLongChainWithAndWithoutAClosingReference(): void
+    {
+        $links  = [];
+        $layers = ['Layer000'];
+
+        for ($index = 1; $index < 256; ++$index) {
+            $layer                                     = sprintf('Layer%03d', $index);
+            $links[$layers[$index - 1] . '>' . $layer] = 1;
+            $layers[]                                  = $layer;
+        }
+
+        $this->assertSame([], $this->violations($links, []));
+
+        $links['Layer255>Layer000'] = 1;
+        $layers[]                   = 'Layer000';
+
+        $expected = [
+            'circular.Layer000  Layers form a circular dependency [' . implode(' → ', $layers) . ']:'
+                . ' [App\Layer000\Class1] uses [App\Layer001\Target1].'
+                . " Allow with except: ['Layer000' => 'Layer001']",
+        ];
+
+        $this->assertSame($expected, $this->violations($links, []));
+        $this->assertSame($expected, $this->violations(array_reverse($links, true), []));
     }
 
     /**
