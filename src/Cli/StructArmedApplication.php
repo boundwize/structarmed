@@ -57,13 +57,13 @@ final readonly class StructArmedApplication
             }
         }
 
-        $arguments = array_values($arguments);
-
         if (in_array($command, ['--version', '-V'], true)) {
             echo sprintf("StructArmed %s\n", Version::current());
 
             return 0;
         }
+
+        $arguments = array_values($arguments);
 
         // A help option may follow the command: `structarmed analyse --help`. A file or directory
         // named `-h` or `--help` is a path to analyse instead of a request for help.

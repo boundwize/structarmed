@@ -646,27 +646,20 @@ final class AnalysisResultCache
                 return null;
             }
 
-            $file                  = $rawNode['file'] ?? null;
-            $line                  = $rawNode['line'] ?? null;
-            $extends               = $rawNode['extends'] ?? null;
-            $implements            = $rawNode['implements'] ?? [];
-            $traits                = $rawNode['traits'] ?? [];
-            $layer                 = $rawNode['layer'] ?? null;
-            $enclosingClassName    = $rawNode['enclosingClassName'] ?? null;
-            $enclosingFunctionName = $rawNode['enclosingFunctionName'] ?? null;
-            $attributes            = $rawNode['attributes'] ?? [];
-            $hasEmptyParentheses   = $rawNode['hasEmptyParentheses'] ?? false;
-            $layers                = $rawNode['layers'] ?? [];
-            $isReadonly            = $rawNode['isReadonly'] ?? false;
-            $dependencies          = $rawNode['dependencies'] ?? [];
-            $nonClassDependencies  = $rawNode['nonClassDependencies'] ?? [];
-            $functionCalls         = $rawNode['functionCalls'] ?? [];
-            $superglobals          = $rawNode['superglobals'] ?? [];
-            $languageConstructs    = $rawNode['languageConstructs'] ?? [];
+            $attributes = $rawNode['attributes'] ?? [];
 
             if (! $this->isStringArray($attributes)) {
                 return null;
             }
+
+            $file                  = $rawNode['file'] ?? null;
+            $line                  = $rawNode['line'] ?? null;
+            $extends               = $rawNode['extends'] ?? null;
+            $layer                 = $rawNode['layer'] ?? null;
+            $enclosingClassName    = $rawNode['enclosingClassName'] ?? null;
+            $enclosingFunctionName = $rawNode['enclosingFunctionName'] ?? null;
+            $hasEmptyParentheses   = $rawNode['hasEmptyParentheses'] ?? false;
+            $isReadonly            = $rawNode['isReadonly'] ?? false;
 
             if (
                 ! is_string($file)
@@ -680,6 +673,15 @@ final class AnalysisResultCache
             ) {
                 return null;
             }
+
+            $implements           = $rawNode['implements'] ?? [];
+            $traits               = $rawNode['traits'] ?? [];
+            $layers               = $rawNode['layers'] ?? [];
+            $dependencies         = $rawNode['dependencies'] ?? [];
+            $nonClassDependencies = $rawNode['nonClassDependencies'] ?? [];
+            $functionCalls        = $rawNode['functionCalls'] ?? [];
+            $superglobals         = $rawNode['superglobals'] ?? [];
+            $languageConstructs   = $rawNode['languageConstructs'] ?? [];
 
             if (
                 ! $this->isStringList($implements)
@@ -838,16 +840,16 @@ final class AnalysisResultCache
                 return null;
             }
 
-            $functionName  = $rawNode['functionName'] ?? null;
-            $attributes    = $rawNode['attributes'] ?? [];
-            $isConditional = $rawNode['isConditional'] ?? null;
-            $body          = $this->functionLikeBodyFromArray($rawNode, $file);
-
+            $attributes        = $rawNode['attributes'] ?? [];
             $classDependencies = $rawNode['classDependencies'] ?? [];
 
             if (! $this->isStringArray($attributes) || ! $this->isStringArray($classDependencies)) {
                 return null;
             }
+
+            $functionName  = $rawNode['functionName'] ?? null;
+            $isConditional = $rawNode['isConditional'] ?? null;
+            $body          = $this->functionLikeBodyFromArray($rawNode, $file);
 
             if (! is_string($functionName) || ! is_bool($isConditional) || $body === null) {
                 return null;
@@ -925,18 +927,19 @@ final class AnalysisResultCache
                 return null;
             }
 
+            $attributes = $rawNode['attributes'] ?? [];
+
+            if (! $this->isStringArray($attributes)) {
+                return null;
+            }
+
             $isArrowFunction       = $rawNode['isArrowFunction'] ?? null;
             $isStatic              = $rawNode['isStatic'] ?? null;
             $enclosingClassName    = $rawNode['enclosingClassName'] ?? null;
             $enclosingFunctionName = $rawNode['enclosingFunctionName'] ?? null;
             $usesThis              = $rawNode['usesThis'] ?? null;
-            $attributes            = $rawNode['attributes'] ?? [];
             $requiresObjectBinding = $rawNode['requiresObjectBinding'] ?? null;
             $body                  = $this->functionLikeBodyFromArray($rawNode, $file);
-
-            if (! $this->isStringArray($attributes)) {
-                return null;
-            }
 
             if (
                 ! is_bool($isArrowFunction)
@@ -1132,7 +1135,6 @@ final class AnalysisResultCache
         $parentClasses        = $node['parentClasses'] ?? [];
         $parentInterfaces     = $node['parentInterfaces'] ?? [];
         $traits               = $node['traits'] ?? [];
-        $enumBackingType      = $node['enumBackingType'] ?? null;
         $functionCalls        = $node['functionCalls'] ?? [];
         $superglobals         = $node['superglobals'] ?? [];
         $languageConstructs   = $node['languageConstructs'] ?? [];
@@ -1178,6 +1180,8 @@ final class AnalysisResultCache
         $signatures = $withSignatures
             ? $this->memberNodesFromArray($node['signatures'] ?? [], $this->classSignatureFromArray(...))
             : [];
+
+        $enumBackingType = $node['enumBackingType'] ?? null;
 
         if (
             $methods === null
