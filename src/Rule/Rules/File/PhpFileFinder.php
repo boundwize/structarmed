@@ -11,7 +11,6 @@ use Boundwize\StructArmed\File\SkipPathMatcher;
 use Boundwize\StructArmed\Util\Path;
 
 use function array_unique;
-use function array_values;
 use function str_ends_with;
 use function str_starts_with;
 
@@ -86,7 +85,7 @@ final readonly class PhpFileFinder
      * layer the architecture defines bounds the files, and only an undefined
      * or empty one falls back to the composer.json PSR-4 paths.
      *
-     * @return list<string>
+     * @return array<int, string>
      */
     private function sourcePaths(string $basePath, Architecture $architecture): array
     {
@@ -96,7 +95,7 @@ final readonly class PhpFileFinder
             return $this->psr4PathResolver->paths($basePath);
         }
 
-        return array_values(array_unique($sourcePaths));
+        return array_unique($sourcePaths);
     }
 
     /** @return list<string>|null */

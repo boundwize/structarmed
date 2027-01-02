@@ -13,7 +13,6 @@ use function array_fill_keys;
 use function array_keys;
 use function array_map;
 use function array_slice;
-use function array_values;
 use function count;
 use function implode;
 use function ksort;
@@ -149,7 +148,7 @@ final class CircularDependencyDetector
         // no loop is left.
         do {
             foreach ($reported as [$layer, $target]) {
-                $targets[$layer] = array_values(array_diff($targets[$layer], [$target]));
+                $targets[$layer] = array_diff($targets[$layer], [$target]);
             }
 
             $reported = [];
@@ -253,7 +252,7 @@ final class CircularDependencyDetector
      * components, by Tarjan's algorithm), each sorted by layer name. A layer
      * outside every loop forms a group of its own.
      *
-     * @param array<string, list<string>> $targets Layer → the layers it depends on
+     * @param array<string, array<int, string>> $targets Layer → the layers it depends on
      * @return list<list<string>>
      */
     private function groups(array $targets): array
@@ -276,7 +275,7 @@ final class CircularDependencyDetector
     }
 
     /**
-     * @param array<string, list<string>> $targets
+     * @param array<string, array<int, string>> $targets
      * @param array<string, int>          $indexes  Layer → order of its first visit
      * @param array<string, int>          $lowLinks Layer → earliest visited layer it reaches
      * @param list<string>                $stack
@@ -343,7 +342,7 @@ final class CircularDependencyDetector
      * layer by a search limited to the layers after it.
      *
      * @param list<string>                $group   Sorted by layer name
-     * @param array<string, list<string>> $targets Each list sorted by layer name
+     * @param array<string, array<int, string>> $targets Each list sorted by layer name
      * @return list<string> Empty when the group holds no loop
      */
     private function shortestLoop(array $group, array $targets): array
@@ -372,7 +371,7 @@ final class CircularDependencyDetector
      * closes the shortest loop, on the path whose names sort first.
      *
      * @param array<string, true>         $allowedLayerMap
-     * @param array<string, list<string>> $targets
+     * @param array<string, array<int, string>> $targets
      * @return list<string>
      */
     private function shortestLoopFrom(string $start, array $allowedLayerMap, array $targets): array
