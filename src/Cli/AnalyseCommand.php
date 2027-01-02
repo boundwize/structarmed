@@ -276,9 +276,6 @@ final readonly class AnalyseCommand
 
         $analyser        = new Analyser($basePath, $analysisResultCache, $analysisNodeCacheNamespace);
         $files           = $analyser->filesForAnalysis($architecture, $scanPaths);
-        $progress        = in_array($reportType, ['console', 'summary'], true) && ! isset($options['no-progress'])
-            ? $this->progressHandler ?? new ConsoleProgressBar()
-            : null;
         $analyserOptions = isset($options['disable-parallel']) ? AnalyserOptions::sequential() : null;
         $metadata        = [];
         $cacheKey        = '';
@@ -300,6 +297,10 @@ final readonly class AnalyseCommand
         }
 
         if (! $ruleViolationCollection instanceof RuleViolationCollection) {
+            $progress = in_array($reportType, ['console', 'summary'], true) && ! isset($options['no-progress'])
+                ? $this->progressHandler ?? new ConsoleProgressBar()
+                : null;
+
             $ruleViolationCollection = $analyser->analyse(
                 $architecture,
                 $scanPaths,
@@ -559,9 +560,10 @@ final readonly class AnalyseCommand
             $argument       = $arguments[$index];
             $optionAndValue = explode('=', $argument, 2);
             $option         = $optionAndValue[0];
-            $value          = $optionAndValue[1] ?? null;
 
             if (isset(self::VALUE_OPTIONS[$option])) {
+                $value = $optionAndValue[1] ?? null;
+
                 // A bare --generate-baseline regenerates the configured baseline,
                 // so the option that follows it, `-d` and `-d=path` included, is not read as its value.
                 // Any other single-dash argument is a baseline path, e.g. `-draft.php`.
