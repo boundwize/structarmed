@@ -23,7 +23,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 use function array_map;
-use function array_values;
 use function file_get_contents;
 use function file_put_contents;
 use function iterator_to_array;
@@ -446,9 +445,9 @@ PHP);
             ->rule('keyword.lowercase', $mustUseLowercaseKeywordConstantRule);
 
         foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
-            $violations = array_values(iterator_to_array(
-                (new Analyser($basePath))->analyse($architecture, [], null, $analyserOptions)
-            ));
+            $violations = iterator_to_array(
+                (new Analyser($basePath))->analyse($architecture, [], null, $analyserOptions),
+            );
 
             $this->assertCount(2, $violations);
             $this->assertSame('keyword.lowercase', $violations[0]->ruleKey);
