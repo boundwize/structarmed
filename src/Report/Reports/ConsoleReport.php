@@ -29,7 +29,6 @@ final readonly class ConsoleReport implements ReportInterface
 
     public function render(RuleViolationCollection $ruleViolationCollection, float $elapsedSeconds): string
     {
-        $useColor  = $this->useColor ?? ColorSupport::detect();
         $lines     = [];
         $heading   = sprintf('StructArmed %s — Architecture Enforcement', Version::current());
         $lineWidth = strlen($heading);
@@ -56,6 +55,7 @@ final readonly class ConsoleReport implements ReportInterface
             return implode(PHP_EOL, $lines);
         }
 
+        $useColor       = $this->useColor ?? ColorSupport::detect();
         $violationCount = $ruleViolationCollection->count();
         $pluralSuffix   = $violationCount === 1 ? '' : 's';
 

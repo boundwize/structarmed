@@ -313,7 +313,6 @@ final readonly class AnalyseCommand
         $elapsed                           = microtime(true) - $start;
         $unfilteredRuleViolationCollection = $ruleViolationCollection;
         $shouldGenerateBaseline            = isset($options['generate-baseline']);
-        $fixedCount                        = 0;
 
         try {
             $ruleViolationCollection = $this->resolveRuleViolationCollection(
@@ -325,6 +324,8 @@ final readonly class AnalyseCommand
         } catch (RuntimeException $runtimeException) {
             return $this->reportError($runtimeException);
         }
+
+        $fixedCount = 0;
 
         if (isset($options['fix']) && ! $ruleViolationCollection->isEmpty()) {
             // To clear the in-memory Composer configuration between fix passes
@@ -474,7 +475,6 @@ final readonly class AnalyseCommand
             return 0;
         }
 
-        $withSummary          = isset($options['summary']);
         $failsOnStaleBaseline = isset($options['fail-on-stale-baseline']);
         // A missing baseline has nothing to tell beyond its own warning below.
         // Failing on a stale baseline has to tell why, so it implies the info.
@@ -497,6 +497,8 @@ final readonly class AnalyseCommand
                 return $this->reportError($runtimeException);
             }
         }
+
+        $withSummary = isset($options['summary']);
 
         echo match ($reportType) {
             'json' => (new JsonReport($withSummary, $baselineInfo))->render($ruleViolationCollection, $elapsed),

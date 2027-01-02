@@ -18,14 +18,14 @@ trait ResolvesSourceLayerNameTrait
     /** @param list<string>|null $sourcePaths */
     public function resolveLayerName(Architecture $architecture, ?array $sourcePaths = null): string
     {
-        $sourcePaths    = $this->normalizePaths($sourcePaths ?? $this->sourcePaths ?? []);
         $existingLayers = $architecture->getLayers();
 
         if (! isset($existingLayers[self::SOURCE_LAYER])) {
             return self::SOURCE_LAYER;
         }
 
-        $existing = $this->normalizePaths((array) $existingLayers[self::SOURCE_LAYER]);
+        $sourcePaths = $this->normalizePaths($sourcePaths ?? $this->sourcePaths ?? []);
+        $existing    = $this->normalizePaths((array) $existingLayers[self::SOURCE_LAYER]);
 
         sort($existing);
         sort($sourcePaths);
