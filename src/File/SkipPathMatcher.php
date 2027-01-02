@@ -8,7 +8,6 @@ use Boundwize\StructArmed\Util\Path;
 use WeakReference;
 
 use function array_unique;
-use function array_values;
 use function fnmatch;
 use function realpath;
 use function sort;
@@ -52,7 +51,7 @@ final class SkipPathMatcher
      * Glob patterns with "/*" appended, matched against "$path/" so a single
      * fnmatch() covers both the exact path and its descendants.
      *
-     * @var list<string>
+     * @var array<int, string>
      */
     private readonly array $patterns;
 
@@ -127,7 +126,7 @@ final class SkipPathMatcher
         }
 
         $this->pathPrefixesWithSlash = $pathPrefixesWithSlash;
-        $this->patterns              = array_values(array_unique($patterns));
+        $this->patterns              = array_unique($patterns);
         $this->hasMatchers           = $pathPrefixesWithSlash !== [] || $this->patterns !== [];
     }
 

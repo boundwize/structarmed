@@ -2093,7 +2093,7 @@ final readonly class Analyser
                 ? [$classNode->extends]
                 : [];
             $parentInterfaceMap[$classNameKey] = $classNode->interfaceExtends !== []
-                ? array_values(array_unique([...$classNode->implements, ...$classNode->interfaceExtends]))
+                ? array_unique([...$classNode->implements, ...$classNode->interfaceExtends])
                 : $classNode->implements;
         }
 
@@ -2151,7 +2151,7 @@ final readonly class Analyser
      * Cached, name-keyed entry point to the parent-chain DFS for a scanned class-like.
      *
      * @param array<string, list<string>>                                        $parentClassMap
-     * @param array<string, list<string>>                                        $parentInterfaceMap
+     * @param array<string, array<int, string>>                                  $parentInterfaceMap
      * @param array<string, array{classes: list<string>, interfaces: list<string>}> $cache
      * @param array<string, true>                                                $seen
      * @return array{classes: list<string>, interfaces: list<string>}
@@ -2198,7 +2198,7 @@ final readonly class Analyser
      * @param string[]                                                           $parentClasses
      * @param string[]                                                           $parentInterfaces
      * @param array<string, list<string>>                                        $parentClassMap
-     * @param array<string, list<string>>                                        $parentInterfaceMap
+     * @param array<string, array<int, string>>                                  $parentInterfaceMap
      * @param array<string, array{classes: list<string>, interfaces: list<string>}> $cache
      * @param array<string, true>                                                $seen
      * @return array{classes: list<string>, interfaces: list<string>}
@@ -2350,7 +2350,7 @@ final readonly class Analyser
     /**
      * @param list<RuleViolation> $violations
      * @param list<string> $skipPaths
-     * @return list<RuleViolation>
+     * @return array<int, RuleViolation>
      */
     private function withoutSkippedProjectViolations(array $violations, array $skipPaths): array
     {
@@ -2360,11 +2360,11 @@ final readonly class Analyser
 
         $skipPathMatcher = SkipPathMatcher::compile($this->basePath, $skipPaths);
 
-        return array_values(array_filter(
+        return array_filter(
             $violations,
             static fn(RuleViolation $ruleViolation): bool => $ruleViolation->file === ''
                 || ! $skipPathMatcher->isSkipped($ruleViolation->file),
-        ));
+        );
     }
 
     /**
@@ -2436,7 +2436,7 @@ final readonly class Analyser
      * project one and any nested one a rule resolves from its source paths.
      * Each file is listed once, unless every rule reading it skips it.
      *
-     * @return list<string>
+     * @return array<string, string>
      */
     private function composerFilesForAnalysis(Architecture $architecture): array
     {
@@ -2479,7 +2479,7 @@ final readonly class Analyser
             }
         }
 
-        return array_values($composerFiles);
+        return $composerFiles;
     }
 
     /**
