@@ -20,7 +20,6 @@ use PHPUnit\Framework\Attributes\CoversTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
-use function array_values;
 use function serialize;
 use function unserialize;
 
@@ -74,7 +73,7 @@ final class PropertyUnserializeTraitTest extends TestCase
 
             $this->assertEqualsCanonicalizing(
                 ['App\format', '/src/functions.php', 'Support', 'App\Money', 'App\LIMIT'],
-                array_values($strings ?? [])
+                $strings ?? []
             );
             $this->assertSame($strings, SharedStrings::$strings);
         } finally {

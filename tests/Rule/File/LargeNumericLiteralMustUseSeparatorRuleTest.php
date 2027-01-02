@@ -20,7 +20,6 @@ use PhpParser\NodeVisitorAbstract;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
-use function array_values;
 use function file_get_contents;
 use function file_put_contents;
 use function iterator_to_array;
@@ -132,9 +131,9 @@ PHP, file_get_contents($basePath . '/src/Foo.php'));
             ->rule('numeric.separator', $largeNumericLiteralMustUseSeparatorRule);
 
         foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $options) {
-            $violations = array_values(iterator_to_array(
+            $violations = iterator_to_array(
                 (new Analyser($basePath))->analyse($architecture, [], null, $options),
-            ));
+            );
 
             $this->assertCount(1, $violations);
             $this->assertSame('numeric.separator', $violations[0]->ruleKey);

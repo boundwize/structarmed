@@ -19,7 +19,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 
 use function array_map;
-use function array_values;
 use function file_get_contents;
 use function file_put_contents;
 use function iterator_to_array;
@@ -254,9 +253,9 @@ final class AttributeMayNotHaveEmptyParenthesesRuleTest extends TestCase
             ->rule('attribute.parentheses', $attributeMayNotHaveEmptyParenthesesRule);
 
         foreach ([AnalyserOptions::sequential(), AnalyserOptions::parallel(2)] as $analyserOptions) {
-            $violations = array_values(iterator_to_array(
-                (new Analyser($basePath))->analyse($architecture, [], null, $analyserOptions)
-            ));
+            $violations = iterator_to_array(
+                (new Analyser($basePath))->analyse($architecture, [], null, $analyserOptions),
+            );
 
             $this->assertCount(1, $violations);
             $this->assertSame('attribute.parentheses', $violations[0]->ruleKey);
